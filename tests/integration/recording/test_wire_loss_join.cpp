@@ -35,6 +35,7 @@
 #include <vector>
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 #include <optional>
 #include <algorithm>
 
@@ -191,10 +192,12 @@ TEST_CASE("two-node loss-join: an injected drop is a structural sequence gap, cl
         sender_rec.open(sender_id, plexus::io::topic_capture_rule{});
         receiver_rec.open(receiver_id, plexus::io::topic_capture_rule{});
 
-        auto *sender_lower   = new test_lower;
-        auto *receiver_lower = new test_lower;
-        recording_channel<test_lower> sender_ch{std::unique_ptr<test_lower>(sender_lower)};
-        recording_channel<test_lower> receiver_ch{std::unique_ptr<test_lower>(receiver_lower)};
+        auto sender_lower_owned   = std::make_unique<test_lower>();
+        auto &sender_lower        = *sender_lower_owned;
+        auto receiver_lower_owned = std::make_unique<test_lower>();
+        auto &receiver_lower      = *receiver_lower_owned;
+        recording_channel<test_lower> sender_ch{std::move(sender_lower_owned)};
+        recording_channel<test_lower> receiver_ch{std::move(receiver_lower_owned)};
 
         // The sender stamps its OUT run; the receiver stamps its IN run. The peer recorded on
         // each side is the OTHER node's identity (the slot the channel belongs to).
@@ -210,7 +213,7 @@ TEST_CASE("two-node loss-join: an injected drop is a structural sequence gap, cl
             const auto frame = frame_of(static_cast<std::uint8_t>(0x10 + i), 32 + i);
             sender_ch.send(std::span<const std::byte>{frame}); // OUT seq = out_index
             if(out_index != k_drop)
-                receiver_lower->feed(std::span<const std::byte>{sender_lower->last()});
+                receiver_lower.feed(std::span<const std::byte>{sender_lower.last()});
             ++out_index;
         }
 
