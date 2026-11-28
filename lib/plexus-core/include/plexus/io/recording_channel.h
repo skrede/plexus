@@ -118,6 +118,12 @@ public:
         return m_lower->max_frame_bytes();
     }
 
+    std::size_t write_queue_capacity() const
+        requires requires(const Lower &l) { l.write_queue_capacity(); }
+    {
+        return m_lower->write_queue_capacity();
+    }
+
     void on_drop(plexus::detail::move_only_function<void(const detail::drop_event &)> cb)
         requires requires(Lower &l, plexus::detail::move_only_function<void(const detail::drop_event &)> c) { l.on_drop(std::move(c)); }
     {

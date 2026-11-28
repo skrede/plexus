@@ -63,3 +63,10 @@ TEST_CASE("recording_channel with no tap installed never fires the edge", "[reco
     REQUIRE(raw->m_sent == frame);
     REQUIRE(upward == frame);
 }
+
+TEST_CASE("recording_channel reports its lower channel's write queue capacity", "[recording_channel][wire]")
+{
+    recording_channel<test_lower> ch{std::make_unique<test_lower>()};
+
+    REQUIRE(ch.write_queue_capacity() == 7u);
+}

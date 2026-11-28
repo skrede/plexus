@@ -91,6 +91,10 @@ public:
     {
         return 0;
     }
+    std::size_t write_queue_capacity() const
+    {
+        return 7;
+    }
 
     void feed(std::span<const std::byte> bytes)
     {
