@@ -30,3 +30,7 @@ plexus_add_catch_test(test_inproc_accept_reentry
 plexus_add_catch_test(test_inproc_reentrant_send
     SOURCES test_inproc_reentrant_send.cpp
     LINKS plexus::core plexus::inproc)
+
+plexus_add_catch_test(test_inproc_bus_teardown
+    SOURCES test_inproc_bus_teardown.cpp
+    LINKS plexus::plexus plexus::inproc)

@@ -41,6 +41,11 @@ public:
     inproc_bus(inproc_bus &&)                 = delete;
     inproc_bus &operator=(inproc_bus &&)      = delete;
 
+    ~inproc_bus()
+    {
+        release_queued_objects();
+    }
+
     io::endpoint register_channel(inproc_channel<Clock> *chan)
     {
         const std::uint64_t key = m_next_addr++;
@@ -101,8 +106,8 @@ public:
         slot.carrier = {};
     }
 
-    // Shares the byte FIFO so per-pair ordering holds. The bus addrefs; deliver_one (or the
-    // not-found path) releases, so a vanished target never leaks.
+    // Shares the byte FIFO so per-pair ordering holds. The bus addrefs; the receiving handler releases a delivered
+    // object, and the not-found path or the bus's destructor releases one that is never delivered.
     void enqueue_object(std::uint64_t to_key, const io::object_carrier &carrier)
     {
         io::addref(carrier);
@@ -151,6 +156,16 @@ private:
         auto it = std::ranges::find(m_channels, from_key, &channel_entry::key);
         if(it != m_channels.end())
             it->chan->report_unroutable();
+    }
+
+    void release_queued_objects() noexcept
+    {
+        while(!m_ring.empty())
+        {
+            const detail::inproc_packet pkt = m_ring.take_front();
+            if(pkt.kind == detail::inproc_packet_kind::object)
+                io::release(pkt.carrier);
+        }
     }
 };
 
