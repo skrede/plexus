@@ -21,7 +21,8 @@ add_library(plexus-crypto OBJECT
     src/dtls_channel.cpp
     src/dtls_channel_retransmit.cpp
     src/aead_cipher.cpp
-    src/key_schedule.cpp)
+    src/key_schedule.cpp
+    src/psk_credentials.cpp)
 add_library(plexus::crypto ALIAS plexus-crypto)
 
 # PUBLIC so the OBJECT TU compiles against them too and every consumer inherits OpenSSL and the asio substrate.

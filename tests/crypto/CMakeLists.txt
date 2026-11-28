@@ -36,3 +36,7 @@ plexus_add_catch_test(test_datagram_replay
 plexus_add_catch_test(test_wire_crypto_position
     SOURCES test_wire_crypto_position.cpp $<TARGET_OBJECTS:plexus-crypto>
     LINKS plexus::core plexus::crypto)
+
+plexus_add_catch_test(test_psk_credentials
+    SOURCES test_psk_credentials.cpp $<TARGET_OBJECTS:plexus-crypto>
+    LINKS plexus::crypto)
