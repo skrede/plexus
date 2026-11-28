@@ -3,9 +3,6 @@
 
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
-#include "plexus/io/transport_backend.h"
-
-#include "plexus/policy.h"
 
 #include "plexus/detail/compat.h"
 
