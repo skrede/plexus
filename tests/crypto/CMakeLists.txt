@@ -40,3 +40,7 @@ plexus_add_catch_test(test_wire_crypto_position
 plexus_add_catch_test(test_psk_credentials
     SOURCES test_psk_credentials.cpp $<TARGET_OBJECTS:plexus-crypto>
     LINKS plexus::crypto)
+
+plexus_add_catch_test(test_sealing_channel
+    SOURCES test_sealing_channel.cpp test_sealing_engage.cpp $<TARGET_OBJECTS:plexus-crypto>
+    LINKS plexus::crypto plexus::inproc)

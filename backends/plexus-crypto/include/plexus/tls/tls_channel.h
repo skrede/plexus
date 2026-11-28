@@ -77,6 +77,8 @@ class tls_channel : public plexus::asio::stream_channel<::asio::ssl::stream<::as
     using base        = plexus::asio::stream_channel<stream_type, tls_traits, detail::tls_bootstrap<stream_type>>;
 
 public:
+    static constexpr bool self_securing = true;
+
     // Dial mode: unconnected ssl::stream. The transport async_connects the lowest layer, then
     // calls start_client_handshake(host). The credential is REQUIRED (first after io).
     tls_channel(::asio::io_context &io, const tls_credential &cred, stream::stream_inbound_options cfg = {}, io::congestion congestion = io::congestion::block,

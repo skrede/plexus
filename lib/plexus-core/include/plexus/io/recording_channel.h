@@ -2,9 +2,12 @@
 #define HPP_GUARD_PLEXUS_IO_RECORDING_CHANNEL_H
 
 #include "plexus/io/byte_channel.h"
+#include "plexus/io/sealable_channel.h"
 #include "plexus/io/polymorphic_byte_channel.h"
 
 #include "plexus/io/recording/wire_record.h"
+
+#include "plexus/io/security/session_keys.h"
 
 #include "plexus/detail/compat.h"
 
@@ -119,6 +122,12 @@ public:
         requires requires(Lower &l, plexus::detail::move_only_function<void(const detail::drop_event &)> c) { l.on_drop(std::move(c)); }
     {
         m_lower->on_drop(std::move(cb));
+    }
+
+    bool engage(const security::session_keys &keys)
+        requires sealable_channel<Lower>
+    {
+        return m_lower->engage(keys);
     }
 
     // The recorder-agnostic capture edge the engine installs a posted sink into. Null by

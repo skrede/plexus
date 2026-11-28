@@ -81,6 +81,7 @@ public:
     static constexpr std::chrono::microseconds default_retransmit_ceiling{std::chrono::seconds{60}};
 
     static constexpr std::chrono::microseconds min_retransmit_ceiling = detail::k_min_retransmit_ceiling;
+    static constexpr bool self_securing                               = true;
 
     // Build over the shared udp_server: own NO socket, share the credential's SSL_CTX (up_ref'd),
     // publish the per-instance peer-addr + the transport's borrowed cookie state into the SSL
