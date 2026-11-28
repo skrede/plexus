@@ -1,11 +1,5 @@
-// The wire-capture crypto-position proof. The DEFAULT captures the CLEARTEXT framed bytes
-// ABOVE the AEAD seal (the application/protocol-debuggable plaintext the process already holds
-// in clear): a recording_channel over a plaintext lower channel taps the header-on frame
-// byte-identical to what was sent (proven live over the plaintext path). The OPT-IN captures
-// the CIPHERTEXT BELOW the seal: a recording_channel composed UNDER an authenticated_channel
-// taps the sealed `header||epoch||ciphertext||tag` bytes — byte-different from the cleartext,
-// matching the auth channel's on-wire layout (proven at the unit level against the auth channel
-// directly; the secured node stack is NOT wired here — out of scope).
+// Wire capture sits above the AEAD seal by default and records the cleartext frame; composed under an
+// authenticated_channel it records the sealed `header || epoch || ciphertext || tag` bytes instead.
 
 #include "plexus/crypto/aead_cipher.h"
 #include "plexus/crypto/key_schedule.h"
@@ -39,8 +33,6 @@ using plexus::io::recording::wire_direction;
 
 namespace {
 
-// A plaintext lower byte_channel: send() records the bytes that reached it (what crossed the
-// wire below any decorator) and forwards them to an injected sink.
 class plaintext_lower
 {
 public:
@@ -126,9 +118,6 @@ std::vector<std::byte> make_frame(std::uint64_t session_id, std::string_view pay
 
 TEST_CASE("crypto.wire_crypto_position cleartext-above captures the plaintext frame (live)", "[crypto][wire][wire_crypto_position]")
 {
-    // The decorator sits ABOVE any seal, over a plaintext lower channel: the captured OUT
-    // bytes are the application-debuggable plaintext frame_header+payload, byte-identical to
-    // what was sent. This is the DEFAULT position, proven live over the plaintext path.
     auto owned  = std::make_unique<plaintext_lower>();
     auto &lower = *owned;
     recording_channel<plaintext_lower> dec{std::move(owned)};
@@ -144,18 +133,12 @@ TEST_CASE("crypto.wire_crypto_position cleartext-above captures the plaintext fr
     const auto frame = make_frame(7, "application-debuggable plaintext");
     dec.send(std::span<const std::byte>{frame});
 
-    // Captured cleartext == the frame == the bytes the lower channel saw (no seal in the path).
     REQUIRE(captured == frame);
     REQUIRE(lower.m_sent == frame);
 }
 
 TEST_CASE("crypto.wire_crypto_position ciphertext-below captures the sealed bytes (unit)", "[crypto][wire][wire_crypto_position]")
 {
-    // The decorator sits BELOW the seal: the authenticated_channel wraps the recording_channel
-    // (which owns the plaintext lower), so a send through the auth channel reaches the decorator
-    // ALREADY SEALED. The captured OUT bytes are `header(28)||epoch(1)||ciphertext||tag(16)`,
-    // byte-different from the cleartext frame. Driven directly against the auth channel — the
-    // secured node stack is NOT wired (out of scope).
     const auto keys = fixed_keys();
 
     auto owned  = std::make_unique<plaintext_lower>();
@@ -174,17 +157,12 @@ TEST_CASE("crypto.wire_crypto_position ciphertext-below captures the sealed byte
     const auto frame = make_frame(7, "sealed below the decorator");
     auth.send(std::span<const std::byte>{frame});
 
-    // The captured bytes are the sealed wire form, NOT the cleartext frame.
     REQUIRE_FALSE(captured.empty());
     REQUIRE(captured != frame);
-    // The sealed layout: the cleartext header (the AEAD AAD, readable) + the epoch byte (0 at the
-    // initial epoch) + ciphertext||tag. The total grows by the 1-byte epoch + the 16-byte tag.
     REQUIRE(captured.size() == frame.size() + 1u + plexus::crypto::k_aead_tag_len);
     REQUIRE(static_cast<std::uint8_t>(captured[plexus::wire::header_size]) == 0u);
-    // The AAD rides in clear: bytes [0, header_size) are the frame header with payload_len counting epoch, ciphertext and tag.
     auto sealed_header        = plexus::wire::decode_header(frame).value();
     sealed_header.payload_len = frame.size() - plexus::wire::header_size + 1u + plexus::crypto::k_aead_tag_len;
     REQUIRE(std::ranges::equal(std::span<const std::byte>{captured}.first(plexus::wire::header_size), plexus::wire::encode_header(sealed_header)));
-    // What the decorator captured is exactly what the plaintext lower received (the on-wire form).
     REQUIRE(lower.m_sent == captured);
 }
