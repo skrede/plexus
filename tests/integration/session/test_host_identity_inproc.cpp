@@ -57,7 +57,7 @@ TEST_CASE("host_identity: a spoofed external claim is ignored - the accessor bin
                 resp_ctx.peer_id   = id_req;
                 responder.emplace(resp_ctx, ex, make_cfg(0x01, &admit), k_long_timeout, resp_messages, resp_procedures, true, sink);
                 responder->set_security_seam(&resp_seam);
-                responder->on_install_security([](const security_negotiation &) {});
+                responder->on_install_security([](const security_negotiation &) { return true; });
                 responder->start();
             });
     transport.on_dialed(
@@ -68,7 +68,7 @@ TEST_CASE("host_identity: a spoofed external claim is ignored - the accessor bin
                 req_ctx.peer_id   = id_resp;
                 requester.emplace(req_ctx, ex, make_cfg(0x02, &admit), k_long_timeout, req_messages, req_procedures, false, sink);
                 requester->set_security_seam(&req_seam);
-                requester->on_install_security([](const security_negotiation &) {});
+                requester->on_install_security([](const security_negotiation &) { return true; });
                 // Before the attach resolves the accessor is absent — no identity to spoof yet.
                 REQUIRE_FALSE(requester->authenticated_host_identity().has_value());
                 requester->start();

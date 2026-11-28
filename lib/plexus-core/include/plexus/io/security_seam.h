@@ -26,6 +26,13 @@ struct security_negotiation
     std::uint8_t chosen_cipher{0};
 };
 
+enum class install_result : std::uint8_t
+{
+    installed,
+    no_hook,
+    failed
+};
+
 // The type-erased, OpenSSL-free security seam injected once at session-spine
 // construction (the single node-level seam). transcript binds the negotiation transcript
 // into a digest (the facts the gate decides on, and the key schedule's info); an empty

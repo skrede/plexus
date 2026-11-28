@@ -116,7 +116,7 @@ public:
         m_declines_relay = declines;
     }
 
-    void on_install_security(plexus::detail::move_only_function<void(const security_negotiation &)> cb)
+    void on_install_security(plexus::detail::move_only_function<bool(const security_negotiation &)> cb)
     {
         m_negotiator.on_install_security(std::move(cb));
     }

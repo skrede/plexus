@@ -11,6 +11,10 @@ plexus_add_catch_test(test_security_attach_inproc
     SOURCES test_security_attach_inproc.cpp
     LINKS plexus::core plexus::wire plexus::inproc)
 
+plexus_add_catch_test(test_psk_role_attach_inproc
+    SOURCES test_psk_role_attach_inproc.cpp
+    LINKS plexus::core plexus::wire plexus::inproc)
+
 plexus_add_catch_test(test_downgrade_inproc
     SOURCES test_downgrade_inproc.cpp
     LINKS plexus::core plexus::wire plexus::inproc)

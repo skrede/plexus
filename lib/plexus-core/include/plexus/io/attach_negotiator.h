@@ -36,7 +36,7 @@ public:
         bool crypto_failed{false};
     };
 
-    void on_install_security(plexus::detail::move_only_function<void(const security_negotiation &)> cb)
+    void on_install_security(plexus::detail::move_only_function<bool(const security_negotiation &)> cb)
     {
         m_install_security = std::move(cb);
     }
@@ -148,20 +148,19 @@ public:
     }
 
     // Latch the host identity from the VERIFIED facts (never a wire claim) and install the AEAD
-    // decorator; a self-securing transport is NOT double-wrapped. Returns false on a fail-closed
-    // posture refusal: a security-engaged accept over a plaintext channel with no install hook
-    // would otherwise transmit cleartext under a latched identity.
-    bool install_on_accept(bool channel_is_self_securing)
+    // decorator; a self-securing transport is NOT double-wrapped. no_hook is a fail-closed posture refusal
+    // (a plaintext channel would carry cleartext under a latched identity); failed is a hook that could not
+    // derive the session keys or does not support the chosen cipher, so the latched identity must not stand.
+    install_result install_on_accept(bool channel_is_self_securing)
     {
         if(!m_pending_attach.engaged)
-            return true;
+            return install_result::installed;
         m_authenticated_host_identity = authenticated_peer_id(m_pending_attach.facts);
         if(channel_is_self_securing)
-            return true;
+            return install_result::installed;
         if(!m_install_security)
-            return false;
-        m_install_security(m_pending_attach.negotiation);
-        return true;
+            return install_result::no_hook;
+        return m_install_security(m_pending_attach.negotiation) ? install_result::installed : install_result::failed;
     }
 
     void clear_identity() noexcept
@@ -175,7 +174,7 @@ public:
     }
 
 private:
-    plexus::detail::move_only_function<void(const security_negotiation &)> m_install_security;
+    plexus::detail::move_only_function<bool(const security_negotiation &)> m_install_security;
     const security_seam *m_install_security_seam{nullptr};
     pending_attach m_pending_attach;
     std::optional<node_id> m_authenticated_host_identity;

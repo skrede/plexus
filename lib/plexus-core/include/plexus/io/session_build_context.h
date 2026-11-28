@@ -51,7 +51,7 @@ struct session_build_context
     observer &session_observer;
     security_seam install_security;
     // Fail-closed: a security-engaged accept with no factory wired is refused, never fail-open.
-    plexus::detail::move_only_function<void(typename Policy::byte_channel_type &, const security_negotiation &)> install_security_factory;
+    plexus::detail::move_only_function<bool(typename Policy::byte_channel_type &, const security_negotiation &)> install_security_factory;
     plexus::detail::move_only_function<void(const detail::drop_event &)> on_frame_dropped{};
     plexus::detail::move_only_function<void(const node_id &, std::string_view, std::string_view)> on_session_superseded{};
     subscribe_retry_options subscribe_retry{};

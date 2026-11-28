@@ -58,6 +58,10 @@ plexus_add_catch_test(test_attach_policy
     SOURCES test_attach_policy.cpp test_attach_policy_edges.cpp
     LINKS plexus::core)
 
+plexus_add_catch_test(test_psk_role_policy
+    SOURCES test_psk_role_policy.cpp
+    LINKS plexus::core)
+
 # Drives two routing engines over one inproc bus, so unlike its sans-IO siblings it links a backend.
 plexus_add_catch_test(test_routing_engine_dial
     SOURCES test_routing_engine_dial.cpp

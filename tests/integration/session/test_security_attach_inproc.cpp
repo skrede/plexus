@@ -240,7 +240,12 @@ struct session_link
                     responder->on_security([this](const security_event &ev) { resp_security.push_back(ev); });
                     responder->on_lifecycle([this](const lifecycle_event &ev) { resp_lifecycle.push_back(ev); });
                     if(install)
-                        responder->on_install_security([this](const security_negotiation &) { ++resp_installs; });
+                        responder->on_install_security(
+                                [this](const security_negotiation &)
+                                {
+                                    ++resp_installs;
+                                    return true;
+                                });
                     responder->start();
                 });
         transport.on_dialed(
@@ -254,7 +259,12 @@ struct session_link
                     requester->on_security([this](const security_event &ev) { req_security.push_back(ev); });
                     requester->on_lifecycle([this](const lifecycle_event &ev) { req_lifecycle.push_back(ev); });
                     if(install)
-                        requester->on_install_security([this](const security_negotiation &) { ++req_installs; });
+                        requester->on_install_security(
+                                [this](const security_negotiation &)
+                                {
+                                    ++req_installs;
+                                    return true;
+                                });
                     requester->start();
                 });
 
@@ -332,7 +342,12 @@ struct psk_link
                     responder->set_attach_prover(attach_prover{responder_key, std::move(responder_hmac)});
                     responder->on_security([this](const security_event &ev) { resp_security.push_back(ev); });
                     responder->on_lifecycle([this](const lifecycle_event &ev) { resp_lifecycle.push_back(ev); });
-                    responder->on_install_security([this](const security_negotiation &) { ++resp_installs; });
+                    responder->on_install_security(
+                            [this](const security_negotiation &)
+                            {
+                                ++resp_installs;
+                                return true;
+                            });
                     responder->start();
                 });
         transport.on_dialed(
@@ -347,7 +362,12 @@ struct psk_link
                     requester->set_attach_entropy(std::move(dialer_rand));
                     requester->on_security([this](const security_event &ev) { req_security.push_back(ev); });
                     requester->on_lifecycle([this](const lifecycle_event &ev) { req_lifecycle.push_back(ev); });
-                    requester->on_install_security([this](const security_negotiation &) { ++req_installs; });
+                    requester->on_install_security(
+                            [this](const security_negotiation &)
+                            {
+                                ++req_installs;
+                                return true;
+                            });
                     requester->start();
                 });
 
@@ -584,7 +604,11 @@ TEST_CASE("io.security_attach the registry threads the install hook in productio
                         {}};
     // The production source of each session's install hook: the gated layer sets this once;
     // wire_security binds it per session, capturing that slot's channel. Here it just counts.
-    build.install_security_factory = [&installs](inproc_channel<> &, const security_negotiation &) { ++installs; };
+    build.install_security_factory = [&installs](inproc_channel<> &, const security_negotiation &)
+    {
+        ++installs;
+        return true;
+    };
 
     registry reg{transport, build};
 

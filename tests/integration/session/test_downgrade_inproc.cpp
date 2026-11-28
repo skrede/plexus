@@ -178,7 +178,7 @@ struct session_link
                     responder->set_security_seam(&resp_seam);
                     responder->on_security([this](const security_event &ev) { resp_security.push_back(ev); });
                     responder->on_lifecycle([this](const lifecycle_event &ev) { resp_lifecycle.push_back(ev); });
-                    responder->on_install_security([](const security_negotiation &) {});
+                    responder->on_install_security([](const security_negotiation &) { return true; });
                     responder->start();
                 });
         transport.on_dialed(
@@ -191,7 +191,7 @@ struct session_link
                     requester->set_security_seam(&req_seam);
                     requester->on_security([this](const security_event &ev) { req_security.push_back(ev); });
                     requester->on_lifecycle([this](const lifecycle_event &ev) { req_lifecycle.push_back(ev); });
-                    requester->on_install_security([](const security_negotiation &) {});
+                    requester->on_install_security([](const security_negotiation &) { return true; });
                     requester->start();
                 });
         transport.listen({"inproc", "svc"});

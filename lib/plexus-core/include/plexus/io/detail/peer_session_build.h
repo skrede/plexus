@@ -115,7 +115,7 @@ void wire_security(Registry &reg, Slot &slot)
     if(reg.m_build.install_security_factory)
     {
         channel_type &lower = *slot.record.channel;
-        slot.session->on_install_security([&reg, &lower](const security_negotiation &neg) { reg.m_build.install_security_factory(lower, neg); });
+        slot.session->on_install_security([&reg, &lower](const security_negotiation &neg) { return reg.m_build.install_security_factory(lower, neg); });
     }
 }
 

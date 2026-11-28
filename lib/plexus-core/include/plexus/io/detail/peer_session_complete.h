@@ -5,6 +5,7 @@
 
 #include "plexus/io/node_name.h"
 #include "plexus/io/peer_kind.h"
+#include "plexus/io/security_seam.h"
 #include "plexus/io/security_event.h"
 #include "plexus/io/lifecycle_event.h"
 #include "plexus/io/disconnect_cause.h"
@@ -182,8 +183,8 @@ void on_complete(Session &s)
     record_same_host(s);
     if(s.m_admit_complete_cb && !s.m_admit_complete_cb(s.peer_identity(), session_kind(s)))
         return demote_loser(s);
-    if(!s.m_negotiator.install_on_accept(channel_is_self_securing(s)))
-        return refuse_posture(s);
+    if(const install_result result = s.m_negotiator.install_on_accept(channel_is_self_securing(s)); result != install_result::installed)
+        return result == install_result::no_hook ? refuse_posture(s) : refuse_degraded(s);
     s.m_last_admitted        = Session::clock_type::now();
     s.m_forwarders_installed = true;
     fire_connect_edge(s);
