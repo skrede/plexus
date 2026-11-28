@@ -27,6 +27,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <utility>
+#include <algorithm>
 #include <functional>
 
 using plexus::crypto::aead_cipher_id;
@@ -128,8 +129,9 @@ TEST_CASE("crypto.wire_crypto_position cleartext-above captures the plaintext fr
     // The decorator sits ABOVE any seal, over a plaintext lower channel: the captured OUT
     // bytes are the application-debuggable plaintext frame_header+payload, byte-identical to
     // what was sent. This is the DEFAULT position, proven live over the plaintext path.
-    auto *raw = new plaintext_lower;
-    recording_channel<plaintext_lower> dec{std::unique_ptr<plaintext_lower>(raw)};
+    auto owned  = std::make_unique<plaintext_lower>();
+    auto &lower = *owned;
+    recording_channel<plaintext_lower> dec{std::move(owned)};
 
     std::vector<std::byte> captured;
     dec.on_wire(
@@ -144,7 +146,7 @@ TEST_CASE("crypto.wire_crypto_position cleartext-above captures the plaintext fr
 
     // Captured cleartext == the frame == the bytes the lower channel saw (no seal in the path).
     REQUIRE(captured == frame);
-    REQUIRE(raw->m_sent == frame);
+    REQUIRE(lower.m_sent == frame);
 }
 
 TEST_CASE("crypto.wire_crypto_position ciphertext-below captures the sealed bytes (unit)", "[crypto][wire][wire_crypto_position]")
@@ -156,8 +158,9 @@ TEST_CASE("crypto.wire_crypto_position ciphertext-below captures the sealed byte
     // secured node stack is NOT wired (out of scope).
     const auto keys = fixed_keys();
 
-    auto *raw = new plaintext_lower;
-    recording_channel<plaintext_lower> dec{std::unique_ptr<plaintext_lower>(raw)};
+    auto owned  = std::make_unique<plaintext_lower>();
+    auto &lower = *owned;
+    recording_channel<plaintext_lower> dec{std::move(owned)};
     authenticated_channel<recording_channel<plaintext_lower>> auth{dec, aead_cipher_id::chacha20_poly1305, keys};
 
     std::vector<std::byte> captured;
@@ -183,5 +186,5 @@ TEST_CASE("crypto.wire_crypto_position ciphertext-below captures the sealed byte
     sealed_header.payload_len = frame.size() - plexus::wire::header_size + 1u + plexus::crypto::k_aead_tag_len;
     REQUIRE(std::ranges::equal(std::span<const std::byte>{captured}.first(plexus::wire::header_size), plexus::wire::encode_header(sealed_header)));
     // What the decorator captured is exactly what the plaintext lower received (the on-wire form).
-    REQUIRE(raw->m_sent == captured);
+    REQUIRE(lower.m_sent == captured);
 }
