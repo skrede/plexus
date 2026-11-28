@@ -18,6 +18,8 @@
 
 #include "plexus/io/detail/drop_event.h"
 
+#include "plexus/io/security/attach_credentials.h"
+
 #include "plexus/log/logger.h"
 
 #include <span>
@@ -56,6 +58,7 @@ struct session_build_context
     plexus::detail::move_only_function<void(const node_id &, std::string_view, std::string_view)> on_session_superseded{};
     subscribe_retry_options subscribe_retry{};
     plexus::detail::move_only_function<void(typename Policy::byte_channel_type &, const node_id &)> on_relabel{};
+    const security::attach_credentials *credentials{nullptr};
 };
 
 }

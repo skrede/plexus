@@ -42,6 +42,7 @@
 #include "plexus/io/detail/forward_splice.h"
 #include "plexus/io/detail/routing_reports.h"
 #include "plexus/io/detail/routing_dispatch.h"
+#include "plexus/io/detail/session_security.h"
 #include "plexus/io/detail/routing_lifecycle.h"
 #include "plexus/io/detail/peer_announcements.h"
 #include "plexus/io/detail/routing_relay_emit.h"
@@ -206,6 +207,12 @@ public:
     void on_object_route(plexus::detail::move_only_function<void(std::string_view, const object_carrier &)> route)
     {
         m_build.on_object = std::move(route);
+    }
+
+    // Called before the first session is built; the credentials must outlive the engine.
+    void set_security(const security::attach_credentials &creds)
+    {
+        detail::install_session_security(m_build, creds);
     }
 
     void listen(const endpoint &ep)

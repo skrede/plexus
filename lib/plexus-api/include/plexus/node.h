@@ -45,6 +45,7 @@
 #include "plexus/detail/graph_sweep.h"
 #include "plexus/detail/address_parse.h"
 #include "plexus/detail/node_identity.h"
+#include "plexus/detail/node_security.h"
 #include "plexus/detail/affinity_check.h"
 #include "plexus/detail/node_internals.h"
 #include "plexus/detail/node_rpc_seams.h"
@@ -232,8 +233,9 @@ public:
             , m_glue(transports..., io::transport_selector{}, detail::resolve_hook(transports...))
             , m_leaf(engine_leaf(transports...))
             , m_self_channel(executor, m_service_name)
-            , m_engine(m_leaf, executor, make_fsm_cfg(id, opts), opts.handshake_timeout, detail::checked_reconnect(opts), detail::resolved_redial_seed(id, opts), resolve_logger(opts),
-                       opts.dial_eagerly, opts.max_message_bytes, opts.liveliness, opts.routes, opts.report, io::forward_options{}, opts.subscribe_retry)
+            , m_security(detail::checked_security<engine_channel, Transports...>(opts))
+            , m_engine(m_leaf, executor, make_fsm_cfg(id, opts, m_security.gate()), opts.handshake_timeout, detail::checked_reconnect(opts), detail::resolved_redial_seed(id, opts),
+                       resolve_logger(opts), opts.dial_eagerly, opts.max_message_bytes, opts.liveliness, opts.routes, opts.report, io::forward_options{}, opts.subscribe_retry)
     {
         (detail::apply_dial_timeout(transports, opts.dial_timeout), ...);
         // The routes are installed and the card advertised synchronously in the ctor turn, before
@@ -241,6 +243,7 @@ public:
         m_engine.on_message_route([this](std::string_view fqn, std::span<const std::byte> bytes, const io::message_info &info) { dispatch_message(fqn, bytes, info); });
         m_engine.on_object_route([this](std::string_view fqn, const io::object_carrier &carrier) { detail::dispatch_object(*this, fqn, carrier); });
         m_engine.add_observer(m_peer_watch);
+        m_security.install(m_engine, opts);
         detail::advertise_card(*this);
         m_disc.browse([this](const discovery::service_info &peer) { detail::note_from_card(*this, peer); });
         m_disc.on_withdrawn([this](const discovery::service_info &peer) { detail::forget_from_card(*this, peer); });
@@ -571,6 +574,8 @@ private:
     // its write half is the coordinator's lane for the topic.
     std::unordered_map<std::string, std::shared_ptr<void>> m_self_carriers;
 
+    // Declared before the engine, whose sessions hold a pointer to its attach gate.
+    detail::node_security m_security;
     engine_type m_engine;
 
     void affine(const char *member) const noexcept
@@ -759,7 +764,7 @@ private:
         return s;
     }
 
-    static io::handshake_fsm_config make_fsm_cfg(const plexus::node_id &id, const node_options &opts)
+    static io::handshake_fsm_config make_fsm_cfg(const plexus::node_id &id, const node_options &opts, const io::security::attach_policy *gate)
     {
         return io::handshake_fsm_config{.self_id                  = id,
                                         .version_major            = opts.handshake.version_major,
@@ -767,7 +772,7 @@ private:
                                         .compatible_version_major = opts.handshake.compatible_version_major,
                                         .compatible_version_minor = opts.handshake.compatible_version_minor,
                                         .local_fingerprint        = opts.handshake.local_fingerprint,
-                                        .attach_policy            = opts.attach_policy,
+                                        .attach_policy            = gate,
                                         .handshake_retry          = opts.handshake_retry};
     }
 

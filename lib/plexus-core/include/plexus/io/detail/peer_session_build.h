@@ -16,6 +16,8 @@
 #include "plexus/io/handshake_protocol.h"
 #include "plexus/io/reliability_requirement.h"
 
+#include "plexus/io/security/attach_credentials.h"
+
 #include "plexus/node_id.h"
 
 #include <span>
@@ -106,11 +108,17 @@ void wire_object_route(Registry &reg, Slot &slot)
 
 // The session is destroyed before its channel is retired, and the seam and the build context outlive every
 // incarnation, so the captured lower-channel reference stays valid. No factory leaves the hook absent, so a
-// security-engaged accept over plaintext is refused fail-closed rather than running in cleartext.
+// security-engaged accept over plaintext is refused fail-closed rather than running in cleartext. Each incarnation
+// gets its own prover and entropy before start() primes its nonce, so a rebuild never replays one.
 template<typename Registry, typename Slot>
 void wire_security(Registry &reg, Slot &slot)
 {
     using channel_type = typename Registry::channel_type;
+    if(const security::attach_credentials *creds = reg.m_build.credentials)
+    {
+        slot.session->set_attach_entropy(creds->make_entropy());
+        slot.session->set_attach_prover(creds->make_prover());
+    }
     slot.session->set_security_seam(&reg.m_build.install_security);
     if(reg.m_build.install_security_factory)
     {

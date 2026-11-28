@@ -5,6 +5,7 @@ add_subdirectory(facade)
 add_subdirectory(self_route)
 add_subdirectory(lifecycle)
 add_subdirectory(discovery)
+add_subdirectory(security)
 # The shm self-carrier's self-ring wake rides the Linux io_uring/futex reactor bridge, so it is excluded from Windows.
 if(PLEXUS_ENABLE_SHM_BACKEND AND NOT WIN32)
     add_subdirectory(same_host)

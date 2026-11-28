@@ -13,6 +13,7 @@
 #include "plexus/io/subscribe_retry_options.h"
 
 #include "plexus/io/security/attach_policy.h"
+#include "plexus/io/security/attach_credentials.h"
 
 #include "plexus/log/logger.h"
 
@@ -35,7 +36,7 @@ struct handshake_options
 };
 
 // The hot-path substrate is borrowed by reference at construction, so this aggregate carries
-// only plain values and the two borrowed null-object handles (attach_policy, logger).
+// only plain values and the borrowed null-object handles (attach_policy, security, logger).
 struct node_options
 {
     // Empty falls back to io::node_name_of(id) for the discovery service name.
@@ -64,8 +65,11 @@ struct node_options
     // false is LAZY (note_peer records awareness, dials on demand); true dials off note_peer.
     bool dial_eagerly{false};
 
-    // Borrowed for the engine's lifetime. Null is accept-any (the no-PSK default).
+    // An admission check run after the credentials' verifier, so it needs security. Borrowed for the engine's lifetime.
     const io::security::attach_policy *attach_policy{nullptr};
+
+    // Borrowed for the engine's lifetime. Null is the plaintext node.
+    const io::security::attach_credentials *security{nullptr};
 
     // The cold-path log sink, borrowed. Null resolves to the node-owned inert default logger.
     log::logger *logger{nullptr};
