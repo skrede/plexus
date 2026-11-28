@@ -34,7 +34,7 @@ namespace plexus::crypto {
 // transforms on send/receive: the stack above still sees plaintext header-on
 // frames.
 //
-// Wire shape per frame: key_epoch(1) || frame_header(28) || ciphertext||tag(16).
+// Wire shape per frame: frame_header(28, payload_len counting the rest) || key_epoch(1) || ciphertext||tag(16).
 // The plaintext frame_header is the AEAD AAD (RFC 8439) so a tampered header is
 // caught while staying readable upward; only the payload is encrypted. The nonce
 // is the 96-bit epoch||sequence counter (RFC 8439 width) — a per-direction

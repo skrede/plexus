@@ -3,7 +3,7 @@
 // in clear): a recording_channel over a plaintext lower channel taps the header-on frame
 // byte-identical to what was sent (proven live over the plaintext path). The OPT-IN captures
 // the CIPHERTEXT BELOW the seal: a recording_channel composed UNDER an authenticated_channel
-// taps the sealed `epoch||header||ciphertext||tag` bytes — byte-different from the cleartext,
+// taps the sealed `header||epoch||ciphertext||tag` bytes — byte-different from the cleartext,
 // matching the auth channel's on-wire layout (proven at the unit level against the auth channel
 // directly; the secured node stack is NOT wired here — out of scope).
 
@@ -151,7 +151,7 @@ TEST_CASE("crypto.wire_crypto_position ciphertext-below captures the sealed byte
 {
     // The decorator sits BELOW the seal: the authenticated_channel wraps the recording_channel
     // (which owns the plaintext lower), so a send through the auth channel reaches the decorator
-    // ALREADY SEALED. The captured OUT bytes are `epoch(1)||header(28)||ciphertext||tag(16)`,
+    // ALREADY SEALED. The captured OUT bytes are `header(28)||epoch(1)||ciphertext||tag(16)`,
     // byte-different from the cleartext frame. Driven directly against the auth channel — the
     // secured node stack is NOT wired (out of scope).
     const auto keys = fixed_keys();
@@ -174,14 +174,14 @@ TEST_CASE("crypto.wire_crypto_position ciphertext-below captures the sealed byte
     // The captured bytes are the sealed wire form, NOT the cleartext frame.
     REQUIRE_FALSE(captured.empty());
     REQUIRE(captured != frame);
-    // The sealed layout: epoch byte (0 at the initial epoch) + the cleartext header (the AEAD
-    // AAD, readable) + ciphertext||tag. The total grows by the 1-byte epoch + the 16-byte tag.
+    // The sealed layout: the cleartext header (the AEAD AAD, readable) + the epoch byte (0 at the
+    // initial epoch) + ciphertext||tag. The total grows by the 1-byte epoch + the 16-byte tag.
     REQUIRE(captured.size() == frame.size() + 1u + plexus::crypto::k_aead_tag_len);
-    REQUIRE(static_cast<std::uint8_t>(captured.front()) == 0u);
-    // The header rides in clear as the AAD: bytes [1, 1+header_size) equal the frame header.
-    const std::span<const std::byte> sealed_header{captured.data() + 1, plexus::wire::header_size};
-    const std::span<const std::byte> frame_header{frame.data(), plexus::wire::header_size};
-    REQUIRE(std::vector<std::byte>(sealed_header.begin(), sealed_header.end()) == std::vector<std::byte>(frame_header.begin(), frame_header.end()));
+    REQUIRE(static_cast<std::uint8_t>(captured[plexus::wire::header_size]) == 0u);
+    // The AAD rides in clear: bytes [0, header_size) are the frame header with payload_len counting epoch, ciphertext and tag.
+    auto sealed_header        = plexus::wire::decode_header(frame).value();
+    sealed_header.payload_len = frame.size() - plexus::wire::header_size + 1u + plexus::crypto::k_aead_tag_len;
+    REQUIRE(std::ranges::equal(std::span<const std::byte>{captured}.first(plexus::wire::header_size), plexus::wire::encode_header(sealed_header)));
     // What the decorator captured is exactly what the plaintext lower received (the on-wire form).
     REQUIRE(raw->m_sent == captured);
 }

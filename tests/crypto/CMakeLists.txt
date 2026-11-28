@@ -20,6 +20,10 @@ plexus_add_catch_test(test_authenticated_channel
         $<TARGET_OBJECTS:plexus-crypto>
     LINKS plexus::crypto)
 
+plexus_add_catch_test(test_authenticated_stream_framing
+    SOURCES test_authenticated_stream_framing.cpp $<TARGET_OBJECTS:plexus-crypto>
+    LINKS plexus::core plexus::crypto)
+
 plexus_add_catch_test(test_nonce_uniqueness
     SOURCES test_nonce_uniqueness.cpp test_nonce_uniqueness_counter.cpp $<TARGET_OBJECTS:plexus-crypto>
     LINKS plexus::crypto)

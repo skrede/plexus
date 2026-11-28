@@ -40,7 +40,7 @@ TEST_CASE("crypto.authenticated_channel a tampered frame fires on_protocol_close
     const auto frame = make_frame(7, "tamper me");
     sender.send(frame);
 
-    // Flip a byte in the sealed ciphertext region (past the epoch byte + header).
+    // Flip a byte in the sealed ciphertext region (past the header + epoch byte).
     on_wire.back() ^= std::byte{0xff};
     recv_wire.feed(std::span<const std::byte>{on_wire});
 
@@ -89,8 +89,8 @@ TEST_CASE("crypto.authenticated_channel rekeys at the threshold and straddles an
     REQUIRE(sender.send_epoch() == 1);
 
     // The last-but-one frame names epoch 0; the last names epoch 1.
-    REQUIRE(static_cast<std::uint8_t>(on_wire[threshold - 1].front()) == 0u);
-    REQUIRE(static_cast<std::uint8_t>(on_wire[threshold].front()) == 1u);
+    REQUIRE(static_cast<std::uint8_t>(on_wire[threshold - 1][plexus::wire::header_size]) == 0u);
+    REQUIRE(static_cast<std::uint8_t>(on_wire[threshold][plexus::wire::header_size]) == 1u);
 
     std::vector<std::byte> delivered;
     receiver.on_data([&](std::span<const std::byte> f) { delivered.assign(f.begin(), f.end()); });

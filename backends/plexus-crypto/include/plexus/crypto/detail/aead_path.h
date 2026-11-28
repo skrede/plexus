@@ -7,6 +7,7 @@
 
 #include "plexus/wire/frame.h"
 #include "plexus/wire/close_cause.h"
+#include "plexus/wire/frame_codec.h"
 
 #include <span>
 #include <cstddef>
@@ -41,10 +42,12 @@ void handle_protocol_close(Ch &c, wire::close_cause cause)
 template<typename Ch>
 void stream_aead_send(Ch &c, std::span<const std::byte> data)
 {
-    if(data.size() < wire::header_size)
+    auto header = wire::decode_header(data);
+    if(!header)
         return;
-    const auto header  = data.first(wire::header_size);
-    const auto payload = data.subspan(wire::header_size);
+    const auto payload  = data.subspan(wire::header_size);
+    header->payload_len = payload.size() + 1 + k_aead_tag_len;
+    const auto aad      = wire::encode_header(*header);
 
     if(c.m_send_seq >= c.m_rekey_threshold)
         rekey_send(c);
@@ -52,13 +55,13 @@ void stream_aead_send(Ch &c, std::span<const std::byte> data)
     // Only 8 bits of epoch ride the wire, so seal masks to that domain to match the receiver's
     // open.
     const auto nonce = make_nonce(c.m_send_epoch & 0xffu, c.m_send_seq++);
-    if(!seal(c.m_cipher, c.m_send_key, nonce, header, payload, c.m_seal_scratch))
+    if(!seal(c.m_cipher, c.m_send_key, nonce, aad, payload, c.m_seal_scratch))
         return;
 
-    c.m_send_frame.resize(1 + wire::header_size + c.m_seal_scratch.size());
-    c.m_send_frame[0] = static_cast<std::byte>(c.m_send_epoch & 0xffu);
-    std::copy(header.begin(), header.end(), c.m_send_frame.begin() + 1);
-    std::copy(c.m_seal_scratch.begin(), c.m_seal_scratch.end(), c.m_send_frame.begin() + 1 + wire::header_size);
+    c.m_send_frame.resize(wire::header_size + 1 + c.m_seal_scratch.size());
+    std::copy(aad.begin(), aad.end(), c.m_send_frame.begin());
+    c.m_send_frame[wire::header_size] = static_cast<std::byte>(c.m_send_epoch & 0xffu);
+    std::copy(c.m_seal_scratch.begin(), c.m_seal_scratch.end(), c.m_send_frame.begin() + wire::header_size + 1);
     c.m_lower.send(c.m_send_frame);
 }
 
@@ -88,25 +91,24 @@ const aead_key *select_recv_key(Ch &c, std::uint8_t epoch_byte)
 template<typename Ch>
 void stream_aead_on_lower_data(Ch &c, std::span<const std::byte> bytes)
 {
-    if(bytes.size() < 1 + wire::header_size + k_aead_tag_len)
+    if(bytes.size() < wire::header_size + 1 + k_aead_tag_len)
         return handle_protocol_close(c, wire::close_cause::buffer_overflow);
 
-    const auto epoch_byte = static_cast<std::uint8_t>(bytes[0]);
-    const auto header     = bytes.subspan(1, wire::header_size);
-    const auto sealed     = bytes.subspan(1 + wire::header_size);
+    const auto header = wire::decode_header(bytes);
+    if(!header || header->payload_len != bytes.size() - wire::header_size)
+        return handle_protocol_close(c, wire::close_cause::invalid_magic);
 
-    const aead_key *key = select_recv_key(c, epoch_byte);
+    const auto epoch_byte = static_cast<std::uint8_t>(bytes[wire::header_size]);
+    const aead_key *key   = select_recv_key(c, epoch_byte);
     if(!key)
         return handle_protocol_close(c, wire::close_cause::invalid_magic);
 
     const auto nonce = make_nonce(epoch_byte, c.m_recv_seq);
-    if(!open(c.m_cipher, *key, nonce, header, sealed, c.m_open_scratch))
+    if(!open(c.m_cipher, *key, nonce, bytes.first(wire::header_size), bytes.subspan(wire::header_size + 1), c.m_open_scratch))
         return handle_protocol_close(c, wire::close_cause::invalid_magic);
     ++c.m_recv_seq;
 
-    c.m_recv_frame.resize(wire::header_size + c.m_open_scratch.size());
-    std::copy(header.begin(), header.end(), c.m_recv_frame.begin());
-    std::copy(c.m_open_scratch.begin(), c.m_open_scratch.end(), c.m_recv_frame.begin() + wire::header_size);
+    wire::encode_frame_into(c.m_recv_frame, *header, c.m_open_scratch);
     if(c.m_on_data_cb)
         c.m_on_data_cb(std::span<const std::byte>{c.m_recv_frame});
 }
