@@ -14,12 +14,14 @@
 
 #include "plexus/detail/compat.h"
 
+#include <array>
 #include <chrono>
 #include <memory>
 #include <vector>
 #include <cstddef>
 #include <cstdint>
 #include <utility>
+#include <string_view>
 
 namespace plexus::inproc {
 
@@ -47,6 +49,8 @@ public:
     {
         close();
     }
+
+    static constexpr std::array<std::string_view, 1> mux_schemes{"inproc"};
 
     void on_accepted(detail::move_only_function<void(std::unique_ptr<inproc_channel<Clock>>)> cb)
     {

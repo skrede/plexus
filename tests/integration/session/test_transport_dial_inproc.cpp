@@ -1,6 +1,7 @@
 #include "plexus/io/peer_context.h"
 #include "plexus/io/peer_session.h"
 #include "plexus/io/handshake_fsm.h"
+#include "plexus/io/sealable_channel.h"
 #include "plexus/io/message_forwarder.h"
 #include "plexus/io/transport_backend.h"
 #include "plexus/io/procedure_forwarder.h"
@@ -37,6 +38,7 @@ using msg_forwarder = plexus::io::message_forwarder<inproc_policy>;
 using rpc_forwarder = plexus::io::procedure_forwarder<inproc_policy>;
 
 static_assert(plexus::io::transport_backend<inproc_transport<>, inproc_policy>);
+static_assert(plexus::io::sealable_transport<inproc_transport<>>);
 
 namespace {
 

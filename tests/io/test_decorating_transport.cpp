@@ -7,11 +7,14 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <array>
 #include <chrono>
 #include <memory>
 #include <cstdint>
 #include <concepts>
 #include <optional>
+#include <algorithm>
+#include <string_view>
 
 namespace {
 
@@ -59,6 +62,7 @@ struct plain_transport
 struct timed_transport : plain_transport
 {
     static constexpr std::uint16_t bound_port = 47123;
+    static constexpr std::array<std::string_view, 1> mux_schemes{"tcp"};
 
     std::optional<std::chrono::nanoseconds> dial_timeout;
 
@@ -81,8 +85,18 @@ concept reports_port = requires(const T &t) {
     { t.port() } -> std::same_as<std::uint16_t>;
 };
 
+template<typename T>
+concept declares_schemes = requires { T::mux_schemes; };
+
 using timed_capture = plexus::io::wire_capturing_transport<timed_transport, channel_policy>;
 using plain_capture = plexus::io::wire_capturing_transport<plain_transport, channel_policy>;
+
+struct capture_policy
+{
+    using byte_channel_type = timed_capture::channel_type;
+};
+
+using nested_capture = plexus::io::wire_capturing_transport<timed_capture, capture_policy>;
 
 static_assert(takes_dial_timeout<timed_transport> && reports_port<timed_transport>);
 static_assert(!takes_dial_timeout<plain_transport> && !reports_port<plain_transport>);
@@ -90,6 +104,9 @@ static_assert(takes_dial_timeout<timed_capture>);
 static_assert(reports_port<timed_capture>);
 static_assert(!takes_dial_timeout<plain_capture>);
 static_assert(!reports_port<plain_capture>);
+static_assert(std::ranges::equal(timed_capture::mux_schemes, timed_transport::mux_schemes));
+static_assert(!declares_schemes<plain_capture>);
+static_assert(std::ranges::equal(nested_capture::mux_schemes, timed_transport::mux_schemes));
 
 }
 

@@ -7,6 +7,7 @@
 #include "plexus/io/io_error.h"
 #include "plexus/io/transport_selector.h"
 #include "plexus/io/intra_node_transport.h"
+#include "plexus/io/wire_capturing_transport.h"
 
 #include "plexus/io/security/attach_policy.h"
 
@@ -41,15 +42,11 @@ using plexus::inproc::inproc_executor;
 using plexus::inproc::inproc_transport;
 using plexus::detail::move_only_function;
 
-// A second mux member that never connects: the refusal fires before the node could use it.
-class inert_member
+// A transport that never connects: each refusal fires before the node could use it.
+class inert_transport
 {
 public:
     using channel_type = inproc_channel<>;
-
-    static constexpr std::array<std::string_view, 1> k_schemes{"tcp"};
-    static constexpr std::span<const std::string_view> mux_schemes{k_schemes};
-    static constexpr plexus::io::transport_kind mux_tier = plexus::io::transport_kind::remote;
 
     void listen(const endpoint &)
     {
@@ -79,6 +76,35 @@ public:
     {
     }
 };
+
+class inert_member : public inert_transport
+{
+public:
+    static constexpr std::array<std::string_view, 1> k_schemes{"tcp"};
+    static constexpr std::span<const std::string_view> mux_schemes{k_schemes};
+    static constexpr plexus::io::transport_kind mux_tier = plexus::io::transport_kind::remote;
+};
+
+class empty_schemes_transport : public inert_transport
+{
+public:
+    static constexpr std::array<std::string_view, 0> mux_schemes{};
+};
+
+template<typename P, typename T>
+concept composes_node = requires { typename plexus::node<P, T>; };
+
+template<typename T>
+using sealed_over    = plexus::io::decorating_transport<T, inproc_policy, test_seal_channel>;
+using captured       = plexus::io::wire_capturing_transport<inproc_transport<>, inproc_policy>;
+using sealed_capture = plexus::io::decorating_transport<captured, plexus::io::wire_capturing_policy<inproc_policy>, test_seal_channel>;
+
+static_assert(!composes_node<seal_policy, sealed_over<inert_transport>>);
+static_assert(!composes_node<seal_policy, sealed_over<empty_schemes_transport>>);
+static_assert(composes_node<seal_policy, sealed_over<inert_member>>);
+static_assert(composes_node<seal_policy, seal_transport>);
+static_assert(composes_node<plexus::io::decorating_policy<plexus::io::wire_capturing_policy<inproc_policy>, test_seal_channel>, sealed_capture>);
+static_assert(composes_node<inproc_policy, inert_transport>);
 
 using plain_node = plexus::node<inproc_policy, inproc_transport<>>;
 using mux_node   = plexus::node<inproc_policy, plexus::io::intra_node_transport<inproc_policy>, inert_member>;

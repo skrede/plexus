@@ -77,6 +77,10 @@ const node_options &checked_security(const node_options &opts)
     return opts;
 }
 
+// Checked in the node's requires-clause rather than at construction, so a requires-expression detects the refusal.
+template<typename Channel, typename... Transports>
+concept seals_declared_schemes = !io::sealable_channel<Channel> || (sizeof...(Transports) == 1 && (io::sealable_transport<Transports> && ...));
+
 }
 
 #endif

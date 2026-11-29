@@ -49,10 +49,27 @@ struct decorating_policy
     }
 };
 
+namespace detail {
+
+// C++20 has no requires-clause on a static data member, so a constrained base carries the forward.
+template<typename T>
+struct forwarded_schemes
+{
+};
+
+template<typename T>
+    requires requires { T::mux_schemes; }
+struct forwarded_schemes<T>
+{
+    static constexpr auto mux_schemes = T::mux_schemes;
+};
+
+}
+
 // Drives a borrowed Inner transport and, at the on_dialed / on_accepted mint point, moves each bare channel
 // into a Decorator and forwards the decorated channel up.
 template<typename InnerTransport, typename Inner, template<typename> class Decorator>
-class decorating_transport
+class decorating_transport : public detail::forwarded_schemes<InnerTransport>
 {
 public:
     using inner_channel_type = typename Inner::byte_channel_type;

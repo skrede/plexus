@@ -21,11 +21,13 @@
 
 #include "plexus/detail/compat.h"
 
+#include <array>
 #include <chrono>
 #include <memory>
 #include <cstddef>
 #include <utility>
 #include <optional>
+#include <string_view>
 
 namespace plexus::freertos {
 
@@ -54,6 +56,8 @@ public:
 
     lwip_transport(const lwip_transport &)            = delete;
     lwip_transport &operator=(const lwip_transport &) = delete;
+
+    static constexpr std::array<std::string_view, 1> mux_schemes{"tcp"};
 
     // Applies to channels adopted after the call. The task receives while the executor sends on the same socket, which
     // needs lwIP's LWIP_NETCONN_FULLDUPLEX (ESP-IDF enables it). A channel's close then completes when its task exits, so

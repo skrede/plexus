@@ -160,7 +160,8 @@ class procedure;
 template<typename Profile, typename... Transports>
     requires detail::target_profile<Profile> && (sizeof...(Transports) >= 1) &&
         (sizeof...(Transports) == 1 ? io::transport_backend<std::tuple_element_t<0, std::tuple<Transports..., void>>, typename detail::profile_traits<Profile>::policy>
-                                    : (io::mux_member<Transports> && ...))
+                                    : (io::mux_member<Transports> && ...)) &&
+        detail::seals_declared_schemes<typename detail::profile_traits<Profile>::policy::byte_channel_type, Transports...>
 class basic_node
 {
     // The registration/retire seams are private; the endpoint handles reach them only as friends

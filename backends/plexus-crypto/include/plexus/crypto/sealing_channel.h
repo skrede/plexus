@@ -6,7 +6,6 @@
 #include "plexus/crypto/authenticated_channel.h"
 
 #include "plexus/crypto/detail/sealing_relay.h"
-#include "plexus/crypto/detail/sealable_schemes.h"
 
 #include "plexus/wire/handshake.h"
 #include "plexus/wire/close_cause.h"
@@ -14,6 +13,7 @@
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
 #include "plexus/io/byte_channel.h"
+#include "plexus/io/sealable_channel.h"
 #include "plexus/io/polymorphic_byte_channel.h"
 
 #include "plexus/io/security/session_keys.h"
@@ -67,7 +67,7 @@ public:
 
     bool engage(const io::security::session_keys &keys)
     {
-        if(m_sealed || keys.cipher != wire::cipher_offer_bits::chacha20_poly1305 || !detail::sealable_scheme(m_inner->remote_endpoint().scheme))
+        if(m_sealed || keys.cipher != wire::cipher_offer_bits::chacha20_poly1305 || !io::sealable_scheme(m_inner->remote_endpoint().scheme))
             return false;
         m_sealed.emplace(m_relay, aead_cipher_id::chacha20_poly1305, derived_keys{.k_send = keys.send, .k_recv = keys.recv});
         m_sealed->on_data([this](std::span<const std::byte> bytes) { deliver_up(bytes); });

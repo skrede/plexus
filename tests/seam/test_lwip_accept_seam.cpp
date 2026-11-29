@@ -7,6 +7,8 @@
 #include "plexus/freertos/lwip_transport.h"
 #include "plexus/freertos/freertos_executor.h"
 
+#include "plexus/io/sealable_channel.h"
+
 #include "plexus/wire/frame.h"
 #include "plexus/wire/frame_codec.h"
 
@@ -30,6 +32,7 @@ using accept_transport = plexus::freertos::lwip_transport<host_tcp_socket, host_
 
 static_assert(plexus::io::transport_backend<accept_transport<>, plexus::freertos::lwip_policy<host_tcp_socket>>,
               "the listen/accept transport must satisfy transport_backend at the seam-test site");
+static_assert(plexus::io::sealable_transport<accept_transport<>>);
 
 namespace {
 

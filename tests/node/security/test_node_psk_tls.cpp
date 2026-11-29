@@ -44,9 +44,8 @@ using plexus::asio::udp_transport;
 using tls_node   = plexus::node<tls_policy, tls_transport>;
 using dtls_node  = plexus::node<dtls_policy, dtls_transport>;
 using sealed_tls = sealed_layer<tls_transport, tls_policy>;
-// sealing_transport refuses a UDP inner at compile time, so the runtime refusal is reached by composing it directly.
+// The raw composition sealing_transport refuses for a UDP inner, which the node refuses all the same.
 using sealed_udp_transport = plexus::io::decorating_transport<udp_transport, udp_policy, plexus::crypto::sealing_channel>;
-using sealed_udp_node      = plexus::node<plexus::crypto::sealing_policy<udp_policy>, sealed_udp_transport>;
 using captured_tls         = plexus::io::wire_capturing_transport<tls_transport, tls_policy>;
 using captured_tls_node    = plexus::node<plexus::io::wire_capturing_policy<tls_policy>, captured_tls>;
 
@@ -57,6 +56,21 @@ void attach(::asio::io_context &io, Link &link, const Listener &listener, const 
     REQUIRE(poll_until(io, [&] { return listener.port() != 0; }));
     link.b.dial({scheme, "127.0.0.1:" + std::to_string(listener.port())});
 }
+
+template<typename P, typename T>
+concept composes_node = requires { typename plexus::node<P, T>; };
+
+template<typename T, typename P>
+concept composes_sealed = requires { typename plexus::crypto::sealing_transport<T, P>; };
+
+using tapped_udp     = tap_transport<udp_transport, udp_policy>;
+using sealed_tap_udp = plexus::io::decorating_transport<tapped_udp, tap_policy<udp_policy>, plexus::crypto::sealing_channel>;
+
+static_assert(!composes_node<plexus::crypto::sealing_policy<udp_policy>, sealed_udp_transport>);
+static_assert(!composes_node<plexus::crypto::sealing_policy<tap_policy<udp_policy>>, sealed_tap_udp>);
+static_assert(!composes_sealed<tapped_udp, tap_policy<udp_policy>>);
+static_assert(composes_node<plexus::crypto::sealing_policy<tap_policy<tls_policy>>, sealed_tls::transport_type>);
+static_assert(composes_node<plexus::crypto::sealing_policy<tap_policy<plexus::inproc::inproc_policy>>, sealed_inproc::transport_type>);
 
 }
 
@@ -125,22 +139,6 @@ TEST_CASE("psk node dtls: PSK nodes attach over DTLS and exchange pub/sub", "[no
     REQUIRE(poll_until(io, [&] { return link.connected(); }));
     REQUIRE(delivers_marker(link.a, link.b, io));
     REQUIRE(link.quiet());
-}
-
-TEST_CASE("psk node udp: a sealing decorator over UDP is refused at attach as a local crypto failure", "[node][security][psk]")
-{
-    ::asio::io_context io;
-    udp_transport ta{io};
-    udp_transport tb{io};
-    sealed_udp_transport sa{ta};
-    sealed_udp_transport sb{tb};
-    const psk_credentials creds = make_credentials(0x51);
-    psk_link<sealed_udp_node> link{io, sa, sb, psk_opts(&creds), psk_opts(&creds)};
-    attach(io, link, ta, "udp");
-
-    const auto refused = [&] { return link.log_a.saw(security_kind::local_crypto_failure) || link.log_b.saw(security_kind::local_crypto_failure); };
-    REQUIRE(poll_until(io, refused));
-    REQUIRE_FALSE(poll_until(io, [&] { return link.any_connected(); }, 300ms));
 }
 
 TEST_CASE("psk node tls: a dialer with the wrong key claiming an attached peer's id leaves the incumbent serving", "[node][security][psk]")
