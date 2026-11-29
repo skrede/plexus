@@ -46,14 +46,18 @@ public:
         m_install_security_seam = seam;
     }
 
+    // Attach material handed over empty is latched as a local crypto failure: empty entropy would send a zero nonce,
+    // an empty prover no proof. A session that is handed none keeps the unsecured attach.
     void set_attach_entropy(security::rand_fn rand)
     {
-        m_rand = std::move(rand);
+        m_pending_attach.crypto_failed = m_pending_attach.crypto_failed || !rand;
+        m_rand                         = std::move(rand);
     }
 
     void set_attach_prover(security::attach_prover prover)
     {
-        m_prover = std::move(prover);
+        m_pending_attach.crypto_failed = m_pending_attach.crypto_failed || !prover.engaged();
+        m_prover                       = std::move(prover);
     }
 
     std::optional<node_id> authenticated_host_identity() const noexcept
@@ -65,7 +69,7 @@ public:
     // degraded RNG is latched so the attach is refused before the zero nonce is sent.
     void prime() noexcept
     {
-        m_pending_attach.crypto_failed = m_rand && !m_rand(m_own_nonce);
+        m_pending_attach.crypto_failed = m_pending_attach.crypto_failed || (m_rand && !m_rand(m_own_nonce));
         if(m_prover.engaged())
             m_key_id = m_prover.key_id();
     }
