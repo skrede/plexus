@@ -6,6 +6,7 @@
 #include "plexus/crypto/authenticated_channel.h"
 
 #include "plexus/crypto/detail/sealing_relay.h"
+#include "plexus/crypto/detail/sealable_schemes.h"
 
 #include "plexus/wire/handshake.h"
 #include "plexus/wire/close_cause.h"
@@ -29,7 +30,6 @@
 #include <cstdint>
 #include <utility>
 #include <optional>
-#include <string_view>
 
 namespace plexus::crypto {
 
@@ -67,7 +67,7 @@ public:
 
     bool engage(const io::security::session_keys &keys)
     {
-        if(m_sealed || keys.cipher != wire::cipher_offer_bits::chacha20_poly1305 || !sealable_scheme(m_inner->remote_endpoint().scheme))
+        if(m_sealed || keys.cipher != wire::cipher_offer_bits::chacha20_poly1305 || !detail::sealable_scheme(m_inner->remote_endpoint().scheme))
             return false;
         m_sealed.emplace(m_relay, aead_cipher_id::chacha20_poly1305, derived_keys{.k_send = keys.send, .k_recv = keys.recv});
         m_sealed->on_data([this](std::span<const std::byte> bytes) { deliver_up(bytes); });
@@ -151,13 +151,6 @@ private:
     std::optional<authenticated_channel<detail::sealing_relay<Inner>>> m_sealed;
     plexus::detail::move_only_function<void(wire::close_cause)> m_on_protocol_close_cb;
     plexus::detail::move_only_function<void(std::span<const std::byte>)> m_on_data_cb;
-
-    // Stream and whole-message schemes only: datagram legs need a record layer below the envelope, and TLS and DTLS
-    // secure themselves.
-    static bool sealable_scheme(std::string_view scheme) noexcept
-    {
-        return scheme == "tcp" || scheme == "unix" || scheme == "inproc";
-    }
 
     static std::size_t less_seal_overhead(std::size_t bytes) noexcept
     {

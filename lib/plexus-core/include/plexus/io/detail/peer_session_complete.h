@@ -10,6 +10,7 @@
 #include "plexus/io/lifecycle_event.h"
 #include "plexus/io/disconnect_cause.h"
 #include "plexus/io/host_fingerprint.h"
+#include "plexus/io/sealable_channel.h"
 #include "plexus/io/handshake_protocol.h"
 
 #include "plexus/wire/frame.h"
@@ -86,8 +87,7 @@ void fire_connect_edge(Session &s)
 template<typename Session>
 bool channel_is_self_securing(const Session &s)
 {
-    const auto scheme = s.m_channel.remote_endpoint().scheme;
-    return scheme == "tls" || scheme == "dtls";
+    return self_securing_scheme(s.m_channel.remote_endpoint().scheme);
 }
 
 // Fire rejected carrying the refusal reason BEFORE the close. An abort is an un-established

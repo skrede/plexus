@@ -4,6 +4,7 @@
 #include "plexus/io/security/session_keys.h"
 
 #include <concepts>
+#include <string_view>
 
 namespace plexus::io {
 
@@ -17,6 +18,12 @@ concept sealable_channel = requires(C &c, const security::session_keys &keys) {
 // only double-wrap.
 template<typename C>
 concept self_securing_channel = requires { requires C::self_securing; };
+
+// The schemes of the self-securing transports, for a check that sees only a channel's endpoint.
+constexpr bool self_securing_scheme(std::string_view scheme) noexcept
+{
+    return scheme == "tls" || scheme == "dtls";
+}
 
 }
 

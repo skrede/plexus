@@ -6,8 +6,13 @@
 
 #include "plexus/asio/udp_policy.h"
 #include "plexus/asio/asio_policy.h"
+#include "plexus/asio/serial_policy.h"
 #include "plexus/asio/udp_transport.h"
 #include "plexus/asio/asio_transport.h"
+#include "plexus/asio/serial_transport.h"
+
+#include "plexus/tls/tls_policy.h"
+#include "plexus/tls/tls_transport.h"
 
 #include "plexus/inproc/inproc_bus.h"
 #include "plexus/inproc/inproc_timer.h"
@@ -65,6 +70,8 @@ static_assert(!plexus::io::sealable_channel<recording_channel<scheme_inner>>);
 static_assert(composes_sealed<plexus::asio::asio_transport, plexus::asio::asio_policy>);
 static_assert(!composes_sealed<plexus::asio::udp_transport, plexus::asio::udp_policy>);
 static_assert(!composes_sealed<shm_transport, plexus::asio::asio_policy>);
+static_assert(!composes_sealed<plexus::asio::serial_transport, plexus::asio::serial_policy>);
+static_assert(composes_sealed<plexus::tls::tls_transport, plexus::tls::tls_policy>);
 
 template<typename Pred>
 void run_until(::asio::io_context &io, Pred done)
