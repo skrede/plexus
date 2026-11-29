@@ -18,10 +18,6 @@
 
 namespace plexus::tls::detail {
 
-// The listener / accept / cookie-exchange + dial-resolution glue for dtls_transport: each helper
-// reaches the server/demux/dial-table members through the transport reference. The OpenSSL
-// handshake pump stays in dtls_channel.
-
 template<typename T>
 void report_dial_fail(T &t, const io::endpoint &ep, io::io_error e)
 {
@@ -83,14 +79,14 @@ void accept_new_peer(T &t, const typename T::endpoint_type &from, std::span<cons
     {
         if(t.m_on_drop_cb)
             t.m_on_drop_cb(io::detail::drop_event{.cause = io::detail::drop_cause::demux_refused, .transport = io::locality::remote});
-        return; // peer cap reached: drop the flood
+        return;
     }
     wire_teardown(t, *raw, from);
     t.m_registry.insert_accepted(raw, std::move(ch));
     raw->on_external_complete([&t, raw] { resolve_accept(t, raw); });
     raw->on_error([&t, raw](io::io_error) { drop_accept(t, raw); });
     raw->start_handshake();
-    raw->deliver_inbound(bytes); // feed the triggering ClientHello
+    raw->deliver_inbound(bytes);
 }
 
 template<typename T>
