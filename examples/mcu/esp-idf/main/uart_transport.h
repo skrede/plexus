@@ -1,27 +1,22 @@
 #ifndef HPP_GUARD_EXAMPLES_MCU_ESP_IDF_MAIN_UART_TRANSPORT_H
 #define HPP_GUARD_EXAMPLES_MCU_ESP_IDF_MAIN_UART_TRANSPORT_H
 
-// Example-side glue for the on-device serial link. Two pieces live here, both in the
-// EXAMPLE component (never in lib/): the Policy binding that swaps the stub channel for
-// the real uart_channel, and a thin transport that opens UART0 and delivers ONE channel
-// to the node engine. They are example-side ON PURPOSE — the only compiled comms-library
-// leaf stays the uart_channel; the binding + transport keep the engine-edit blast radius
-// minimal. Both mirror the host serial_transport's no-acceptor point-to-point shape.
+// Example-side glue for the on-device serial link: a thin transport that opens UART0 and
+// delivers ONE channel to the node engine. It and the uart_policy binding live in the
+// EXAMPLE component (never in lib/) ON PURPOSE — the only compiled comms-library leaf stays
+// the uart_channel; the binding + transport keep the engine-edit blast radius minimal.
+// The transport mirrors the host serial_transport's no-acceptor point-to-point shape.
 
 #include "serial_link.h"
+#include "uart_policy.h"
 
 #include "plexus/freertos/uart_channel.h"
-#include "plexus/freertos/freertos_timer.h"
-#include "plexus/freertos/mcu_byte_owner.h"
 #include "plexus/freertos/freertos_executor.h"
 
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
 #include "plexus/io/transport_backend.h"
 #include "plexus/io/transport_selector.h"
-
-#include "plexus/policy.h"
-#include "plexus/executor_verbs.h"
 
 #include "plexus/detail/compat.h"
 
@@ -34,18 +29,6 @@
 #include <string_view>
 
 namespace example {
-
-// The Policy triple mirroring freertos_policy exactly, EXCEPT byte_channel_type binds to
-// the real plexus::freertos::uart_channel (the stub is swapped out for the live serial leaf).
-struct uart_policy : plexus::executor_verbs<plexus::freertos::freertos_executor>
-{
-    using byte_channel_type = plexus::freertos::uart_channel;
-    using timer_type        = plexus::freertos::freertos_timer;
-    using byte_owner        = plexus::freertos::mcu_byte_owner;
-};
-
-static_assert(plexus::Policy<uart_policy>,
-              "uart_policy must satisfy Policy — check the channel/timer/post() seam");
 
 // The RX ring is sized to the driver install below; its ceiling is the channel's overrun probe threshold.
 inline constexpr std::size_t k_rx_ring_bytes = 2048;
