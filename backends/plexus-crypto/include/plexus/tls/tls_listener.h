@@ -33,13 +33,6 @@
 
 namespace plexus::tls {
 
-// TCP acceptor minting server-handshake tls_channels. start(endpoint) opens,
-// binds, and listens over ::asio::ip::tcp::acceptor (TLS rides TCP — no
-// socket-file lifecycle), then loops accepting; each accepted tcp::socket is
-// adopted by a fresh tls_channel (accept ctor) that runs the SERVER handshake
-// internally before arming its read loop — the listener does not block on it.
-// The credential is REQUIRED, non-defaultable (a node without a credential
-// cannot stand up a TLS transport); cfg stays required-WITH-default.
 class tls_listener
 {
 public:
@@ -141,8 +134,7 @@ private:
                     if(m_no_delay)
                     {
                         std::error_code nec;
-                        (void)peer.set_option(::asio::ip::tcp::no_delay(true),
-                                              nec); // disable Nagle pre-adopt
+                        (void)peer.set_option(::asio::ip::tcp::no_delay(true), nec);
                     }
                     run_server_handshake(std::make_unique<tls_channel>(m_io, std::move(peer), m_cred, m_cfg, m_congestion, m_egress_capacity, m_socket_options));
                     if(m_running)
@@ -160,8 +152,6 @@ private:
         raw->start_server_handshake([this, raw]() mutable { resolve_accept(raw); });
     }
 
-    // The server handshake succeeded: adopt the channel OUT of the accepted table and
-    // hand it to on_accepted.
     void resolve_accept(tls_channel *raw)
     {
         m_accepting.deliver_or_retire(m_on_accepted_cb, m_accepting.adopt_accepted(raw));
