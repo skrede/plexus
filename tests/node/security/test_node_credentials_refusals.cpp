@@ -1,12 +1,7 @@
 #include "node_security_common.h"
 
 #include "plexus/io/observer.h"
-#include "plexus/io/security_seam.h"
 #include "plexus/io/security_event.h"
-
-#include "plexus/io/security/session_keys.h"
-#include "plexus/io/security/attach_policy.h"
-#include "plexus/io/security/cookie_secret.h"
 
 #include "plexus/inproc/inproc_bus.h"
 #include "plexus/inproc/inproc_executor.h"
