@@ -99,3 +99,17 @@ TEST_CASE("io.psk_role_attach a failed security install refuses its session as a
     REQUIRE_FALSE(saw_edge(l.req.lifecycle, lifecycle_edge::connected));
     REQUIRE_FALSE(l.req.s->authenticated_host_identity().has_value());
 }
+
+TEST_CASE("io.psk_role_attach a dialer whose attach engaged security sends one heartbeat as it completes", "[io][security_attach]")
+{
+    const keyed_psk dialer_key    = psk_key(0x01, 0xA0);
+    const keyed_psk responder_key = psk_key(0x02, 0xB0);
+
+    psk_role_pair l{{dialer_key, responder_key}, dialer_key, responder_key};
+    l.drive();
+
+    REQUIRE(l.req.s->is_complete());
+    REQUIRE(l.resp.s->is_complete());
+    REQUIRE(l.resp.stamps == 1);
+    REQUIRE(l.req.stamps == 0);
+}

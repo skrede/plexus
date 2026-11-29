@@ -2,6 +2,7 @@
 #define HPP_GUARD_PLEXUS_IO_DETAIL_PEER_SESSION_DEDUP_H
 
 #include "plexus/io/detail/warn_line.h"
+#include "plexus/io/detail/session_hooks.h"
 #include "plexus/io/detail/handshake_resolve.h"
 #include "plexus/io/detail/peer_session_filing.h"
 #include "plexus/io/detail/peer_session_complete.h"
@@ -65,12 +66,17 @@ void supersede(Registry &reg, Build &build, Slot &incumbent, const std::string &
 
 // A crossed pair keeps the kind the id tie-break names at both ends. Of two sessions of one kind the newer wins: the
 // older is what a restarted peer left behind, or a second dial that reached the same host.
+template<typename Build, typename Slot>
+peer_kind surviving_kind(const Build &build, const Slot &incumbent, const node_id &proven, peer_kind kind)
+{
+    return session_kind(*incumbent.session) != kind ? kept_kind(build.fsm_cfg.self_id, proven) : kind;
+}
+
 template<typename Registry, typename Build, typename Slot>
 bool newcomer_survives(Registry &reg, Build &build, Slot &slot, Slot &incumbent, const node_id &proven, peer_kind kind)
 {
-    const bool crossed   = session_kind(*incumbent.session) != kind;
-    const peer_kind kept = crossed ? kept_kind(build.fsm_cfg.self_id, proven) : kind;
-    warn_resolution(build.logger, proven, kept, crossed);
+    const peer_kind kept = detail::surviving_kind(build, incumbent, proven, kind);
+    warn_resolution(build.logger, proven, kept, session_kind(*incumbent.session) != kind);
     if(kept != kind)
     {
         if(kind == peer_kind::dialed)
@@ -84,14 +90,17 @@ bool newcomer_survives(Registry &reg, Build &build, Slot &slot, Slot &incumbent,
 // The session that completes second for a proven identity resolves the pair. A dialed session is never relabeled: its
 // key is what hang_up and the expected identity read.
 template<typename Registry, typename Build, typename Slot>
-bool admit_complete(Registry &reg, Build &build, Slot &slot, const node_id &proven, peer_kind kind)
+admission admit_complete(Registry &reg, Build &build, Slot &slot, const node_id &proven, peer_kind kind, bool unconfirmed)
 {
     Slot *incumbent = slot_filing::incumbent(reg, slot, proven);
+    // A newcomer on the responder leg proved only a key id, so it supersedes nothing until a frame opens under the keys.
+    if(incumbent != nullptr && unconfirmed && detail::surviving_kind(build, *incumbent, proven, kind) == kind)
+        return admission::confirm_first;
     if(incumbent != nullptr && !detail::newcomer_survives(reg, build, slot, *incumbent, proven, kind))
-        return false;
+        return admission::lose;
     if(kind == peer_kind::accepted)
         slot_filing::take_identity(reg, slot, proven);
-    return true;
+    return admission::admit;
 }
 
 template<typename Registry, typename Slot>
@@ -123,7 +132,8 @@ bool close_if_superseded(Registry &reg, Slot &slot, peer_kind kind)
 template<typename Registry, typename Build, typename Slot>
 void wire_admit_complete(Registry &reg, Build &build, Slot &slot)
 {
-    slot.session->on_admit_complete([&reg, &build, &slot](const node_id &proven, peer_kind kind) { return detail::admit_complete(reg, build, slot, proven, kind); });
+    slot.session->on_admit_complete([&reg, &build, &slot](const node_id &proven, peer_kind kind, bool unconfirmed)
+                                    { return detail::admit_complete(reg, build, slot, proven, kind, unconfirmed); });
 }
 
 }

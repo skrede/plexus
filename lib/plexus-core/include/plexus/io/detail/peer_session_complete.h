@@ -5,7 +5,6 @@
 
 #include "plexus/io/node_name.h"
 #include "plexus/io/peer_kind.h"
-#include "plexus/io/security_seam.h"
 #include "plexus/io/security_event.h"
 #include "plexus/io/lifecycle_event.h"
 #include "plexus/io/disconnect_cause.h"
@@ -29,6 +28,9 @@ void on_complete(Session &s);
 
 template<typename Session>
 void demote_loser(Session &s);
+
+template<typename Session>
+void admit_session(Session &s);
 
 // Defined in peer_session_refusal.h, which builds on the event helpers below.
 template<typename Session>
@@ -168,29 +170,20 @@ void redeclare_all(Session &s)
     s.m_messages.for_each_local_declaration([&s](const wire::topic_declaration &td) { s.declare(td); });
 }
 
-// Install-once: a second complete (the simultaneous-connect tail) no-ops. A bootstrap inbound
-// still sends the accept response — that is how the dialer learns it was accepted and mints its
-// own epoch.
+// Install-once: a second complete (the simultaneous-connect tail) no-ops, as does one while the keys await
+// confirmation. A bootstrap inbound still sends the accept response — that is how the dialer learns it was
+// accepted and mints its own epoch.
 template<typename Session>
 void on_complete(Session &s)
 {
-    if(s.m_forwarders_installed)
+    if(s.m_forwarders_installed || s.m_key_unconfirmed)
         return;
     if(s.m_is_inbound_bootstrap && !send_handshake_response(s, handshake_outcome::accept_inbound))
         return refuse_degraded(s);
     s.m_session_timer.cancel();
     s.m_session_id = s.m_ctx.epochs.next();
     record_same_host(s);
-    if(s.m_admit_complete_cb && !s.m_admit_complete_cb(s.peer_identity(), session_kind(s)))
-        return demote_loser(s);
-    if(const install_result result = s.m_negotiator.install_on_accept(channel_is_self_securing(s)); result != install_result::installed)
-        return result == install_result::no_hook ? refuse_posture(s) : refuse_degraded(s);
-    s.m_last_admitted        = Session::clock_type::now();
-    s.m_forwarders_installed = true;
-    fire_connect_edge(s);
-    resubscribe_all(s);
-    redeclare_all(s);
-    s.maybe_fire_ready();
+    admit_session(s);
 }
 
 }

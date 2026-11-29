@@ -128,6 +128,7 @@ struct psk_role_end
     std::uint8_t rand_seed;
     std::vector<security_event> security;
     std::vector<lifecycle_event> lifecycle;
+    std::int32_t stamps;
     std::int32_t installs;
     bool install_ok;
 
@@ -138,6 +139,7 @@ struct psk_role_end
             , policy(keystore, real_keyed_hmac())
             , key(std::move(own_key))
             , rand_seed(seed)
+            , stamps(0)
             , installs(0)
             , install_ok(true)
     {
@@ -153,6 +155,7 @@ struct psk_role_end
         s->set_attach_prover(attach_prover{key, real_keyed_hmac()});
         s->on_security([this](const security_event &ev) { security.push_back(ev); });
         s->on_lifecycle([this](const lifecycle_event &ev) { lifecycle.push_back(ev); });
+        s->on_stamp_seen([this](const plexus::node_id &) { ++stamps; });
         s->on_install_security(
                 [this](const security_negotiation &)
                 {

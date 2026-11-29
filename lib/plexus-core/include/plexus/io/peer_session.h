@@ -24,6 +24,7 @@
 #include "plexus/io/detail/session_hooks.h"
 #include "plexus/io/detail/peer_session_retry.h"
 #include "plexus/io/detail/peer_session_start.h"
+#include "plexus/io/detail/peer_session_confirm.h"
 #include "plexus/io/detail/peer_session_deliver.h"
 #include "plexus/io/detail/peer_session_complete.h"
 #include "plexus/io/detail/peer_session_consumers.h"
@@ -75,6 +76,7 @@ public:
             , m_router(logger)
             , m_quiet_teardown(false)
             , m_logger(logger)
+            , m_key_unconfirmed(false)
             , m_channel(*ctx.channel)
             , m_from_intra_process(tier_of(m_channel.remote_endpoint().scheme) == locality::process)
             , m_session_id(0)
@@ -251,6 +253,7 @@ private:
     frame_router m_router;
     bool m_quiet_teardown;
     log::logger &m_logger;
+    bool m_key_unconfirmed;
     channel_type &m_channel;
     bool m_from_intra_process;
     std::uint64_t m_session_id;
@@ -322,6 +325,14 @@ private:
     template<typename S>
     friend void detail::on_complete(S &);
     template<typename S>
+    friend void detail::admit_session(S &);
+    template<typename S>
+    friend void detail::establish_session(S &);
+    template<typename S>
+    friend void detail::await_key_confirmation(S &);
+    template<typename S>
+    friend void detail::confirm_key(S &);
+    template<typename S>
     friend void detail::resubscribe_all(S &);
     template<typename S>
     friend void detail::redeclare_all(S &);
@@ -371,6 +382,8 @@ private:
     friend void detail::close_for_protocol_error(S &, wire::close_cause);
     template<typename S>
     friend void detail::protocol_close(S &, wire::close_cause);
+    template<typename S>
+    friend void detail::admit_frame(S &, const wire::frame_header &, std::span<const std::byte>);
     template<typename S>
     friend void detail::receive_frame(S &, std::span<const std::byte>);
     template<typename S>

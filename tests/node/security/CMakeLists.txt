@@ -13,7 +13,7 @@ endif()
 # Each executable compiles the plexus-crypto objects in, as the crypto tests do, so no second asio-bearing archive
 # enters the link.
 plexus_add_catch_test(test_node_psk_inproc
-    SOURCES test_node_psk_inproc.cpp $<TARGET_OBJECTS:plexus-crypto>
+    SOURCES test_node_psk_inproc.cpp test_node_psk_supersede.cpp $<TARGET_OBJECTS:plexus-crypto>
     LINKS plexus::crypto plexus::plexus plexus::inproc plexus::discovery
     INCLUDES ${PROJECT_SOURCE_DIR}/tests/integration/common)
 

@@ -1,3 +1,4 @@
+#include "node_psk_edges.h"
 #include "node_psk_common.h"
 #include "node_psk_traffic.h"
 #include "test_tap_channel.h"
@@ -18,6 +19,8 @@
 #include "plexus/tls/dtls_policy.h"
 #include "plexus/tls/tls_transport.h"
 #include "plexus/tls/dtls_transport.h"
+
+#include "plexus/discovery/static_discovery.h"
 
 #include <asio/io_context.hpp>
 
@@ -138,4 +141,37 @@ TEST_CASE("psk node udp: a sealing decorator over UDP is refused at attach as a 
     const auto refused = [&] { return link.log_a.saw(security_kind::local_crypto_failure) || link.log_b.saw(security_kind::local_crypto_failure); };
     REQUIRE(poll_until(io, refused));
     REQUIRE_FALSE(poll_until(io, [&] { return link.any_connected(); }, 300ms));
+}
+
+TEST_CASE("psk node tls: a dialer with the wrong key claiming an attached peer's id leaves the incumbent serving", "[node][security][psk]")
+{
+    ::asio::io_context io;
+    const tls_retire_drain::mutual_credentials tls;
+    tls_transport ta{io, tls.server};
+    tls_transport tb{io, tls.client};
+    tls_transport tm{io, tls.client};
+    const psk_credentials good     = make_credentials({make_key(0x01, 0x01)}, 0x01);
+    const psk_credentials attacker = make_credentials({make_key(0x01, 0x09)}, 0x01);
+    edge_log log_a;
+    edge_log log_b;
+    security_log log_m;
+    plexus::discovery::static_discovery disc_m({});
+    psk_link<tls_node> link{io, ta, tb, psk_opts(&good), psk_opts(&good)};
+    link.a.router().add_observer(log_a);
+    link.b.router().add_observer(log_b);
+    attach(io, link, ta, "tls");
+    REQUIRE(poll_until(io, [&] { return link.connected(); }));
+    REQUIRE(delivers_marker(link.a, link.b, io));
+
+    tls_node m(io, disc_m, make_id(0x0b), tm, psk_opts(&attacker));
+    m.router().add_observer(log_m);
+    m.dial({"tls", "127.0.0.1:" + std::to_string(ta.port())});
+    REQUIRE(poll_until(io, [&] { return log_m.saw(security_kind::downgrade_refused); }));
+    poll_until(io, [] { return false; }, 300ms);
+
+    CHECK(log_a.disconnected == 0);
+    CHECK(log_b.disconnected == 0);
+    CHECK(log_a.rejected == 0);
+    CHECK(live_sessions(link.a) == 1);
+    CHECK(delivers_fresh(link.a, link.b, io));
 }
