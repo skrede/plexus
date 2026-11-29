@@ -22,6 +22,7 @@
 #include "plexus/io/recording/wire_record.h"
 
 #include "plexus/io/detail/drop_event.h"
+#include "plexus/io/detail/egress_channel_traits.h"
 
 #include "plexus/wire/frame.h"
 
@@ -156,12 +157,25 @@ TEST_CASE("crypto.sealing_channel reports its inner frame ceiling less the seal 
     CHECK(rig.m_inner.m_last.size() == rig.m_inner.max_frame_bytes());
 }
 
+TEST_CASE("crypto.sealing_channel admits a frame on a busy channel only while its sealed form fits the inner write queue", "[crypto][sealing_channel]")
+{
+    sealed_rig rig("tcp");
+    REQUIRE(rig.m_channel.engage(keys_of(fixed_keys())));
+    const std::size_t room    = rig.m_inner.write_queue_capacity() - rig.m_inner.backpressured();
+    const std::size_t largest = room - 1 - plexus::crypto::k_aead_tag_len;
+    CHECK_FALSE(plexus::io::detail::admits(rig.m_channel, largest + 1));
+    REQUIRE(plexus::io::detail::admits(rig.m_channel, largest));
+
+    rig.m_channel.send(make_frame(1, std::string(largest - plexus::wire::header_size, 'q')));
+    CHECK(rig.m_inner.m_last.size() == room);
+}
+
 TEST_CASE("crypto.sealing_channel forwards the optional channel verbs and wire capture to its inner channel", "[crypto][sealing_channel]")
 {
     sealed_rig rig("unix");
     CHECK(rig.m_channel.backpressured() == 3);
     CHECK(rig.m_channel.scheduler_key() == 41);
-    CHECK(rig.m_channel.write_queue_capacity() == 4096);
+    CHECK(rig.m_channel.write_queue_capacity() == 4096 - 1 - plexus::crypto::k_aead_tag_len);
     bool dropped = false;
     rig.m_channel.on_drop([&](const plexus::io::detail::drop_event &) { dropped = true; });
     rig.m_inner.m_on_drop_cb(plexus::io::detail::drop_event{});

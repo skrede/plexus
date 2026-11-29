@@ -117,19 +117,18 @@ public:
         return m_inner->scheduler_key();
     }
 
+    // Every frame grows by the key-epoch byte and the tag once sealed, so a frame admitted at the inner queue cap or
+    // frame ceiling would be refused below the seal.
     std::size_t write_queue_capacity() const
         requires requires(const Inner &i) { i.write_queue_capacity(); }
     {
-        return m_inner->write_queue_capacity();
+        return less_seal_overhead(m_inner->write_queue_capacity());
     }
 
-    // Every frame grows by the key-epoch byte and the tag once sealed, so a frame admitted at the inner ceiling would
-    // be refused below the seal.
     std::size_t max_frame_bytes() const
         requires requires(const Inner &i) { i.max_frame_bytes(); }
     {
-        const std::size_t ceiling = m_inner->max_frame_bytes();
-        return ceiling > k_seal_overhead ? ceiling - k_seal_overhead : 0;
+        return less_seal_overhead(m_inner->max_frame_bytes());
     }
 
     void on_drop(plexus::detail::move_only_function<void(const io::detail::drop_event &)> cb)
@@ -158,6 +157,11 @@ private:
     static bool sealable_scheme(std::string_view scheme) noexcept
     {
         return scheme == "tcp" || scheme == "unix" || scheme == "inproc";
+    }
+
+    static std::size_t less_seal_overhead(std::size_t bytes) noexcept
+    {
+        return bytes > k_seal_overhead ? bytes - k_seal_overhead : 0;
     }
 
     // Decided per delivery, so a sealed frame that shares a read with the frame whose handler engaged is opened.
