@@ -9,6 +9,7 @@
 #include "plexus/freertos/detail/lwip_dialer.h"
 #include "plexus/freertos/detail/null_acceptor.h"
 #include "plexus/freertos/detail/lwip_channel_views.h"
+#include "plexus/freertos/detail/lwip_transport_adopt.h"
 #include "plexus/freertos/detail/lwip_channel_settings.h"
 
 #include "plexus/io/endpoint.h"
@@ -108,8 +109,8 @@ public:
     void poll()
     {
         if(m_listening)
-            accept_pending();
-        m_dialer.complete_each([this](Socket socket, const plexus::io::endpoint &ep) { deliver_dialed(std::move(socket), ep); });
+            detail::accept_pending(*this);
+        m_dialer.complete_each([this](Socket socket, const plexus::io::endpoint &ep) { detail::deliver_dialed(*this, std::move(socket), ep); });
         m_views.poll_each([](channel_type &ch) { ch.poll(); });
     }
 
@@ -140,54 +141,12 @@ private:
     plexus::detail::move_only_function<void(std::unique_ptr<channel_type>, const plexus::io::endpoint &)> m_on_dialed_cb;
     plexus::detail::move_only_function<void(plexus::io::io_error)> m_on_error_cb;
 
-    // Mint an accepted channel and hand ownership to the engine through on_accepted — refused (the socket dropped, the
-    // set never grows) when the cap is reached, the bound enforced by construction, or when adopt cannot set it up.
-    void accept_pending()
-    {
-        std::optional<Socket> socket = m_acceptor.accept_one();
-        if(!socket)
-            return;
-        if(m_views.full() || !m_on_accepted_cb)
-            return;
-        if(auto ch = adopt(std::move(*socket), plexus::io::endpoint{"tcp", {}}))
-            m_on_accepted_cb(std::move(ch));
-    }
-
-    // The set can still fill while a connect is pending (an accept can fill it). A dialed channel past a full set
-    // would never be polled, so the dial fails and its socket closes, as it does when adopt cannot set the channel up.
-    void deliver_dialed(Socket socket, const plexus::io::endpoint &ep)
-    {
-        if(m_views.full())
-            return m_dialer.report(ep, plexus::io::io_error::would_block);
-        if(!m_on_dialed_cb)
-            return;
-        auto ch = adopt(std::move(socket), ep);
-        if(!ch)
-            return m_dialer.report(ep, plexus::io::io_error::unknown);
-        m_on_dialed_cb(std::move(ch), ep);
-    }
-
-    // The view-invalidation hook is armed before the channel is handed out, so no window exists where the engine owns
-    // the channel but its poll view is uninstrumented. It rides the channel's shutdown hook, synchronously at close,
-    // because on_closed belongs to the owner, which retires the channel through it. Under the receive-task policy a
-    // receive timeout the socket rejects or a task that cannot be created yields no channel, and the socket closes.
-    std::unique_ptr<channel_type> adopt(Socket socket, const plexus::io::endpoint &ep)
-    {
-        if(m_rx_task)
-        {
-            socket.set_blocking(true);
-            if(!socket.set_receive_timeout(m_rx_task->recv_timeout))
-                return nullptr;
-        }
-        auto ch = std::make_unique<channel_type>(std::move(socket), m_executor, ep, m_channel_settings.read_buffer, m_channel_settings.max_message, m_channel_settings.reassembly_budget,
-                                                 m_channel_settings.egress_cap, m_channel_settings.congestion);
-        if(m_rx_task && spawn_lwip_rx_task(*ch, m_executor, *m_rx_task) != pdTRUE)
-            return nullptr;
-        channel_type *view = ch.get();
-        m_views.add(view);
-        ch->on_shutdown([this, view] { m_views.remove(view); });
-        return ch;
-    }
+    template<typename T>
+    friend void detail::accept_pending(T &);
+    template<typename T, typename S>
+    friend void detail::deliver_dialed(T &, S, const plexus::io::endpoint &);
+    template<typename T, typename S>
+    friend std::unique_ptr<typename T::channel_type> detail::adopt(T &, S, const plexus::io::endpoint &);
 };
 
 }
