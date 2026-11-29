@@ -7,6 +7,7 @@
 #include "plexus/io/security_seam.h"
 #include "plexus/io/security_event.h"
 #include "plexus/io/lifecycle_event.h"
+#include "plexus/io/sealable_channel.h"
 #include "plexus/io/message_forwarder.h"
 #include "plexus/io/reconnect_options.h"
 #include "plexus/io/procedure_forwarder.h"
@@ -18,6 +19,7 @@
 
 #include "plexus/io/detail/drop_event.h"
 
+#include "plexus/io/security/session_keys.h"
 #include "plexus/io/security/attach_credentials.h"
 
 #include "plexus/log/logger.h"
@@ -60,6 +62,26 @@ struct session_build_context
     plexus::detail::move_only_function<void(typename Policy::byte_channel_type &, const node_id &)> on_relabel{};
     const security::attach_credentials *credentials{nullptr};
 };
+
+namespace detail {
+
+// Every session built after this carries the credentials, and the install closure reaches them on each accept, so
+// they must outlive the engine. A channel that cannot engage gets no closure: only a self-securing one then accepts.
+template<typename Policy>
+void install_session_security(session_build_context<Policy> &build, const security::attach_credentials &creds)
+{
+    using channel_type     = typename Policy::byte_channel_type;
+    build.install_security = creds.make_transcript();
+    build.credentials      = &creds;
+    if constexpr(sealable_channel<channel_type>)
+        build.install_security_factory = [&creds](channel_type &channel, const security_negotiation &negotiation)
+        {
+            security::session_keys keys;
+            return creds.derive(negotiation, keys) && channel.engage(keys);
+        };
+}
+
+}
 
 }
 

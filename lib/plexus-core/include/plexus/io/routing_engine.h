@@ -42,7 +42,6 @@
 #include "plexus/io/detail/forward_splice.h"
 #include "plexus/io/detail/routing_reports.h"
 #include "plexus/io/detail/routing_dispatch.h"
-#include "plexus/io/detail/session_security.h"
 #include "plexus/io/detail/routing_lifecycle.h"
 #include "plexus/io/detail/peer_announcements.h"
 #include "plexus/io/detail/routing_relay_emit.h"
