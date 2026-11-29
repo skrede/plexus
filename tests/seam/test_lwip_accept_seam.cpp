@@ -1,10 +1,3 @@
-// Host-side test of the constrained-target lwIP listen/accept transport: drives the server half over a
-// REAL localhost-TCP loopback (a genuine POSIX listener test-side, no hardware and no mock). The TU
-// proves accept -> on_accepted -> a poll-able channel, the compile-time accept cap bound (default 1
-// refuses the second client; cap 2 accepts both), and view invalidation on channel close (the
-// shutdown hook wired in adopt() clears the view; asan-clean under the asan tree), which leaves the
-// channel's on_closed to the owner that retires it.
-
 #include "host_tcp_socket.h"
 #include "host_tcp_listener.h"
 #include "host_loopback_pair.h"
