@@ -45,7 +45,7 @@ struct scheme_inner : wire_lower
     explicit scheme_inner(std::string scheme)
             : m_scheme(std::move(scheme))
             , m_registrations(0)
-            , m_handler()
+            , m_on_data_cb()
             , m_on_drop_cb()
     {
     }
@@ -58,12 +58,12 @@ struct scheme_inner : wire_lower
     void on_data(data_cb cb)
     {
         ++m_registrations;
-        m_handler = std::make_unique<data_cb>(std::move(cb));
+        m_on_data_cb = std::make_unique<data_cb>(std::move(cb));
     }
 
     void feed(const frames &read)
     {
-        data_cb &handler = *m_handler;
+        data_cb &handler = *m_on_data_cb;
         for(const auto &frame : read)
             handler(frame);
     }
@@ -95,7 +95,7 @@ struct scheme_inner : wire_lower
 
     std::string m_scheme;
     std::int32_t m_registrations;
-    std::unique_ptr<data_cb> m_handler;
+    std::unique_ptr<data_cb> m_on_data_cb;
     drop_cb m_on_drop_cb;
 };
 
