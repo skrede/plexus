@@ -13,7 +13,6 @@
 #include "plexus/io/fragmentation.h"
 
 #include "plexus/io/detail/pending_ops.h"
-#include "plexus/io/detail/scheduler_key.h"
 #include "plexus/io/detail/handshake_gate.h"
 #include "plexus/io/detail/close_notification.h"
 
@@ -31,7 +30,6 @@
 #include "plexus/detail/compat.h"
 
 #include "plexus/wire/close_cause.h"
-#include "plexus/wire/udp_envelope.h"
 
 #include <asio/io_context.hpp>
 

@@ -5,6 +5,10 @@
 
 #include "plexus/asio/detail/udp_channel_lifecycle.h"
 
+#include "plexus/io/detail/scheduler_key.h"
+
+#include "plexus/wire/udp_envelope.h"
+
 #include <openssl/bio.h>
 #include <openssl/err.h>
 #include <openssl/ssl.h>
