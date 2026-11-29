@@ -114,6 +114,12 @@ public:
         m_on_frame_dropped_cb = std::move(cb);
     }
 
+    // Runs synchronously when the channel closes, for the transport that delivered it.
+    void on_shutdown(plexus::detail::move_only_function<void()> cb)
+    {
+        bootstrap().on_shutdown(std::move(cb));
+    }
+
     // Idempotent: the adopt ctor arms the loop once; a later transport start_read() is a no-op.
     void start_read()
     {

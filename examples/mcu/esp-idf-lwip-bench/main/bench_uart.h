@@ -18,7 +18,10 @@
 
 #include "plexus/detail/compat.h"
 
-#include "driver/uart.h"
+// On target this binds the ESP-IDF driver; a host seam test declares the same surface first.
+#if defined(ESP_PLATFORM)
+    #include "driver/uart.h"
+#endif
 
 #include <array>
 #include <memory>
@@ -140,6 +143,12 @@ private:
     {
         auto ch   = std::make_unique<plexus::freertos::uart_channel>(k_link_uart, m_ex, k_bench_link_max_payload, k_uart_rx_ring);
         m_channel = ch.get();
+        ch->on_shutdown(
+            [this, minted = ch.get()]
+            {
+                if(m_channel == minted)
+                    m_channel = nullptr;
+            });
         return ch;
     }
 

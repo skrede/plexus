@@ -7,6 +7,8 @@
 
 #include "plexus/wire/frame.h"
 
+#include "plexus/detail/compat.h"
+
 #include <span>
 #include <array>
 #include <memory>
@@ -30,6 +32,11 @@ class serial_bootstrap
     };
 
 public:
+    serial_bootstrap()
+            : m_on_shutdown_cb()
+    {
+    }
+
     template<typename Io>
     static Stream make_stream(Io &io)
     {
@@ -67,7 +74,20 @@ public:
     {
     }
 
+    void on_shutdown(plexus::detail::move_only_function<void()> cb)
+    {
+        m_on_shutdown_cb = std::move(cb);
+    }
+
+    void shut_down()
+    {
+        if(auto cb = std::exchange(m_on_shutdown_cb, nullptr))
+            cb();
+    }
+
 private:
+    plexus::detail::move_only_function<void()> m_on_shutdown_cb;
+
     // The header and trailer share one heap node so they stay resident across the gather-write.
     template<typename Channel>
     static void enqueue_framed(Channel &c, std::span<const std::byte, plexus::wire::header_size> wire_header, plexus::wire_bytes<> payload)

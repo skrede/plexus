@@ -2,10 +2,11 @@
 #define HPP_GUARD_EXAMPLES_MCU_ESP_IDF_MAIN_UART_TRANSPORT_H
 
 // Example-side glue for the on-device serial link: a thin transport that opens UART0 and
-// delivers ONE channel to the node engine. It and the uart_policy binding live in the
-// EXAMPLE component (never in lib/) ON PURPOSE — the only compiled comms-library leaf stays
-// the uart_channel; the binding + transport keep the engine-edit blast radius minimal.
-// The transport mirrors the host serial_transport's no-acceptor point-to-point shape.
+// delivers a channel to the node engine, a fresh one each time the last closes. It and the
+// uart_policy binding live in the EXAMPLE component (never in lib/) ON PURPOSE — the only
+// compiled comms-library leaf stays the uart_channel; the binding + transport keep the
+// engine-edit blast radius minimal. The transport mirrors the host serial_transport's
+// no-acceptor point-to-point shape.
 
 #include "serial_link.h"
 #include "uart_policy.h"
@@ -20,7 +21,10 @@
 
 #include "plexus/detail/compat.h"
 
-#include "driver/uart.h"
+// On target this binds the ESP-IDF driver; a host seam test declares the same surface first.
+#if defined(ESP_PLATFORM)
+    #include "driver/uart.h"
+#endif
 
 #include <array>
 #include <memory>
@@ -41,16 +45,17 @@ inline constexpr int k_uart0_rx_gpio = 3;
 
 // The on-device serial connector. A UART is point-to-point: there is no acceptor and no
 // async connect, so this implements transport_backend DIRECTLY and both verbs collapse to
-// install-driver-and-deliver-ONE-channel — listen via on_accepted (no endpoint to
-// correlate an inbound channel to), dial via on_dialed carrying the endpoint. By
+// install-driver-and-deliver-a-channel — listen via on_accepted, and again from poll() each
+// time that channel closes, dial once via on_dialed carrying the endpoint. By
 // convention the dialing end drives the handshake request; this device listens and the
-// host gate dials. close() releases the driver; the delivered channel owns its lifetime.
+// host gate dials. close() stops the re-delivery and releases the driver.
 class uart_transport
 {
 public:
     explicit uart_transport(plexus::freertos::freertos_executor &ex, uart_port_t port = UART_NUM_0)
         : m_ex(ex)
         , m_port(port)
+        , m_listening(false)
     {
     }
 
@@ -77,9 +82,10 @@ public:
         m_on_error = std::move(cb);
     }
 
-    // A listen opens the port with no acceptor: the one channel arrives via on_accepted.
+    // A listen opens the port with no acceptor: each channel arrives via on_accepted.
     void listen(const plexus::io::endpoint &)
     {
+        m_listening = true;
         open_driver();
         if(m_on_accepted)
             m_on_accepted(mint_channel());
@@ -99,9 +105,11 @@ public:
     // — uart_read_bytes(...,0) -> decorator.feed -> on_data -> engine — is a same-task step
     // the generic engine does not arm (the host channels self-arm async reads). So the
     // transport keeps a NON-OWNING handle to the channel it minted and forwards the poll. The
-    // handle stays valid for the whole run: node, transport, and super-loop never return.
+    // channel's shutdown hook clears the handle at close, before the engine destroys it.
     void poll()
     {
+        if(!m_channel && m_listening && m_on_accepted)
+            m_on_accepted(mint_channel());
         if(m_channel)
             m_channel->poll();
     }
@@ -109,6 +117,7 @@ public:
     // Release the driver; the delivered channel has stopped touching the port by teardown.
     void close()
     {
+        m_listening = false;
         if(m_installed)
         {
             uart_driver_delete(m_port);
@@ -125,18 +134,25 @@ private:
     plexus::freertos::freertos_executor &m_ex;
     uart_port_t m_port;
     bool m_installed{false};
+    bool m_listening;
     plexus::freertos::uart_channel *m_channel{nullptr}; // non-owning poll handle; engine owns it
     plexus::detail::move_only_function<void(std::unique_ptr<plexus::freertos::uart_channel>)> m_on_accepted;
     plexus::detail::move_only_function<void(std::unique_ptr<plexus::freertos::uart_channel>, const plexus::io::endpoint &)> m_on_dialed;
     plexus::detail::move_only_function<void(const plexus::io::endpoint &, plexus::io::io_error)> m_on_dial_failed;
     plexus::detail::move_only_function<void(plexus::io::io_error)> m_on_error;
 
-    // Construct the one channel, record a non-owning handle for poll(), then hand ownership to
-    // the caller (the engine moves it into a session). The raw handle never owns.
+    // Construct a channel, record a non-owning handle for poll(), then hand ownership to the
+    // caller (the engine moves it into a session). The raw handle never owns.
     std::unique_ptr<plexus::freertos::uart_channel> mint_channel()
     {
         auto ch   = std::make_unique<plexus::freertos::uart_channel>(m_port, m_ex, k_gate_link_max_payload, k_rx_ring_bytes);
         m_channel = ch.get();
+        ch->on_shutdown(
+            [this, minted = ch.get()]
+            {
+                if(m_channel == minted)
+                    m_channel = nullptr;
+            });
         return ch;
     }
 

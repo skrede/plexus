@@ -53,6 +53,9 @@ void stream_close_with(Ch &c, BeforeTeardown before_teardown)
     c.m_inbound.pending().on_settled([&c] { c.m_ops.end(); });
     c.m_inbound.shutdown();
     stream_shutdown_socket(c);
+    // A transport that must hear the close rides the bootstrap, because on_closed belongs to the channel's owner.
+    if constexpr(requires { c.m_bootstrap.shut_down(); })
+        c.m_bootstrap.shut_down();
     c.m_on_data_cb           = nullptr;
     c.m_on_error_cb          = nullptr;
     c.m_on_protocol_close_cb = nullptr;

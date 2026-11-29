@@ -16,6 +16,11 @@ plexus_add_catch_test(test_uart_channel_cap
     SOURCES test_uart_channel_cap.cpp
     LINKS plexus::core plexus::wire plexus::freertos)
 
+plexus_add_catch_test(test_uart_transport_seam
+    SOURCES test_uart_transport_seam.cpp test_uart_transport_seam_bench.cpp
+    LINKS plexus::core plexus::wire plexus::freertos
+    INCLUDES ${PROJECT_SOURCE_DIR}/examples/mcu)
+
 plexus_add_catch_test(test_device_runtime
     SOURCES test_device_runtime.cpp test_device_runtime_second_tu.cpp
     LINKS plexus::core plexus::wire plexus::freertos)

@@ -79,6 +79,13 @@ if(NOT WIN32)
         LINKS plexus::core plexus::wire plexus::asio plexus::inproc util)
 endif()
 
+# openpty(3) lives in libutil and is POSIX-only, hence the util link and the Windows exclusion.
+if(NOT WIN32)
+    plexus_add_catch_test(test_serial_relisten
+        SOURCES test_serial_relisten.cpp
+        LINKS plexus::plexus plexus::core plexus::wire plexus::asio plexus::inproc plexus::testing util)
+endif()
+
 # Paced openpty measurement rigs (the serial payload-cap sweep and the hold after a dropped header byte), run by
 # hand and POSIX-only: they report numbers and assert nothing, so no ctest is registered.
 if(NOT WIN32)

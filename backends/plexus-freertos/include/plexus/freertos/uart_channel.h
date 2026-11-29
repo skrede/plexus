@@ -59,6 +59,7 @@ public:
     {
         if(!m_close.enter())
             return;
+        m_close.shut_down();
         m_on_data_cb           = nullptr;
         m_on_error_cb          = nullptr;
         m_on_protocol_close_cb = nullptr;
@@ -80,6 +81,11 @@ public:
     void on_closed(plexus::detail::move_only_function<void()> cb)
     {
         m_close.install(std::move(cb));
+    }
+
+    void on_shutdown(plexus::detail::move_only_function<void()> cb)
+    {
+        m_close.on_shutdown(std::move(cb));
     }
 
     void on_error(plexus::detail::move_only_function<void(plexus::io::io_error)> cb)
