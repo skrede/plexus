@@ -5,7 +5,7 @@
 #include "plexus/asio/serial_channel.h"
 
 #include "plexus/asio/detail/asio_error_map.h"
-#include "plexus/asio/detail/asio_serial_endpoint_parse.h"
+#include "plexus/asio/detail/serial_port_open.h"
 
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
@@ -17,11 +17,9 @@
 #include "plexus/detail/compat.h"
 
 #include <asio/io_context.hpp>
-#include <asio/serial_port.hpp>
 
 #include <array>
 #include <memory>
-#include <cstdint>
 #include <utility>
 #include <string_view>
 #include <system_error>
@@ -68,7 +66,7 @@ public:
     void listen(const io::endpoint &ep)
     {
         std::error_code ec;
-        auto ch = open_channel(ep, ec);
+        auto ch = detail::open_serial_channel(m_io, ep, m_opts, ec);
         if(ec)
             return report_error(detail::map_error(ec));
         m_retiring.deliver_or_retire(m_on_accepted_cb, std::move(ch));
@@ -79,7 +77,7 @@ public:
     void dial(const io::endpoint &ep)
     {
         std::error_code ec;
-        auto ch = open_channel(ep, ec);
+        auto ch = detail::open_serial_channel(m_io, ep, m_opts, ec);
         if(ec)
             return report_dial_fail(ep, detail::map_error(ec));
         m_retiring.deliver_or_retire(m_on_dialed_cb, std::move(ch), ep);
@@ -104,43 +102,6 @@ private:
     plexus::detail::move_only_function<void(std::unique_ptr<serial_channel>, const io::endpoint &)> m_on_dialed_cb;
     plexus::detail::move_only_function<void(const io::endpoint &, io::io_error)> m_on_dial_failed_cb;
     plexus::detail::move_only_function<void(io::io_error)> m_on_error_cb;
-
-    // The line discipline is applied HERE (on the open port, before adoption) rather than through
-    // the channel's socket-options hook, so serial_traits::apply_socket_options stays a no-op.
-    std::unique_ptr<serial_channel> open_channel(const io::endpoint &ep, std::error_code &ec)
-    {
-        const auto parsed = detail::parse_serial(ep.address, ec);
-        if(ec)
-            return nullptr;
-        ::asio::serial_port port{m_io};
-        port.open(parsed.device, ec);
-        if(ec)
-            return nullptr;
-        apply_line_discipline(port, parsed.baud, ec);
-        if(ec)
-            return nullptr;
-        auto ch = std::make_unique<serial_channel>(m_io, std::move(port), m_opts);
-        ch->start_read();
-        return ch;
-    }
-
-    static void apply_line_discipline(::asio::serial_port &port, std::uint32_t baud, std::error_code &ec)
-    {
-        using base = ::asio::serial_port_base;
-        port.set_option(base::baud_rate(baud), ec);
-        if(ec)
-            return;
-        port.set_option(base::character_size(8), ec);
-        if(ec)
-            return;
-        port.set_option(base::flow_control(base::flow_control::none), ec);
-        if(ec)
-            return;
-        port.set_option(base::parity(base::parity::none), ec);
-        if(ec)
-            return;
-        port.set_option(base::stop_bits(base::stop_bits::one), ec);
-    }
 
     void report_dial_fail(const io::endpoint &ep, io::io_error e)
     {
