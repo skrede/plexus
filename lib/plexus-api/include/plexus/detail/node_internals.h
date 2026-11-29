@@ -55,6 +55,15 @@ void apply_dial_timeout(Transport &t, std::chrono::nanoseconds timeout)
         t.for_each_member([timeout](auto &m) { apply_dial_timeout(m, timeout); });
 }
 
+template<typename Transport>
+void apply_handshake_timeout(Transport &t, std::chrono::nanoseconds timeout)
+{
+    if constexpr(requires { t.set_handshake_timeout(timeout); })
+        t.set_handshake_timeout(timeout);
+    else if constexpr(requires { t.for_each_member([](auto &) {}); })
+        t.for_each_member([timeout](auto &m) { apply_handshake_timeout(m, timeout); });
+}
+
 // A peer-ready edge re-fans every standing demand toward that peer; remember_demand dedups per
 // (peer, fqn), so the re-fan is idempotent. The fan-out runs posted on the borrowed executor, so
 // this bookkeeping needs no locking.

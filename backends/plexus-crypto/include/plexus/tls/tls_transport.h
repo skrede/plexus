@@ -122,6 +122,12 @@ public:
         m_dial_timeout = timeout;
     }
 
+    // Applies to later accepts and covers the server handshake; zero leaves an accept unbounded.
+    void set_handshake_timeout(std::chrono::nanoseconds timeout) noexcept
+    {
+        m_listener.set_handshake_timeout(timeout);
+    }
+
     void dial(const io::endpoint &ep)
     {
         std::error_code pec;

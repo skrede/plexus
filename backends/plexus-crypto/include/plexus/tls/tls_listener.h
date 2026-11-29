@@ -5,6 +5,7 @@
 #include "plexus/tls/tls_credential.h"
 
 #include "plexus/asio/detail/accept_retry.h"
+#include "plexus/asio/detail/dial_deadline.h"
 #include "plexus/asio/detail/asio_error_map.h"
 #include "plexus/asio/detail/asio_endpoint_parse.h"
 
@@ -24,6 +25,7 @@
 
 #include <asio/ip/tcp.hpp>
 
+#include <chrono>
 #include <memory>
 #include <string>
 #include <cstddef>
@@ -50,6 +52,8 @@ public:
             , m_egress_capacity(egress)
             , m_socket_options(socket_options)
             , m_accepting()
+            , m_handshake_timeout(0)
+            , m_handshake_deadline(io)
             , m_running(false)
     {
     }
@@ -65,6 +69,11 @@ public:
     void on_error(plexus::detail::move_only_function<void(io::io_error)> cb)
     {
         m_on_error_cb = std::move(cb);
+    }
+
+    void set_handshake_timeout(std::chrono::nanoseconds timeout) noexcept
+    {
+        m_handshake_timeout = timeout;
     }
 
     void start(const io::endpoint &bind_ep)
@@ -94,6 +103,7 @@ public:
         std::error_code ec;
         (void)m_acceptor.cancel(ec);
         (void)m_acceptor.close(ec);
+        m_handshake_deadline.cancel_all();
         m_accepting.retire_accepted();
     }
 
@@ -115,6 +125,8 @@ private:
     io::egress_capacity m_egress_capacity;
     plexus::asio::stream_socket_options m_socket_options;
     io::pending_dial_registry<tls_channel> m_accepting; // accepted-table owner
+    std::chrono::nanoseconds m_handshake_timeout;
+    plexus::asio::detail::dial_deadline<tls_channel> m_handshake_deadline;
     plexus::detail::move_only_function<void(std::unique_ptr<tls_channel>)> m_on_accepted_cb;
     plexus::detail::move_only_function<void(io::io_error)> m_on_error_cb;
     bool m_running;
@@ -148,17 +160,20 @@ private:
     {
         auto *raw = ch.get();
         m_accepting.insert_accepted(raw, std::move(ch));
+        m_handshake_deadline.arm(raw, m_handshake_timeout, [this, raw] { drop_accept(raw); });
         raw->on_error([this, raw](io::io_error) { drop_accept(raw); });
         raw->start_server_handshake([this, raw]() mutable { resolve_accept(raw); });
     }
 
     void resolve_accept(tls_channel *raw)
     {
+        m_handshake_deadline.disarm(raw);
         m_accepting.deliver_or_retire(m_on_accepted_cb, m_accepting.adopt_accepted(raw));
     }
 
     void drop_accept(tls_channel *raw)
     {
+        m_handshake_deadline.disarm(raw);
         m_accepting.fail_accepted(raw);
     }
 

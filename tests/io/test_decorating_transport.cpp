@@ -65,10 +65,16 @@ struct timed_transport : plain_transport
     static constexpr std::array<std::string_view, 1> mux_schemes{"tcp"};
 
     std::optional<std::chrono::nanoseconds> dial_timeout;
+    std::optional<std::chrono::nanoseconds> handshake_timeout;
 
     void set_dial_timeout(std::chrono::nanoseconds timeout) noexcept
     {
         dial_timeout = timeout;
+    }
+
+    void set_handshake_timeout(std::chrono::nanoseconds timeout) noexcept
+    {
+        handshake_timeout = timeout;
     }
 
     std::uint16_t port() const
@@ -79,6 +85,9 @@ struct timed_transport : plain_transport
 
 template<typename T>
 concept takes_dial_timeout = requires(T &t, std::chrono::nanoseconds timeout) { t.set_dial_timeout(timeout); };
+
+template<typename T>
+concept takes_handshake_timeout = requires(T &t, std::chrono::nanoseconds timeout) { t.set_handshake_timeout(timeout); };
 
 template<typename T>
 concept reports_port = requires(const T &t) {
@@ -103,6 +112,9 @@ static_assert(!takes_dial_timeout<plain_transport> && !reports_port<plain_transp
 static_assert(takes_dial_timeout<timed_capture>);
 static_assert(reports_port<timed_capture>);
 static_assert(!takes_dial_timeout<plain_capture>);
+static_assert(takes_handshake_timeout<timed_transport> && !takes_handshake_timeout<plain_transport>);
+static_assert(takes_handshake_timeout<timed_capture>);
+static_assert(!takes_handshake_timeout<plain_capture>);
 static_assert(!reports_port<plain_capture>);
 static_assert(std::ranges::equal(timed_capture::mux_schemes, timed_transport::mux_schemes));
 static_assert(!declares_schemes<plain_capture>);
@@ -118,6 +130,16 @@ TEST_CASE("io.decorating_transport forwards the dial timeout to an inner transpo
     capture.set_dial_timeout(std::chrono::milliseconds{250});
 
     REQUIRE(inner.dial_timeout == std::chrono::nanoseconds{std::chrono::milliseconds{250}});
+}
+
+TEST_CASE("io.decorating_transport forwards the handshake timeout to an inner transport that takes one", "[io][decorating_transport]")
+{
+    timed_transport inner;
+    timed_capture capture{inner};
+
+    capture.set_handshake_timeout(std::chrono::milliseconds{300});
+
+    REQUIRE(inner.handshake_timeout == std::chrono::nanoseconds{std::chrono::milliseconds{300}});
 }
 
 TEST_CASE("io.decorating_transport reports the inner transport's bound port", "[io][decorating_transport]")

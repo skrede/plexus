@@ -130,12 +130,18 @@ public:
         m_inner.close();
     }
 
-    // The node probes for set_dial_timeout and silently skips a transport without it, so a decorator that
-    // dropped this forward would drop the node's dial timeout.
+    // The node probes for set_dial_timeout and set_handshake_timeout and silently skips a transport without one, so a
+    // decorator that dropped either forward would drop that node timeout.
     void set_dial_timeout(std::chrono::nanoseconds timeout) noexcept
         requires requires(InnerTransport &t, std::chrono::nanoseconds d) { t.set_dial_timeout(d); }
     {
         m_inner.set_dial_timeout(timeout);
+    }
+
+    void set_handshake_timeout(std::chrono::nanoseconds timeout) noexcept
+        requires requires(InnerTransport &t, std::chrono::nanoseconds d) { t.set_handshake_timeout(d); }
+    {
+        m_inner.set_handshake_timeout(timeout);
     }
 
     std::uint16_t port() const
