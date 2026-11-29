@@ -10,6 +10,10 @@ plexus_add_catch_test(test_node_hang_up
     SOURCES test_node_hang_up.cpp
     LINKS plexus::plexus plexus::inproc plexus::discovery)
 
+plexus_add_catch_test(test_node_accept_deadline
+    SOURCES test_node_accept_deadline.cpp
+    LINKS plexus::plexus plexus::inproc plexus::discovery)
+
 plexus_add_catch_test(test_node_close_quiescence
     SOURCES test_node_close_quiescence.cpp
     LINKS plexus::plexus plexus::inproc plexus::discovery)

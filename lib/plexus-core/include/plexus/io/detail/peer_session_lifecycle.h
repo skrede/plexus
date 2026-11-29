@@ -5,6 +5,8 @@
 #include "plexus/io/detail/peer_session_retry.h"
 #include "plexus/io/detail/peer_session_complete.h"
 
+#include "plexus/io/endpoint.h"
+#include "plexus/io/peer_kind.h"
 #include "plexus/io/security_event.h"
 #include "plexus/io/lifecycle_event.h"
 #include "plexus/io/disconnect_cause.h"
@@ -172,6 +174,10 @@ void arm_handshake_timer(Session &s)
                 if(ec || s.m_torn_down)
                     return;
                 const auto step = s.m_fsm.on_timeout();
+                // An accepted session still waiting for its request is aborted as an expired dial is, unless its link is
+                // point-to-point: that listen delivered the only channel, so it waits for its dialer.
+                if(step.action == fsm_action::none && session_kind(s) == peer_kind::accepted && !s.is_complete() && !point_to_point_scheme(s.m_channel.remote_endpoint().scheme))
+                    return detail::on_abort(s, handshake_outcome::none);
                 detail::execute(s, step);
                 // A bounded handshake re-send keeps the window open: re-arm here so a subsequent
                 // loss is also bounded. arm_handshake_timer stays the single source of the window.
