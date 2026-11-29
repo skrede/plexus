@@ -49,14 +49,8 @@ handshake_fsm_config make_cfg(std::uint8_t id_seed)
     return handshake_fsm_config{.self_id = id, .version_major = 1, .version_minor = 0, .compatible_version_major = 1, .compatible_version_minor = 0};
 }
 
-// A DIALED two-node inproc link — no hand-dial connect_to. The transport's
-// listen(ep) registers the accepting endpoint; dial(ep) mints a connected pair
-// and fires the listener's on_accepted (the responder end, is_inbound_bootstrap
-// =true) plus on_dialed (the dialer end, is_inbound_bootstrap=false). Both peer
-// sessions are deferred in std::optional and constructed only once the channels
-// land, so destruction unwinds channels-before-bus (the channels register on the
-// bus at construction and must not outlive it). Member ORDER matters: bus,
-// executor, transport, then the channels/sessions declared after.
+// The channels register on the bus at construction and must not outlive it, so the bus is declared before the contexts
+// that own them.
 struct dial_link
 {
     inproc_bus<> bus;
@@ -119,9 +113,9 @@ TEST_CASE("inproc transport: a DIALED peer_session pair completes the handshake 
           "looped",
           "[integration][transport][inproc]")
 {
-    constexpr int k_iterations = 100;
-    int completed              = 0;
-    for(int iter = 0; iter < k_iterations; ++iter)
+    constexpr std::int32_t k_iterations = 100;
+    std::int32_t completed              = 0;
+    for(std::int32_t iter = 0; iter < k_iterations; ++iter)
     {
         dial_link l;
         l.drive();
