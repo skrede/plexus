@@ -22,8 +22,8 @@ class node_security
 {
 public:
     explicit node_security(const node_options &opts)
-            : m_combined()
-            , m_gate(nullptr)
+            : m_gate(nullptr)
+            , m_combined()
     {
         if(opts.security == nullptr)
             return;
@@ -48,8 +48,8 @@ public:
     }
 
 private:
-    std::optional<io::security::all_of_policy> m_combined;
     const io::security::attach_policy *m_gate;
+    std::optional<io::security::all_of_policy> m_combined;
 };
 
 // Each refusal is a node that would believe itself secured while some of its traffic ran in plaintext: a verifier no
