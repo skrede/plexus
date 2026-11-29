@@ -7,6 +7,7 @@
 
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
+#include "plexus/io/sealable_channel.h"
 #include "plexus/io/decorating_transport.h"
 
 #include "plexus/inproc/inproc_policy.h"
@@ -43,6 +44,8 @@ template<typename Inner>
 class tap_channel
 {
 public:
+    static constexpr bool self_securing = plexus::io::self_securing_channel<Inner>;
+
     explicit tap_channel(std::unique_ptr<Inner> inner)
             : m_inner(std::move(inner))
     {

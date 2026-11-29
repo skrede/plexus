@@ -8,6 +8,7 @@
 #include "plexus/crypto/sealing_transport.h"
 
 #include "plexus/io/decorating_transport.h"
+#include "plexus/io/wire_capturing_transport.h"
 
 #include "plexus/asio/udp_policy.h"
 #include "plexus/asio/udp_transport.h"
@@ -43,6 +44,8 @@ using sealed_tls_node      = plexus::node<plexus::crypto::sealing_policy<tls_pol
 // sealing_transport refuses a UDP inner at compile time, so the runtime refusal is reached by composing it directly.
 using sealed_udp_transport = plexus::io::decorating_transport<udp_transport, udp_policy, plexus::crypto::sealing_channel>;
 using sealed_udp_node      = plexus::node<plexus::crypto::sealing_policy<udp_policy>, sealed_udp_transport>;
+using captured_tls         = plexus::io::wire_capturing_transport<tls_transport, tls_policy>;
+using captured_tls_node    = plexus::node<plexus::io::wire_capturing_policy<tls_policy>, captured_tls>;
 
 template<typename Link, typename Listener>
 void attach(::asio::io_context &io, Link &link, const Listener &listener, const std::string &scheme)
@@ -85,6 +88,23 @@ TEST_CASE("psk node tls: a sealing decorator over TLS connects without engaging,
     REQUIRE(poll_until(io, [&] { return link.connected(); }));
     REQUIRE(delivers_marker(link.a, link.b, io));
     REQUIRE(echoes_marker(link.a, link.b, io));
+    REQUIRE(link.quiet());
+}
+
+TEST_CASE("psk node tls: a wire-capturing TLS node holding credentials constructs, attaches and exchanges pub/sub", "[node][security][psk]")
+{
+    ::asio::io_context io;
+    const tls_retire_drain::mutual_credentials tls;
+    tls_transport ta{io, tls.server};
+    tls_transport tb{io, tls.client};
+    captured_tls ca{ta};
+    captured_tls cb{tb};
+    const psk_credentials creds = make_credentials(0x51);
+    psk_link<captured_tls_node> link{io, ca, cb, psk_opts(&creds), psk_opts(&creds)};
+    attach(io, link, ta, "tls");
+
+    REQUIRE(poll_until(io, [&] { return link.connected(); }));
+    REQUIRE(delivers_marker(link.a, link.b, io));
     REQUIRE(link.quiet());
 }
 

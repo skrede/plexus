@@ -4,6 +4,7 @@
 #include "plexus/tls/dtls_channel.h"
 
 #include "plexus/io/sealable_channel.h"
+#include "plexus/io/recording_channel.h"
 
 #include "plexus/wire/handshake.h"
 
@@ -18,6 +19,9 @@ using namespace sealing_channel_fixture;
 static_assert(plexus::io::self_securing_channel<plexus::tls::tls_channel>);
 static_assert(plexus::io::self_securing_channel<plexus::tls::dtls_channel>);
 static_assert(!plexus::io::self_securing_channel<sealing_channel<scheme_inner>>);
+static_assert(plexus::io::self_securing_channel<plexus::io::recording_channel<plexus::tls::tls_channel>>);
+static_assert(plexus::io::self_securing_channel<plexus::io::recording_channel<plexus::tls::dtls_channel>>);
+static_assert(!plexus::io::self_securing_channel<plexus::io::recording_channel<scheme_inner>>);
 
 TEST_CASE("crypto.sealing_channel engaged from inside its inner channel's delivery opens the sealed frames that follow", "[crypto][sealing_channel]")
 {

@@ -42,6 +42,8 @@ class recording_channel
 public:
     using wire_tap = plexus::detail::move_only_function<void(recording::wire_direction, std::uint64_t, std::span<const std::byte>)>;
 
+    static constexpr bool self_securing = self_securing_channel<Lower>;
+
     explicit recording_channel(std::unique_ptr<Lower> lower)
             : m_lower(std::move(lower))
     {
