@@ -107,7 +107,6 @@ void plexus_task(void *)
     using namespace std::chrono_literals;
 
     plexus::freertos::freertos_executor ex;
-    // Constructing the transport opens UART0 and delivers the one uart_channel.
     example::uart_transport transport{ex};
 
     // Point-at-port discovery: the serial link is the only peer, so the table is empty (no
