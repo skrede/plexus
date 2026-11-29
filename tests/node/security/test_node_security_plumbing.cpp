@@ -17,6 +17,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <catch2/matchers/catch_matchers.hpp>
+
 #include <span>
 #include <chrono>
 #include <string>
@@ -148,6 +150,14 @@ TEST_CASE("security plumbing: a reconnect mints a fresh prover and entropy and e
         REQUIRE(channel_keyed_by(*creds).engages() == 1);
     }
     REQUIRE(p.creds_a.tally().last_keys.send != first.send);
+}
+
+TEST_CASE("security plumbing: credentials set on an engine that already holds a session are refused", "[node][security]")
+{
+    security_pair p;
+    REQUIRE(p.connected());
+
+    REQUIRE_THROWS_WITH(p.a.router().set_security(p.creds_a), "routing_engine: security credentials must be set before the first peer slot");
 }
 
 TEST_CASE("security plumbing: a custom attach policy refusing the peer stops an attach the credentials admit", "[node][security]")

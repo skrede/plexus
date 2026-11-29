@@ -29,6 +29,8 @@
 #include "plexus/policy.h"
 #include "plexus/node_id.h"
 
+#include "plexus/detail/fail_closed.h"
+
 #include "plexus/graph/graph_change.h"
 #include "plexus/graph/topic_record.h"
 #include "plexus/graph/topic_type_table.h"
@@ -208,9 +210,12 @@ public:
         m_build.on_object = std::move(route);
     }
 
-    // Called before the first session is built; the credentials must outlive the engine.
+    // A slot builds and redials its sessions from the build context, so credentials arriving after one exists would leave
+    // its sessions on a different posture. The credentials must outlive the engine.
     void set_security(const security::attach_credentials &creds)
     {
+        if(m_registry.slot_count() != 0)
+            plexus::detail::fail_closed("routing_engine: security credentials must be set before the first peer slot");
         detail::install_session_security(m_build, creds);
     }
 
