@@ -16,6 +16,7 @@
 #include "plexus/policy.h"
 
 #include "plexus/detail/compat.h"
+#include "plexus/detail/fail_closed.h"
 
 #include "plexus/io/detail/drop_event.h"
 
@@ -72,7 +73,9 @@ void install_session_security(session_build_context<Policy> &build, const securi
 {
     using channel_type     = typename Policy::byte_channel_type;
     build.install_security = creds.make_transcript();
-    build.credentials      = &creds;
+    if(!build.install_security.engaged())
+        plexus::detail::fail_closed("security credentials: a bundle with no transcript seam would leave every session unsealed");
+    build.credentials = &creds;
     if constexpr(sealable_channel<channel_type>)
         build.install_security_factory = [&creds](channel_type &channel, const security_negotiation &negotiation)
         {

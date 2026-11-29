@@ -3,7 +3,7 @@ plexus_add_catch_test(test_node_security_plumbing
     LINKS plexus::plexus plexus::inproc plexus::discovery)
 
 plexus_add_catch_test(test_node_security_refusals
-    SOURCES test_node_security_refusals.cpp
+    SOURCES test_node_security_refusals.cpp test_node_credentials_refusals.cpp
     LINKS plexus::plexus plexus::inproc plexus::discovery)
 
 if(NOT PLEXUS_ENABLE_CRYPTO_BACKEND)
