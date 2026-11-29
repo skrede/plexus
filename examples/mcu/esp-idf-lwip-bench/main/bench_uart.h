@@ -52,8 +52,9 @@ inline constexpr std::size_t k_uart_rx_ring = 8 * 1024;
 // machine-parseable sample lines on the console while the framed plexus bytes flow over a separate
 // pair of pads to a second USB-serial adapter on the host. UART0 is never shared with the link.
 inline constexpr uart_port_t k_link_uart = UART_NUM_1;
-inline constexpr int k_link_tx_gpio      = 17;
-inline constexpr int k_link_rx_gpio      = 16;
+// The Olimex ESP32-POE drives its Ethernet PHY clock from GPIO17, so the link uses GPIO5/4; GPIO5 straps high, as an idle UART line is.
+inline constexpr int k_link_tx_gpio = 5;
+inline constexpr int k_link_rx_gpio = 4;
 
 // The on-device serial connector for the bench cell: a point-to-point UART implements
 // transport_backend directly, both verbs collapsing to install-driver-and-deliver-ONE-channel. The

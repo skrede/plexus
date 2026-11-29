@@ -3,7 +3,7 @@
 // esp_timer boundaries to a steady alive verdict, then goes silent while the arbiter is evaluated on
 // a fixed tick, and measures the wall time from the last heartbeat to the lost verdict (detection
 // latency) plus any alive/lost oscillation (flaps). Each cell runs multiple times. One result line
-// per run is written to UART2 (telemetry, GPIO17/GPIO16) and to the UART0 console; the host parses
+// per run is written to UART2 (telemetry, GPIO5/GPIO4) and to the UART0 console; the host parses
 // the telemetry, takes the per-cell median latency, and checks flaps == 0.
 
 #include "plexus/io/peer_liveliness.h"
@@ -33,9 +33,10 @@ namespace {
 constexpr const char *k_tag = "plexus-liveliness";
 
 constexpr uart_port_t k_tlm_uart = UART_NUM_2;
-constexpr int k_tlm_tx           = 17;
-constexpr int k_tlm_rx           = 16;
-constexpr int k_tlm_baud         = 115200;
+// The Olimex ESP32-POE drives its Ethernet PHY clock from GPIO17, so the telemetry uses GPIO5/4; GPIO5 straps high, as an idle UART line is.
+constexpr int k_tlm_tx   = 5;
+constexpr int k_tlm_rx   = 4;
+constexpr int k_tlm_baud = 115200;
 
 constexpr std::array<std::uint32_t, 3> k_intervals_ms{50, 100, 200};
 constexpr std::array<std::uint32_t, 3> k_miss_limits{3, 5, 8};

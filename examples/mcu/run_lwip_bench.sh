@@ -6,7 +6,7 @@
 # loops N>=3 times per cell and FAILS if any cell collects fewer than 3 valid runs; a single lucky pass never
 # substantiates a number.
 #
-# The serial cell needs a second USB-serial adapter wired to UART1 (GPIO17 TX / GPIO16 RX) and the host serial echo
+# The serial cell needs a second USB-serial adapter wired to UART1 (GPIO5 TX / GPIO4 RX) and the host serial echo
 # peer serial_bench_host on the adapter's port (LINK_PORT). The host peer, the serial peer and the credentials are
 # each required only for the cells actually scheduled; a missing one, or a serial pipeline request, is refused before
 # the ESP-IDF export.

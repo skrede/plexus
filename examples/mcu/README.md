@@ -221,7 +221,7 @@ console (UART0) for the runner to parse.
 
 The same firmware runs over three transports, selected at build time (`BENCH_TRANSPORT`):
 
-- **serial** — the plexus link rides UART1 (GPIO17 TX / GPIO16 RX) so the console stays on UART0
+- **serial** — the plexus link rides UART1 (GPIO5 TX / GPIO4 RX) so the console stays on UART0
   for the sample lines. This is the serial path's first MCU bench. It is opt-in (it needs a second
   USB-serial adapter on the UART1 pads and the echo peer wired to it).
 - **lwIP-P1** — the poll-drive receive policy (thread-free; the super-loop drains a non-blocking
