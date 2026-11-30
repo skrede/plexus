@@ -33,7 +33,7 @@ for c in present:
     vals = []
     for dl in glob.glob(os.path.join(log_dir, f"{c}_run_*_device.log")):
         for line in open(dl, "rb"):
-            m = re.search(rb"BENCH resource policy=\S+ rx_stack_words=\d+ free_heap=(\d+)", line)
+            m = re.search(rb"BENCH resource policy=\S+ rx_stack_bytes=\d+ plexus_stack_bytes=\d+ free_heap=(\d+)", line)
             if m:
                 vals.append(int(m.group(1)))
     if vals:

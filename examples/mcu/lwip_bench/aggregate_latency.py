@@ -9,13 +9,13 @@ with open(samples_path, errors="ignore") as f:
         if m:
             rtt.setdefault((m.group(1), int(m.group(2))), []).append(int(m.group(3)))
 
-resource = {}   # cell -> (rx_stack_words, free_heap)
+resource = {}   # cell -> (rx_stack_bytes, plexus_stack_bytes, free_heap)
 for dev in glob.glob(os.path.join(log_dir, "*_device.log")):
     with open(dev, errors="ignore") as f:
         for line in f:
-            m = re.match(r"BENCH resource policy=(\S+) rx_stack_words=(\d+) free_heap=(\d+)", line)
+            m = re.match(r"BENCH resource policy=(\S+) rx_stack_bytes=(\d+) plexus_stack_bytes=(\d+) free_heap=(\d+)", line)
             if m:
-                resource[m.group(1)] = (int(m.group(2)), int(m.group(3)))
+                resource[m.group(1)] = (int(m.group(2)), int(m.group(3)), int(m.group(4)))
 
 cells = [c for c in ("serial", "lwip-p1", "lwip-p2") if any(k[0] == c for k in rtt)]
 tiers = sorted({k[1] for k in rtt})
@@ -55,11 +55,11 @@ for c in cells:
     for t in tiers:
         vals = rtt.get((c, t), [])
         print(f"| {t} B | {fmt(pct(vals, 0.50))} | {fmt(pct(vals, 0.99))} | {len(vals)} |")
-    rx_stack, free_heap = resource.get(c, (0, 0))
+    rx_stack, plexus_stack, free_heap = resource.get(c, (0, 0, 0))
     print()
-    print(f"RX-task stack high-water: {rx_stack} words | free heap at sweep end: {free_heap} B")
+    print(f"RX-task stack high-water: {rx_stack} B | plexus-task stack high-water: {plexus_stack} B | free heap at sweep end: {free_heap} B")
 
 if "lwip-p1" in resource and "lwip-p2" in resource:
-    delta = resource["lwip-p1"][1] - resource["lwip-p2"][1]
+    delta = resource["lwip-p1"][2] - resource["lwip-p2"][2]
     print()
     print(f"RX-task incremental heap cost (P1 free heap - P2 free heap): {delta} B")

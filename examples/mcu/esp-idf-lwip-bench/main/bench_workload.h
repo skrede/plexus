@@ -65,12 +65,13 @@ inline void emit_sample(const char *policy, std::size_t tier, std::uint32_t inde
     std::printf("BENCH sample policy=%s tier=%u index=%u rtt_us=%lld\n", policy, static_cast<unsigned>(tier), static_cast<unsigned>(index), static_cast<long long>(rtt_us));
 }
 
-// Emit the RX-task RAM/stack cost line once per policy: the RX task's stack high-water (words, the
-// FreeRTOS unit) and the free-heap reading. P1 reports rx_stack=0 (no RX task); the runner takes
-// the P2-minus-P1 free-heap delta as the RX-task incremental cost.
-inline void emit_resource(const char *policy, std::uint32_t rx_stack_words, std::uint32_t free_heap)
+// Both stack fields are FreeRTOS high-water marks, the least free stack since the task started, in bytes on
+// ESP-IDF; called on the plexus task, so nullptr names it. P1 reports rx_stack_bytes=0 (no RX task); the runner
+// takes the P2-minus-P1 free-heap delta as the RX-task incremental cost.
+inline void emit_resource(const char *policy, std::uint32_t rx_stack_bytes, std::uint32_t free_heap)
 {
-    std::printf("BENCH resource policy=%s rx_stack_words=%u free_heap=%u\n", policy, static_cast<unsigned>(rx_stack_words), static_cast<unsigned>(free_heap));
+    const std::uint32_t plexus_stack_bytes = uxTaskGetStackHighWaterMark(nullptr);
+    std::printf("BENCH resource policy=%s rx_stack_bytes=%u plexus_stack_bytes=%u free_heap=%u\n", policy, static_cast<unsigned>(rx_stack_bytes), static_cast<unsigned>(plexus_stack_bytes), static_cast<unsigned>(free_heap));
 }
 
 }
