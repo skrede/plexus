@@ -171,4 +171,7 @@ private:
 
 }
 
+// The executor's header completes the channel deliver_one() needs, in an order every include sequence accepts.
+#include "plexus/inproc/inproc_executor.h"
+
 #endif
