@@ -7,6 +7,7 @@
 #include <asio/steady_timer.hpp>
 
 #include <chrono>
+#include <cstdint>
 #include <utility>
 #include <system_error>
 #include <unordered_map>
@@ -16,9 +17,22 @@ namespace plexus::asio::detail {
 template<typename Channel>
 class dial_deadline
 {
+    struct armed_timer
+    {
+        explicit armed_timer(::asio::io_context &io)
+                : timer(io)
+                , generation(0)
+        {
+        }
+
+        ::asio::steady_timer timer;
+        std::uint64_t generation;
+    };
+
 public:
     explicit dial_deadline(::asio::io_context &io)
             : m_io(io)
+            , m_generation(0)
             , m_timers()
     {
     }
@@ -32,13 +46,14 @@ public:
     {
         if(timeout <= std::chrono::nanoseconds::zero())
             return;
-        auto &timer = m_timers.try_emplace(raw, m_io).first->second;
-        timer.expires_after(timeout);
-        timer.async_wait(
-                [this, raw, on_expire = std::move(on_expire)](std::error_code ec) mutable
+        auto &armed      = m_timers.try_emplace(raw, m_io).first->second;
+        armed.generation = ++m_generation;
+        armed.timer.expires_after(timeout);
+        armed.timer.async_wait(
+                [this, raw, generation = armed.generation, on_expire = std::move(on_expire)](std::error_code ec) mutable
                 {
                     if(!ec)
-                        expire(raw, on_expire);
+                        expire(raw, generation, on_expire);
                 });
     }
 
@@ -54,14 +69,15 @@ public:
 
 private:
     ::asio::io_context &m_io;
-    std::unordered_map<Channel *, ::asio::steady_timer> m_timers;
+    std::uint64_t m_generation;
+    std::unordered_map<Channel *, armed_timer> m_timers;
 
     // An expiry already queued when its dial resolved still completes without error, and the address may by then key a
-    // later dial, so only an entry whose own timer has run out expires.
-    void expire(Channel *raw, plexus::detail::move_only_function<void()> &on_expire)
+    // later dial, so only the latest arm of an entry expires it.
+    void expire(Channel *raw, std::uint64_t generation, plexus::detail::move_only_function<void()> &on_expire)
     {
         auto it = m_timers.find(raw);
-        if(it == m_timers.end() || it->second.expiry() > ::asio::steady_timer::clock_type::now())
+        if(it == m_timers.end() || it->second.generation != generation)
             return;
         m_timers.erase(it);
         on_expire();
