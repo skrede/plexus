@@ -77,10 +77,6 @@ struct node_options
     // The node-level per-message size default a topic with no override negotiates against.
     std::size_t max_message_bytes{io::global_default_max_message_bytes};
 
-    // The node-scoped liveliness policy group: awareness-aging deadline, heartbeat interval,
-    // heartbeat miss limit, session teardown timeout, and the fusion policy. Consumer-tunable;
-    // each default's provenance (the carried aging deadline vs the swept heartbeat values) is
-    // documented at the liveliness_options definition.
     io::liveliness_options liveliness{};
 
     // The node's own control-plane universe stamp and the loop-safety bounds an inbound peer_report is
@@ -89,8 +85,7 @@ struct node_options
     // receiver's own universe).
     io::report_options report{};
 
-    // The node's route-usage posture. The default prefers a direct path and uses a relayed one only
-    // when no direct path is held, so a direct-only node behaves exactly as it did before relaying.
+    // The default prefers a direct path and uses a relayed one only when no direct path is held.
     io::route_options routes{};
 
     // fidelity off selects nothing, so a node that declares no recording QoS ships zero capture.
