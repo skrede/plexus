@@ -1,4 +1,5 @@
 #include "test_sealing_channel_common.h"
+#include "test_authenticated_channel_common.h"
 
 #include "plexus/crypto/aead_cipher.h"
 #include "plexus/crypto/sealing_channel.h"
