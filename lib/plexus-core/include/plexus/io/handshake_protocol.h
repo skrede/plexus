@@ -63,7 +63,7 @@ struct handshake_fsm_config
     host_fingerprint local_fingerprint{};
     const security::attach_policy *attach_policy{nullptr};
     // 0 aborts on the first handshaking-state timeout; a non-zero budget re-sends the request that many times before
-    // surrendering to the same abort. Only a directly-dialed point-to-point slot sets it.
+    // surrendering to the same abort.
     std::uint32_t handshake_retry{0};
     node_id expected_peer_id{};
 };
