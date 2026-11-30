@@ -9,6 +9,7 @@
 
 #include <cerrno>
 #include <chrono>
+#include <memory>
 #include <cstddef>
 #include <cstdint>
 #include <utility>
@@ -59,17 +60,34 @@ inline accept_verdict classify_accept_error(const std::error_code &ec)
     return accept_verdict::backoff;
 }
 
-// The delay doubles when a wait is armed, so delay() is the one the next wait will use. cancel() cannot recall a retry
-// already queued with success, so a retry acts only while no later arm or cancel superseded it.
+// The delay doubles when a wait is armed, so delay() is the one the next wait will use. asio cannot recall a retry
+// already queued with success, so each wait holds the count and generation, and a retry runs only while no later arm,
+// cancel or destruction superseded it.
 class accept_backoff
 {
+    struct waits
+    {
+        waits()
+                : ops()
+                , generation(0)
+        {
+        }
+
+        io::detail::pending_ops ops;
+        std::uint64_t generation;
+    };
+
 public:
     explicit accept_backoff(::asio::io_context &io)
             : m_timer(io)
-            , m_ops()
+            , m_waits(std::make_shared<waits>())
             , m_delay(initial_delay)
-            , m_generation(0)
     {
+    }
+
+    ~accept_backoff()
+    {
+        cancel();
     }
 
     accept_backoff(const accept_backoff &)            = delete;
@@ -78,15 +96,15 @@ public:
     template<typename Fn>
     void wait(Fn fn)
     {
-        const std::uint64_t generation = ++m_generation;
+        const std::uint64_t generation = ++m_waits->generation;
         m_timer.expires_after(m_delay);
         m_delay = std::min(m_delay * 2, max_delay);
-        m_ops.begin();
+        m_waits->ops.begin();
         m_timer.async_wait(
-                [this, generation, fn = std::move(fn)](const std::error_code &ec) mutable
+                [held = m_waits, generation, fn = std::move(fn)](const std::error_code &ec) mutable
                 {
-                    m_ops.end();
-                    if(!ec && generation == m_generation)
+                    held->ops.end();
+                    if(!ec && generation == held->generation)
                         fn();
                 });
     }
@@ -98,13 +116,13 @@ public:
 
     void cancel()
     {
-        ++m_generation;
+        ++m_waits->generation;
         m_timer.cancel();
     }
 
     std::size_t pending() const noexcept
     {
-        return m_ops.count();
+        return m_waits->ops.count();
     }
 
     std::chrono::milliseconds delay() const noexcept
@@ -117,9 +135,8 @@ private:
     static constexpr std::chrono::milliseconds max_delay{1000};
 
     ::asio::steady_timer m_timer;
-    io::detail::pending_ops m_ops;
+    std::shared_ptr<waits> m_waits;
     std::chrono::milliseconds m_delay;
-    std::uint64_t m_generation;
 };
 
 // A stopped listener still reports a late error but arms nothing, so no wait outlives the stop() that cancelled the

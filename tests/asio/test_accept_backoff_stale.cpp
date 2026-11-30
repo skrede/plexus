@@ -6,6 +6,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <chrono>
+#include <memory>
 #include <thread>
 #include <cstdint>
 #include <system_error>
@@ -62,4 +63,25 @@ TEST_CASE("accept_backoff_stale a current retry re-arms the accept once", "[asio
 
     CHECK(r.retries == 1);
     CHECK(r.backoff.pending() == 0);
+}
+
+TEST_CASE("accept_backoff_stale a retry queued when its backoff is destroyed never reaches the destroyed backoff", "[asio][accept_backoff]")
+{
+    backoff_rig r;
+    auto doomed = std::make_unique<plexus::asio::detail::accept_backoff>(r.io);
+    doomed->wait([&r] { ++r.retries; });
+    r.run_front_first([&doomed] { doomed.reset(); });
+
+    CHECK(r.retries == 0);
+}
+
+TEST_CASE("accept_backoff_stale a wait still pending when its backoff is destroyed completes without reaching it", "[asio][accept_backoff]")
+{
+    backoff_rig r;
+    auto doomed = std::make_unique<plexus::asio::detail::accept_backoff>(r.io);
+    doomed->wait([&r] { ++r.retries; });
+    doomed.reset();
+    r.io.run_for(100ms);
+
+    CHECK(r.retries == 0);
 }
