@@ -58,6 +58,12 @@ if(NOT WIN32 AND NOT APPLE)
         LINKS plexus::shm)
 endif()
 
+if(TARGET plexus::asio::shm AND NOT WIN32)
+    plexus_add_catch_test(test_shm_doorbell_stale
+        SOURCES test_shm_doorbell_stale.cpp
+        LINKS plexus::shm plexus::asio plexus::asio::shm)
+endif()
+
 if(TARGET plexus::asio::shm AND LINUX)
     plexus_add_catch_test(test_shm_fallback_notifier
         SOURCES test_shm_fallback_notifier.cpp

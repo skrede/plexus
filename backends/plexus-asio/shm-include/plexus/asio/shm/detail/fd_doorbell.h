@@ -5,6 +5,7 @@
 
 #include <asio/posix/stream_descriptor.hpp>
 
+#include <asio/error.hpp>
 #include <asio/io_context.hpp>
 
 #include <fcntl.h>
@@ -38,6 +39,7 @@ public:
             , m_kind(kind::counter)
             , m_write(-1)
             , m_pending(false)
+            , m_epoch(0)
             , m_descriptor()
     {
     }
@@ -103,10 +105,13 @@ public:
         m_descriptor.emplace(io, m_fd);
     }
 
+    // A wake the reactor completed before a detach still runs without error, so each detach starts an epoch and a
+    // wake from an earlier one reaches its handler as operation_aborted.
     template<typename Handler>
     void watch(Handler &&handler)
     {
-        m_descriptor->async_wait(::asio::posix::stream_descriptor::wait_read, std::forward<Handler>(handler));
+        m_descriptor->async_wait(::asio::posix::stream_descriptor::wait_read, [this, epoch = m_epoch, handler = std::forward<Handler>(handler)](const std::error_code &ec) mutable
+                                 { handler(epoch == m_epoch ? ec : std::error_code(::asio::error::operation_aborted)); });
     }
 
     // The pending flag clears after the read and before the caller posts its drain: a poke that still found it set is
@@ -130,6 +135,7 @@ public:
     {
         if(!m_descriptor)
             return;
+        ++m_epoch;
         std::error_code ignore;
         m_descriptor->cancel(ignore);
         m_descriptor->release();
@@ -153,6 +159,7 @@ private:
     kind m_kind;
     int m_write;
     std::atomic<bool> m_pending;
+    std::uint64_t m_epoch;
     std::optional<::asio::posix::stream_descriptor> m_descriptor;
 };
 
