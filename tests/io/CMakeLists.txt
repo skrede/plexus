@@ -92,6 +92,10 @@ plexus_add_catch_test(test_fragmentation
 
 target_link_libraries(test_reassembler_flat_bound PRIVATE plexus::testing plexus::datagram)
 
+plexus_add_catch_test(test_reassembler_wait
+    SOURCES test_reassembler_wait.cpp
+    LINKS plexus::core plexus::datagram)
+
 # Owns the single replaceable operator new (support/alloc_counter.h), so it is its own executable; RUN_SERIAL keeps
 # its zero-heap count immune to the contention of concurrent test processes.
 plexus_add_catch_test(test_move_only_function

@@ -56,6 +56,7 @@ public:
             , m_cfg(cfg)
             , m_pending()
             , m_table(cap_implied_max_partials(cfg.total_memory_cap, structural_cost(1)))
+            , m_generation(0)
     {
     }
 
@@ -118,6 +119,7 @@ private:
         std::size_t received{0};
         std::size_t size{0};     // payload bytes held by this entry
         std::size_t overhead{0}; // structural cost charged to the cap
+        std::uint64_t generation;
         std::unique_ptr<Timer> timer;
     };
 
@@ -125,6 +127,7 @@ private:
     config m_cfg;
     plexus::io::detail::pending_ops m_pending;
     reassembler_flat_map<entry> m_table;
+    std::uint64_t m_generation;
     std::size_t m_held{0};
     bool m_dead{false};
     deliver_sink m_on_deliver;
@@ -147,9 +150,10 @@ private:
         entry e;
         e.slots.resize(frag_cnt);
         e.present.assign(frag_cnt, false);
-        e.overhead = structural_cost(frag_cnt);
-        e.timer    = std::make_unique<Timer>(m_executor);
-        auto it    = m_table.emplace(msg_id, std::move(e)); // refuses past the cap-implied count ceiling
+        e.overhead   = structural_cost(frag_cnt);
+        e.generation = ++m_generation;
+        e.timer      = std::make_unique<Timer>(m_executor);
+        auto it      = m_table.emplace(msg_id, std::move(e)); // refuses past the cap-implied count ceiling
         if(it == m_table.end())
             return it;
         m_held += it->second.overhead; // charge the structural cost up front
@@ -193,14 +197,22 @@ private:
         e.timer->expires_after(m_cfg.per_message_timeout);
         m_pending.begin();
         e.timer->async_wait(
-                [this, msg_id](std::error_code ec)
+                [this, msg_id, generation = e.generation](std::error_code ec)
                 {
                     m_pending.end();
-                    if(ec || m_dead)
-                        return;
-                    evict(msg_id);
-                    emit_drop(plexus::io::detail::drop_cause::reassembly_evicted);
+                    if(!ec && !m_dead)
+                        expire(msg_id, generation);
                 });
+    }
+
+    // A timeout already queued when its message completed still runs, and the msg_id may by then name a later message.
+    void expire(std::uint16_t msg_id, std::uint64_t generation)
+    {
+        auto it = m_table.find(msg_id);
+        if(it == m_table.end() || it->second.generation != generation)
+            return;
+        evict(msg_id);
+        emit_drop(plexus::io::detail::drop_cause::reassembly_evicted);
     }
 
     void emit_drop(plexus::io::detail::drop_cause cause)
