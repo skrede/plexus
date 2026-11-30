@@ -37,11 +37,13 @@ class serial_transport
     struct listen_arm
     {
         listen_arm(::asio::io_context &io, const io::endpoint &ep)
-                : endpoint(ep)
+                : open(true)
+                , endpoint(ep)
                 , backoff(io)
         {
         }
 
+        bool open;
         io::endpoint endpoint;
         detail::accept_backoff backoff;
     };
@@ -52,7 +54,6 @@ public:
             , m_retiring()
             , m_opts(opts)
             , m_listens()
-            , m_listening(false)
     {
     }
 
@@ -83,7 +84,6 @@ public:
         auto ch = detail::open_serial_channel(m_io, ep, m_opts, ec);
         if(ec)
             return report_error(detail::map_error(ec));
-        m_listening = true;
         deliver_listened(m_listens.emplace_back(m_io, ep), std::move(ch));
     }
 
@@ -100,9 +100,11 @@ public:
 
     void close()
     {
-        m_listening = false;
         for(auto &arm : m_listens)
+        {
+            arm.open = false;
             arm.backoff.cancel();
+        }
     }
 
     using channel_type = serial_channel;
@@ -118,7 +120,6 @@ private:
     serial_channel_options m_opts;
     // A delivered channel's hook holds its arm by reference, so the arms never move.
     std::list<listen_arm> m_listens;
-    bool m_listening;
     plexus::detail::move_only_function<void(std::unique_ptr<serial_channel>)> m_on_accepted_cb;
     plexus::detail::move_only_function<void(std::unique_ptr<serial_channel>, const io::endpoint &)> m_on_dialed_cb;
     plexus::detail::move_only_function<void(const io::endpoint &, io::io_error)> m_on_dial_failed_cb;
@@ -135,14 +136,14 @@ private:
 
     void rearm(listen_arm &arm)
     {
-        if(m_listening)
+        if(arm.open)
             arm.backoff.wait([this, &arm] { reopen(arm); });
     }
 
     // A device that will not re-open is reported and retried, as an acceptor keeps accepting through errors.
     void reopen(listen_arm &arm)
     {
-        if(!m_listening)
+        if(!arm.open)
             return;
         std::error_code ec;
         auto ch = detail::open_serial_channel(m_io, arm.endpoint, m_opts, ec);
