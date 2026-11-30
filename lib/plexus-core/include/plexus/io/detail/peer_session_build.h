@@ -60,6 +60,7 @@ void wire_observer(Registry &reg, Slot &slot)
                 if(reg.m_build.on_lifecycle)
                     reg.m_build.on_lifecycle(ev);
                 detail::track_identity_claim(reg, slot, ev);
+                detail::note_dial_expired(slot, ev);
             });
     slot.session->on_stamp_seen(
             [&reg](const node_id &id)

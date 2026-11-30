@@ -101,3 +101,7 @@ plexus_add_catch_test(test_reach_guard_inproc
 plexus_add_catch_test(test_idle_dialed_slot_inproc
     SOURCES test_idle_dialed_slot_inproc.cpp test_idle_dialed_slot_accept_inproc.cpp
     LINKS plexus::core plexus::wire plexus::inproc)
+
+plexus_add_catch_test(test_dial_expiry_inproc
+    SOURCES test_dial_expiry_inproc.cpp test_dial_expiry_guard_inproc.cpp
+    LINKS plexus::core plexus::wire plexus::inproc)

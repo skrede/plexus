@@ -42,6 +42,12 @@ inline bool is_misidentified_dial(const lifecycle_event &ev) noexcept
     return ev.edge == lifecycle_edge::rejected && ev.reason == handshake_outcome::reject_identity && ev.kind == peer_kind::dialed;
 }
 
+// A dial's rejected edge carries no refusal reason only when its handshake window expired.
+inline bool is_expired_dial(const lifecycle_event &ev) noexcept
+{
+    return ev.edge == lifecycle_edge::rejected && ev.reason == handshake_outcome::none && ev.kind == peer_kind::dialed;
+}
+
 }
 
 #endif

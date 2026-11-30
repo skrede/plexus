@@ -49,9 +49,9 @@ struct node_options
     // Bounds a stream transport's whole dial; zero leaves it to the OS.
     std::chrono::nanoseconds dial_timeout{std::chrono::seconds(5)};
 
-    // 0 is today's abort-on-timeout; a non-zero count re-sends a lost handshake request that many
-    // times (each spaced one handshake_timeout window) before surrendering to the same abort. Only a
-    // directly-dialed point-to-point host (no card to redial off) needs it set; it is node-WIDE.
+    // A non-zero count re-sends a lost handshake request on the same channel that many times, each one handshake_timeout
+    // window apart, before the dial is aborted; an aborted dial backs off and redials through the reconnect options like
+    // any failed attempt. It is node-wide.
     std::uint32_t handshake_retry{0};
 
     io::reconnect_options reconnect{};

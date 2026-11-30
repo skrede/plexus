@@ -52,6 +52,17 @@ void note_dial_connected(Slot &slot, const lifecycle_event &ev)
     slot.driver.note_connected();
 }
 
+// An expired handshake is a failed attempt of the dial that built the session, unless its drop already reported it. It
+// runs after the rejected edge reaches the engine, so a surrender's dead edge follows it.
+template<typename Slot>
+void note_dial_expired(Slot &slot, const lifecycle_event &ev)
+{
+    if(!detail::is_expired_dial(ev) || slot.dropped)
+        return;
+    slot.dropped = true;
+    slot.driver.notify_dial_failed();
+}
+
 template<typename Slot>
 void wire_redial(Slot &slot)
 {
