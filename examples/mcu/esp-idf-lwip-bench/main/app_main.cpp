@@ -69,7 +69,7 @@ constexpr std::size_t k_deep_egress_bytes = 64 * 1024;
 
 // The pipeline primes k_max_window requests of the largest tier before the run loop drains, so the egress
 // cap must exceed that framed sum (16 x 4096 B + framing) or a deep window blocks on the cap. Twice the
-// sum gives framing margin; it is a soft limit (Slice 2: the send queue is not pre-allocated) sized here
+// sum gives framing margin; it is a soft limit (the send queue is not pre-allocated) sized here
 // for the application's pipeline depth, not a change to the plexus default.
 constexpr std::size_t k_pipeline_egress_bytes = 2 * example::k_max_window * example::k_max_tier_bytes;
 
