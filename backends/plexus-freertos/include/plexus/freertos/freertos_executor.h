@@ -181,9 +181,8 @@ private:
     plexus::detail::driver_record<TaskHandle_t> m_driver;
     std::deque<plexus::detail::move_only_function<void()>> m_posted;
 
-    // The tick is read only here, and only when some timer could actually fire —
-    // never for an armed-but-handlerless or canceled timer. The scan over the
-    // (complete) timer type is out-of-line in the timer header.
+    // The tick is read only here, and only when some timer could actually fire — never for an armed-but-handlerless or
+    // canceled timer.
     static TickType_t now_ticks() noexcept
     {
         return xTaskGetTickCount();
@@ -193,5 +192,8 @@ private:
 };
 
 }
+
+// The timer header defines fire_due_timer() over the complete timer, so it comes last; the guards resolve the cycle.
+#include "plexus/freertos/freertos_timer.h"
 
 #endif

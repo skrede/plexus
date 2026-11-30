@@ -114,6 +114,10 @@ set_tests_properties(seam.freertos_live_task_abort.executor PROPERTIES WILL_FAIL
 add_test(NAME seam.freertos_live_task_abort.channel COMMAND test_freertos_live_task_abort channel)
 set_tests_properties(seam.freertos_live_task_abort.channel PROPERTIES WILL_FAIL TRUE)
 
+# Link-only: the executor header alone must define everything drain() reaches; the link is the proof.
+add_executable(freertos_executor_self_contained freertos_executor_self_contained.cpp)
+target_link_libraries(freertos_executor_self_contained PRIVATE plexus::freertos)
+
 # RUN_SERIAL keeps the allocation count clean.
 plexus_add_catch_test(test_freertos_ingress
     SOURCES test_freertos_ingress.cpp
