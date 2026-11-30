@@ -22,6 +22,7 @@
 #include "plexus/io/detail/warn_line.h"
 #include "plexus/io/detail/pending_ops.h"
 #include "plexus/io/detail/session_hooks.h"
+#include "plexus/io/detail/session_timer.h"
 #include "plexus/io/detail/peer_session_retry.h"
 #include "plexus/io/detail/peer_session_start.h"
 #include "plexus/io/detail/peer_session_confirm.h"
@@ -84,7 +85,6 @@ public:
             , m_is_inbound_bootstrap(is_inbound_bootstrap)
             , m_ctx(ctx)
             , m_waits()
-            , m_session_timer(executor)
             , m_fsm_cfg(fsm_cfg)
             , m_ready_latched_this_cycle(false)
             , m_peer_session_id(0)
@@ -96,6 +96,7 @@ public:
             , m_retry()
             , m_handshake_timeout(handshake_timeout)
             , m_last_admitted()
+            , m_session_timer(executor, m_waits)
             , m_msg_peer{m_channel, ctx.node_name}
             , m_unsolicited()
             , m_malformed_warning(detail::k_malformed_warning_interval)
@@ -261,7 +262,6 @@ private:
     bool m_is_inbound_bootstrap;
     peer_context<Policy> &m_ctx;
     io::detail::pending_ops m_waits;
-    timer_type m_session_timer;
     handshake_fsm_config m_fsm_cfg;
     bool m_ready_latched_this_cycle;
     std::uint64_t m_peer_session_id;
@@ -276,6 +276,7 @@ private:
     io::detail::subscribe_retry_state m_retry;
     std::chrono::nanoseconds m_handshake_timeout;
     typename clock_type::time_point m_last_admitted;
+    io::detail::session_timer<Policy> m_session_timer;
     typename message_forwarder<Policy>::peer m_msg_peer;
     io::detail::unsolicited_resend<clock_type> m_unsolicited;
     io::detail::rate_limited_warning<clock_type> m_malformed_warning;

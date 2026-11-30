@@ -26,6 +26,7 @@ set(PLEXUS_IO_TESTS
     test_channel_graveyard
     test_slot_rebuild_sequencing
     test_registry_retire
+    test_session_wait
     test_executor_affinity
     test_driver_record
     test_session_gate_classify

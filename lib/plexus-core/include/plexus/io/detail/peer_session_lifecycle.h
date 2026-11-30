@@ -19,7 +19,6 @@
 #include <span>
 #include <chrono>
 #include <cstddef>
-#include <system_error>
 
 namespace plexus::io::detail {
 
@@ -83,15 +82,12 @@ void demote_loser(Session &s)
     s.m_outstanding_subscribes = 0;
     s.m_quiet_teardown         = true;
     detail::reset_retry_cycle(s.m_retry);
-    s.m_session_timer.expires_after(std::chrono::duration_cast<std::chrono::milliseconds>(s.m_handshake_timeout));
-    s.m_waits.begin();
-    s.m_session_timer.async_wait(
-            [&s](std::error_code ec)
-            {
-                s.m_waits.end();
-                if(!ec && !s.m_torn_down)
-                    quiet_tear_down(s);
-            });
+    s.m_session_timer.arm(s.m_handshake_timeout,
+                          [&s]
+                          {
+                              if(!s.m_torn_down)
+                                  quiet_tear_down(s);
+                          });
 }
 
 template<typename Session>
@@ -165,25 +161,23 @@ void receive_frame(Session &s, std::span<const std::byte> frame)
 template<typename Session>
 void arm_handshake_timer(Session &s)
 {
-    s.m_session_timer.expires_after(std::chrono::duration_cast<std::chrono::milliseconds>(s.m_handshake_timeout));
-    s.m_waits.begin();
-    s.m_session_timer.async_wait(
-            [&s](std::error_code ec)
-            {
-                s.m_waits.end();
-                if(ec || s.m_torn_down)
-                    return;
-                const auto step = s.m_fsm.on_timeout();
-                // An accepted session still waiting for its request is aborted as an expired dial is, unless its link is
-                // point-to-point: that listen delivered the only channel, so it waits for its dialer.
-                if(step.action == fsm_action::none && session_kind(s) == peer_kind::accepted && !s.is_complete() && !point_to_point_scheme(s.m_channel.remote_endpoint().scheme))
-                    return detail::on_abort(s, handshake_outcome::none);
-                detail::execute(s, step);
-                // A bounded handshake re-send keeps the window open: re-arm here so a subsequent
-                // loss is also bounded. arm_handshake_timer stays the single source of the window.
-                if(step.action == fsm_action::send_request)
-                    arm_handshake_timer(s);
-            });
+    s.m_session_timer.arm(s.m_handshake_timeout,
+                          [&s]
+                          {
+                              if(s.m_torn_down)
+                                  return;
+                              const auto step = s.m_fsm.on_timeout();
+                              // An accepted session still waiting for its request is aborted as an expired dial is, unless its link is
+                              // point-to-point: that listen delivered the only channel, so it waits for its dialer.
+                              if(step.action == fsm_action::none && session_kind(s) == peer_kind::accepted && !s.is_complete() &&
+                                 !point_to_point_scheme(s.m_channel.remote_endpoint().scheme))
+                                  return detail::on_abort(s, handshake_outcome::none);
+                              detail::execute(s, step);
+                              // A bounded handshake re-send keeps the window open: re-arm here so a subsequent
+                              // loss is also bounded. arm_handshake_timer stays the single source of the window.
+                              if(step.action == fsm_action::send_request)
+                                  arm_handshake_timer(s);
+                          });
 }
 
 }

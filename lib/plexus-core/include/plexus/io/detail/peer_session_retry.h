@@ -18,7 +18,6 @@
 #include <cstdint>
 #include <optional>
 #include <algorithm>
-#include <system_error>
 
 namespace plexus::io::detail {
 
@@ -149,17 +148,14 @@ void arm_subscribe_retry(Session &s)
     if(s.m_retry.armed || s.m_retry.unacked.empty() || !s.is_complete())
         return;
     s.m_retry.armed = true;
-    s.m_session_timer.expires_after(next_retry_wait(s.m_retry));
-    s.m_waits.begin();
-    s.m_session_timer.async_wait(
-            [&s](std::error_code ec)
-            {
-                s.m_waits.end();
-                if(ec || s.m_torn_down)
-                    return;
-                s.m_retry.armed = false;
-                on_subscribe_retry_due(s);
-            });
+    s.m_session_timer.arm(next_retry_wait(s.m_retry),
+                          [&s]
+                          {
+                              if(s.m_torn_down)
+                                  return;
+                              s.m_retry.armed = false;
+                              on_subscribe_retry_due(s);
+                          });
 }
 
 template<typename Session>
