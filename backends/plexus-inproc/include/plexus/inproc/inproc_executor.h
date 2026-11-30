@@ -150,4 +150,8 @@ private:
 
 }
 
+// Both include this header, so they come last: step() needs them complete, and the guards resolve the cycle.
+#include "plexus/inproc/inproc_timer.h"
+#include "plexus/inproc/inproc_channel.h"
+
 #endif

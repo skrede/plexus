@@ -34,3 +34,7 @@ plexus_add_catch_test(test_inproc_reentrant_send
 plexus_add_catch_test(test_inproc_bus_teardown
     SOURCES test_inproc_bus_teardown.cpp
     LINKS plexus::plexus plexus::inproc)
+
+# Compile-only: the executor header alone must instantiate every member, drain() included. The build is the proof.
+add_library(inproc_executor_self_contained OBJECT inproc_executor_self_contained.cpp)
+target_link_libraries(inproc_executor_self_contained PRIVATE plexus::inproc)
