@@ -111,9 +111,9 @@ public:
         return m_ops;
     }
 
-    // A transport drop on an already-complete session. A clean/intentional close must NOT route
-    // here — only a transport drop does, so a self-defending close never amplifies into a re-dial.
-    // With no failed attempt since the last completed session, the drop starts the outage the surrender bounds measure.
+    // A transport drop of a dialed session, complete or still handshaking. A clean or intentional close must not route
+    // here, so a self-defending close never amplifies into a redial. With no failed attempt since the last completed
+    // session, the drop starts the outage the surrender bounds measure.
     void on_channel_dropped()
     {
         m_dialing = false;
