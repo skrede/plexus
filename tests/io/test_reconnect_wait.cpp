@@ -135,3 +135,31 @@ TEST_CASE("reconnect_wait the attempt bound still surrenders after its last back
     CHECK(r.driver.is_surrendered());
     CHECK(r.transport.dials == 2);
 }
+
+TEST_CASE("reconnect_wait a backoff armed before start() overtook it issues no second dial", "[io][reconnect_wait]")
+{
+    backoff_rig r;
+    r.driver.on_channel_dropped();
+    r.driver.start();
+    REQUIRE(r.transport.dials == 1);
+    r.queue_backoff();
+    r.run();
+
+    CHECK(r.transport.dials == 1);
+    CHECK(r.redials == 1);
+    CHECK(r.driver.dialing());
+}
+
+TEST_CASE("reconnect_wait a dial failure after start() overtook a backoff still redials once", "[io][reconnect_wait]")
+{
+    backoff_rig r;
+    r.driver.on_channel_dropped();
+    r.driver.start();
+    r.driver.notify_dial_failed();
+    r.queue_backoff();
+    r.run();
+
+    CHECK(r.transport.dials == 2);
+    CHECK(r.redials == 2);
+    CHECK(r.driver.dialing());
+}

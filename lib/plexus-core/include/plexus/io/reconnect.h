@@ -47,15 +47,16 @@ public:
         m_on_dead = std::move(cb);
     }
 
-    // IDEMPOTENT while a dial is in flight: a second concurrent dial for the one slot would let
-    // the later session build destroy the earlier channel while its handshake write is still
-    // queued — a use-after-free on the write completion.
+    // IDEMPOTENT while a dial is in flight, and an armed backoff is canceled: a second concurrent dial for the one slot
+    // would let the later session build destroy the earlier channel while its handshake write is still queued — a
+    // use-after-free on the write completion.
     void start()
     {
         if(m_dialing || m_ops.closing())
             return;
         m_denied        = false;
         m_first_attempt = Clock::now();
+        m_backoff_timer.cancel();
         dial();
     }
 
@@ -70,8 +71,7 @@ public:
         m_dialing = false;
     }
 
-    // A backoff still armed when a session completes belongs to a dial that start() overtook; left armed it would tear
-    // the completed session down.
+    // A completed session ends the outage, so no backoff may outlive it: left armed it would tear the session down.
     void note_connected()
     {
         m_attempt     = 0;
