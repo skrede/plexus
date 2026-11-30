@@ -11,6 +11,7 @@
 
 #include "plexus/node.h"
 #include "plexus/policy.h"
+#include "plexus/node_id.h"
 #include "plexus/expected.h"
 #include "plexus/publisher.h"
 #include "plexus/subscriber.h"
@@ -18,6 +19,7 @@
 #include "plexus/typed_codec.h"
 #include "plexus/node_options.h"
 #include "plexus/executor_verbs.h"
+#include "plexus/typed_publisher_options.h"
 
 #include "plexus/inproc/inproc_bus.h"
 #include "plexus/inproc/inproc_timer.h"
@@ -29,6 +31,7 @@
 
 #include "plexus/io/message_info.h"
 #include "plexus/io/endpoint_seam.h"
+#include "plexus/io/reconnect_options.h"
 #include "plexus/io/liveliness_options.h"
 
 #include "plexus/testing/test_clock.h"
@@ -39,11 +42,14 @@
 
 #include <span>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <memory>
+#include <string>
 #include <vector>
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 #include <optional>
 #include <system_error>
 
@@ -79,13 +85,13 @@ struct counting_codec
 {
     using value_type = sample;
 
-    std::shared_ptr<std::atomic<int>> encodes = std::make_shared<std::atomic<int>>(0);
+    std::shared_ptr<std::atomic<std::int32_t>> encodes = std::make_shared<std::atomic<std::int32_t>>(0);
 
     plexus::wire_bytes<> encode(const sample &v) const
     {
         ++*encodes;
         auto owner = std::make_shared<std::vector<std::byte>>(4);
-        for(int i = 0; i < 4; ++i)
+        for(std::int32_t i = 0; i < 4; ++i)
             (*owner)[i] = static_cast<std::byte>((v.value >> (8 * i)) & 0xff);
         std::span<const std::byte> view{owner->data(), owner->size()};
         return plexus::wire_bytes<>{view, std::move(owner)};
@@ -96,7 +102,7 @@ struct counting_codec
         if(bytes.size() != 4)
             return plexus::expected<void, std::error_code>{plexus::unexpect, std::make_error_code(std::errc::invalid_argument)};
         std::uint32_t v = 0;
-        for(int i = 0; i < 4; ++i)
+        for(std::int32_t i = 0; i < 4; ++i)
             v |= static_cast<std::uint32_t>(static_cast<std::uint8_t>(bytes[i])) << (8 * i);
         out.value = v;
         return {};
@@ -160,8 +166,8 @@ struct net
 
 TEST_CASE("typed inproc fast path: the warmed steady-state borrow->publish->drain loop is zero-alloc", "[integration]")
 {
-    constexpr int warm = 64;   // cycle the pool slots, the bus ring, and the demux
-    constexpr int K    = 4096; // the measured steady-state loop
+    constexpr std::int32_t warm = 64;
+    constexpr std::int32_t K    = 4096;
 
     net n;
     n.connect();
@@ -187,17 +193,17 @@ TEST_CASE("typed inproc fast path: the warmed steady-state borrow->publish->drai
         n.drive();
     };
 
-    // The pool slots are grown at construction and the demux info stack touches no heap, so cycling the ring
-    // leaves the measured window pure steady state.
-    for(int i = 0; i < warm; ++i)
+    // The pool slots are grown at construction and the demux info stack touches no heap, so cycling the pool, the bus
+    // ring and the demux leaves the measured window pure steady state.
+    for(std::int32_t i = 0; i < warm; ++i)
         fast_publish(static_cast<std::uint32_t>(i));
 
     const std::size_t delivered_before = delivered;
-    const int encodes_before           = encodes->load();
+    const std::int32_t encodes_before  = encodes->load();
 
     plexus::testing::reset_alloc_count();
     const auto before = plexus::testing::alloc_count();
-    for(int i = 0; i < K; ++i)
+    for(std::int32_t i = 0; i < K; ++i)
         fast_publish(0xF0000000u + static_cast<std::uint32_t>(i));
     const auto after = plexus::testing::alloc_count();
 
@@ -250,8 +256,8 @@ TEST_CASE("typed inproc forced fallback: the serialize path's allocation is docu
           "to zero",
           "[integration]")
 {
-    constexpr int warm = 64;
-    constexpr int K    = 1024;
+    constexpr std::int32_t warm = 64;
+    constexpr std::int32_t K    = 1024;
 
     net n;
     n.connect();
@@ -268,18 +274,18 @@ TEST_CASE("typed inproc forced fallback: the serialize path's allocation is docu
     typed_publisher p{n.b, "topic", popts, codec};
     n.drive();
 
-    for(int i = 0; i < warm; ++i)
+    for(std::int32_t i = 0; i < warm; ++i)
     {
         p.publish(sample{static_cast<std::uint32_t>(i)});
         n.drive();
     }
 
-    const int encodes_before           = encodes->load();
+    const std::int32_t encodes_before  = encodes->load();
     const std::size_t delivered_before = delivered;
 
     plexus::testing::reset_alloc_count();
     const auto before = plexus::testing::alloc_count();
-    for(int i = 0; i < K; ++i)
+    for(std::int32_t i = 0; i < K; ++i)
     {
         p.publish(sample{0xE0000000u + static_cast<std::uint32_t>(i)});
         n.drive();
@@ -301,8 +307,8 @@ TEST_CASE("typed inproc forced fallback: the serialize path's allocation is docu
 // the seam refactor will rely on when publisher.h constructs the thunk per publish.
 TEST_CASE("encode-thunk construction over a multi-pointer capture is zero-alloc", "[integration]")
 {
-    constexpr int warm = 64;
-    constexpr int K    = 4096;
+    constexpr std::int32_t warm = 64;
+    constexpr std::int32_t K    = 4096;
 
     std::array<std::byte, 4> payload{};
     std::uint64_t sequence = 0;
@@ -328,12 +334,12 @@ TEST_CASE("encode-thunk construction over a multi-pointer capture is zero-alloc"
     };
 
     std::size_t sink = 0;
-    for(int i = 0; i < warm; ++i)
+    for(std::int32_t i = 0; i < warm; ++i)
         sink += build_and_invoke(static_cast<std::uint32_t>(i));
 
     plexus::testing::reset_alloc_count();
     const auto before = plexus::testing::alloc_count();
-    for(int i = 0; i < K; ++i)
+    for(std::int32_t i = 0; i < K; ++i)
         sink += build_and_invoke(0xD0000000u + static_cast<std::uint32_t>(i));
     const auto after = plexus::testing::alloc_count();
 
