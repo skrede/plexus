@@ -1,3 +1,4 @@
+#include "test_seal_channel.h"
 #include "node_security_common.h"
 
 #include "plexus/node.h"
@@ -6,6 +7,7 @@
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
 #include "plexus/io/transport_selector.h"
+#include "plexus/io/decorating_transport.h"
 #include "plexus/io/intra_node_transport.h"
 #include "plexus/io/wire_capturing_transport.h"
 

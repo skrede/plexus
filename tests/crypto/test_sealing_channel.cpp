@@ -16,7 +16,6 @@
 #include "plexus/tls/tls_transport.h"
 
 #include "plexus/inproc/inproc_bus.h"
-#include "plexus/inproc/inproc_timer.h"
 #include "plexus/inproc/inproc_channel.h"
 #include "plexus/inproc/inproc_executor.h"
 
