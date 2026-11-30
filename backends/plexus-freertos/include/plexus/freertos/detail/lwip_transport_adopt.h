@@ -8,6 +8,7 @@
 
 #include <memory>
 #include <utility>
+#include <optional>
 
 namespace plexus::freertos::detail {
 
