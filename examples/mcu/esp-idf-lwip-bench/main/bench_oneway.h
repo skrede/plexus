@@ -113,7 +113,7 @@ struct oneway_runner
         {
             running = false;
             // The free-heap witness at sweep end proves the (possibly deep) egress cap fit alongside the
-            // Wi-Fi stack; rx_stack is 0 on the poll-drive one-way path (no RX task).
+            // Wi-Fi stack; rx_stack_bytes is 0 because the poll-drive one-way path runs no RX task.
             emit_resource(policy, 0, esp_get_free_heap_size());
             return;
         }

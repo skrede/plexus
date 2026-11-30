@@ -129,7 +129,7 @@ public:
         m_server.start(bind_ep);
     }
 
-    // Applies to later accepts and covers the server handshake; zero leaves an accept unbounded.
+    // Applies to later accepts and covers the server handshake; zero arms no deadline, so the retransmit budget alone bounds an accept.
     void set_handshake_timeout(std::chrono::nanoseconds timeout) noexcept
     {
         m_handshake_timeout = timeout;
