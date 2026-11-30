@@ -7,6 +7,7 @@
 #include <asio/steady_timer.hpp>
 
 #include <chrono>
+#include <memory>
 #include <cstdint>
 #include <utility>
 #include <system_error>
@@ -14,6 +15,8 @@
 
 namespace plexus::asio::detail {
 
+// asio cannot recall an expiry already queued with success, so every wait holds the table and the destructor empties
+// it: a completion that outlives its deadline finds no entry and never runs on_expire, whose captures name the owner.
 template<typename Channel>
 class dial_deadline
 {
@@ -29,57 +32,70 @@ class dial_deadline
         std::uint64_t generation;
     };
 
+    struct table
+    {
+        table()
+                : generation(0)
+                , timers()
+        {
+        }
+
+        std::uint64_t generation;
+        std::unordered_map<Channel *, armed_timer> timers;
+    };
+
 public:
     explicit dial_deadline(::asio::io_context &io)
             : m_io(io)
-            , m_generation(0)
-            , m_timers()
+            , m_table(std::make_shared<table>())
     {
+    }
+
+    ~dial_deadline()
+    {
+        cancel_all();
     }
 
     dial_deadline(const dial_deadline &)            = delete;
     dial_deadline &operator=(const dial_deadline &) = delete;
 
-    // A handler returns on an aborted wait before touching the table, which is what lets close and destruction cancel
-    // safely.
     void arm(Channel *raw, std::chrono::nanoseconds timeout, plexus::detail::move_only_function<void()> on_expire)
     {
         if(timeout <= std::chrono::nanoseconds::zero())
             return;
-        auto &armed      = m_timers.try_emplace(raw, m_io).first->second;
-        armed.generation = ++m_generation;
+        auto &armed      = m_table->timers.try_emplace(raw, m_io).first->second;
+        armed.generation = ++m_table->generation;
         armed.timer.expires_after(timeout);
         armed.timer.async_wait(
-                [this, raw, generation = armed.generation, on_expire = std::move(on_expire)](std::error_code ec) mutable
+                [held = m_table, raw, generation = armed.generation, on_expire = std::move(on_expire)](std::error_code ec) mutable
                 {
                     if(!ec)
-                        expire(raw, generation, on_expire);
+                        expire(*held, raw, generation, on_expire);
                 });
     }
 
     void disarm(Channel *raw)
     {
-        m_timers.erase(raw);
+        m_table->timers.erase(raw);
     }
 
     void cancel_all()
     {
-        m_timers.clear();
+        m_table->timers.clear();
     }
 
 private:
     ::asio::io_context &m_io;
-    std::uint64_t m_generation;
-    std::unordered_map<Channel *, armed_timer> m_timers;
+    std::shared_ptr<table> m_table;
 
     // An expiry already queued when its dial resolved still completes without error, and the address may by then key a
     // later dial, so only the latest arm of an entry expires it.
-    void expire(Channel *raw, std::uint64_t generation, plexus::detail::move_only_function<void()> &on_expire)
+    static void expire(table &t, Channel *raw, std::uint64_t generation, plexus::detail::move_only_function<void()> &on_expire)
     {
-        auto it = m_timers.find(raw);
-        if(it == m_timers.end() || it->second.generation != generation)
+        auto it = t.timers.find(raw);
+        if(it == t.timers.end() || it->second.generation != generation)
             return;
-        m_timers.erase(it);
+        t.timers.erase(it);
         on_expire();
     }
 };

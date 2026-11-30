@@ -6,6 +6,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <chrono>
+#include <memory>
 #include <thread>
 #include <cstdint>
 #include <system_error>
@@ -76,4 +77,14 @@ TEST_CASE("dial_deadline_stale a lone deadline expires once", "[asio][dial_deadl
 
     CHECK(r.first == 1);
     CHECK(r.second == 0);
+}
+
+TEST_CASE("dial_deadline_stale an expiry queued when its deadline is destroyed never reaches the destroyed deadline", "[asio][dial_deadline]")
+{
+    deadline_rig r;
+    auto doomed = std::make_unique<plexus::asio::detail::dial_deadline<dial_slot>>(r.io);
+    doomed->arm(&r.slot, 1ms, [&r] { ++r.first; });
+    r.run_front_first([&doomed] { doomed.reset(); });
+
+    CHECK(r.first == 0);
 }
