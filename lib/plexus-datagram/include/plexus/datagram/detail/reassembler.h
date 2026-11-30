@@ -119,7 +119,7 @@ private:
         std::size_t received{0};
         std::size_t size{0};     // payload bytes held by this entry
         std::size_t overhead{0}; // structural cost charged to the cap
-        std::uint64_t generation;
+        std::uint64_t generation{0};
         std::unique_ptr<Timer> timer;
     };
 
