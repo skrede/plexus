@@ -2,7 +2,7 @@
 // warmed steady-state loop of borrow -> publish(loan&&) -> drain -> typed callback must allocate
 // ZERO bytes. The fast path is the zero-serialization lane (the loan pool produces a slot, the
 // object rides the bus by reference, the codec's encode is never invoked), so the only heap the
-// steady loop could touch is the bus queue or the demux — both of which must be alloc-free
+// steady loop could touch is the bus ring or the demux — both of which must be alloc-free
 // after warm-up for the determinism invariant to hold. A forced-fallback variant documents
 // (does NOT gate to zero) the serialize path's allocation behavior for contrast.
 //
@@ -10,15 +10,18 @@
 // executable, so it is its own ctest binary.
 
 #include "plexus/node.h"
+#include "plexus/policy.h"
 #include "plexus/expected.h"
 #include "plexus/publisher.h"
 #include "plexus/subscriber.h"
 #include "plexus/wire_bytes.h"
 #include "plexus/typed_codec.h"
 #include "plexus/node_options.h"
+#include "plexus/executor_verbs.h"
 
 #include "plexus/inproc/inproc_bus.h"
-#include "plexus/inproc/inproc_policy.h"
+#include "plexus/inproc/inproc_timer.h"
+#include "plexus/inproc/inproc_channel.h"
 #include "plexus/inproc/inproc_executor.h"
 #include "plexus/inproc/inproc_transport.h"
 
@@ -26,6 +29,9 @@
 
 #include "plexus/io/message_info.h"
 #include "plexus/io/endpoint_seam.h"
+#include "plexus/io/liveliness_options.h"
+
+#include "plexus/testing/test_clock.h"
 
 #include "support/alloc_counter.h"
 
@@ -43,14 +49,26 @@
 
 namespace {
 
+using plexus::testing::test_clock;
 using plexus::inproc::inproc_bus;
-using plexus::inproc::inproc_policy;
+using plexus::inproc::inproc_timer;
+using plexus::inproc::inproc_channel;
 using plexus::inproc::inproc_executor;
 using plexus::inproc::inproc_transport;
 using plexus::discovery::static_discovery;
 using plexus::io::message_info;
 
-using inproc_node = plexus::node<inproc_policy, inproc_transport<>>;
+// A frozen virtual clock keeps the liveliness tick's heartbeats out of the alloc gate's measured window.
+struct frozen_policy : plexus::executor_verbs<inproc_executor<test_clock>>
+{
+    using byte_channel_type = inproc_channel<test_clock>;
+    using timer_type        = inproc_timer<test_clock>;
+    using byte_owner        = std::shared_ptr<const void>;
+};
+
+static_assert(plexus::Policy<frozen_policy>);
+
+using inproc_node = plexus::node<frozen_policy, inproc_transport<test_clock>>;
 
 struct sample
 {
@@ -113,10 +131,10 @@ plexus::node_options make_opts(bool eager)
 
 struct net
 {
-    inproc_bus<> bus;
-    inproc_executor<> ex{bus};
-    inproc_transport<> ta{ex, bus};
-    inproc_transport<> tb{ex, bus};
+    inproc_bus<test_clock> bus;
+    inproc_executor<test_clock> ex{bus};
+    inproc_transport<test_clock> ta{ex, bus};
+    inproc_transport<test_clock> tb{ex, bus};
     static_discovery disc{{}};
 
     plexus::node_id id_a{make_id(0x0A)};
@@ -142,7 +160,7 @@ struct net
 
 TEST_CASE("typed inproc fast path: the warmed steady-state borrow->publish->drain loop is zero-alloc", "[integration]")
 {
-    constexpr int warm = 64;   // cycle the pool slots, the bus deque blocks, and the demux
+    constexpr int warm = 64;   // cycle the pool slots, the bus ring, and the demux
     constexpr int K    = 4096; // the measured steady-state loop
 
     net n;
@@ -169,9 +187,8 @@ TEST_CASE("typed inproc fast path: the warmed steady-state borrow->publish->drai
         n.drive();
     };
 
-    // Warm-up: grow every first-touch buffer (the bus deque block, the demux info stack POD
-    // touches nothing heap, the pool slots are grown at construction) so the measured window
-    // is pure steady state.
+    // The pool slots are grown at construction and the demux info stack touches no heap, so cycling the ring
+    // leaves the measured window pure steady state.
     for(int i = 0; i < warm; ++i)
         fast_publish(static_cast<std::uint32_t>(i));
 
@@ -188,6 +205,45 @@ TEST_CASE("typed inproc fast path: the warmed steady-state borrow->publish->drai
     REQUIRE(encodes->load() == encodes_before);                           // the fast path never encoded
     REQUIRE(last == 0xF0000000u + static_cast<std::uint32_t>(K - 1));
     REQUIRE(after - before == 0); // the zero-serialization steady-state loop allocated nothing
+}
+
+TEST_CASE("typed inproc fast path: the warmed loop stays zero-alloc with heartbeats running", "[integration]")
+{
+    constexpr int warm = 64;
+    constexpr int K    = 1024;
+    const auto beat    = plexus::io::liveliness_options{}.heartbeat_interval;
+
+    net n;
+    n.connect();
+
+    std::size_t delivered = 0;
+    typed_subscriber s{n.a, "topic", [&](const sample &) { ++delivered; }};
+    typed_publisher p{n.b, "topic", plexus::typed_publisher_options{}, counting_codec{}};
+    n.drive();
+
+    auto beat_and_publish = [&](std::uint32_t value)
+    {
+        test_clock::advance(beat);
+        auto loan = p.borrow();
+        REQUIRE(loan);
+        loan->value = value;
+        p.publish(std::move(loan));
+        n.drive();
+    };
+
+    // Warm across more heartbeat rounds than the bus has ring slots, so every slot a heartbeat lands in has held one.
+    for(int i = 0; i < warm; ++i)
+        beat_and_publish(static_cast<std::uint32_t>(i));
+
+    const std::size_t delivered_before = delivered;
+    plexus::testing::reset_alloc_count();
+    const auto before = plexus::testing::alloc_count();
+    for(int i = 0; i < K; ++i)
+        beat_and_publish(0xF0000000u + static_cast<std::uint32_t>(i));
+    const auto after = plexus::testing::alloc_count();
+
+    REQUIRE(delivered - delivered_before == static_cast<std::size_t>(K));
+    REQUIRE(after - before == 0);
 }
 
 TEST_CASE("typed inproc forced fallback: the serialize path's allocation is documented, not gated "
