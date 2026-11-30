@@ -2,6 +2,8 @@
 
 #include "plexus/io/detail/drop_event.h"
 
+#include "plexus/wire/frame_reassembler.h"
+
 #include "support/race_timer.h"
 
 #include <catch2/catch_test_macros.hpp>

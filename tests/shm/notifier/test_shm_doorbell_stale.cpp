@@ -18,7 +18,6 @@ using plexus::asio::shm::detail::fd_doorbell;
 
 namespace {
 
-// A notifier's doorbell and bridge, relayed onto a real io_context. Every drain the relay posts is counted.
 struct doorbell_rig
 {
     using bridge_type = plexus::shm::detail::notifier_bridge<plexus::asio::io_context_verbs>;

@@ -2,7 +2,8 @@
 
 #include "plexus/io/endpoint.h"
 #include "plexus/io/reconnect.h"
-#include "plexus/io/reconnect_options.h"
+
+#include "support/race_timer.h"
 
 #include <catch2/catch_test_macros.hpp>
 

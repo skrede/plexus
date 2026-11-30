@@ -1,6 +1,9 @@
 #include "test_serial_common.h"
 
+#include "plexus/asio/serial_channel.h"
 #include "plexus/asio/serial_transport.h"
+
+#include "plexus/io/endpoint.h"
 
 #include "plexus/testing/pump.h"
 
