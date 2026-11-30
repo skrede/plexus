@@ -59,7 +59,8 @@ inline accept_verdict classify_accept_error(const std::error_code &ec)
     return accept_verdict::backoff;
 }
 
-// The delay doubles when a wait is armed, so delay() is the one the next wait will use.
+// The delay doubles when a wait is armed, so delay() is the one the next wait will use. cancel() cannot recall a retry
+// already queued with success, so a retry acts only while no later arm or cancel superseded it.
 class accept_backoff
 {
 public:
@@ -67,6 +68,7 @@ public:
             : m_timer(io)
             , m_ops()
             , m_delay(initial_delay)
+            , m_generation(0)
     {
     }
 
@@ -76,14 +78,15 @@ public:
     template<typename Fn>
     void wait(Fn fn)
     {
+        const std::uint64_t generation = ++m_generation;
         m_timer.expires_after(m_delay);
         m_delay = std::min(m_delay * 2, max_delay);
         m_ops.begin();
         m_timer.async_wait(
-                [this, fn = std::move(fn)](const std::error_code &ec) mutable
+                [this, generation, fn = std::move(fn)](const std::error_code &ec) mutable
                 {
                     m_ops.end();
-                    if(!ec)
+                    if(!ec && generation == m_generation)
                         fn();
                 });
     }
@@ -95,6 +98,7 @@ public:
 
     void cancel()
     {
+        ++m_generation;
         m_timer.cancel();
     }
 
@@ -115,6 +119,7 @@ private:
     ::asio::steady_timer m_timer;
     io::detail::pending_ops m_ops;
     std::chrono::milliseconds m_delay;
+    std::uint64_t m_generation;
 };
 
 // A stopped listener still reports a late error but arms nothing, so no wait outlives the stop() that cancelled the

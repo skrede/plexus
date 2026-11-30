@@ -24,6 +24,11 @@ plexus_add_catch_test(test_dial_deadline_stale
     SOURCES test_dial_deadline_stale.cpp
     LINKS plexus::asio)
 
+plexus_add_catch_test(test_accept_backoff_stale
+    PREFIX "asio."
+    SOURCES test_accept_backoff_stale.cpp
+    LINKS plexus::asio)
+
 plexus_add_catch_test(test_udp_transport
     SOURCES test_udp_transport.cpp test_udp_transport_mux.cpp test_udp_publish_ceiling.cpp
     LINKS plexus::asio)
