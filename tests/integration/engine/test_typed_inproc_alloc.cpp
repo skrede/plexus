@@ -209,9 +209,9 @@ TEST_CASE("typed inproc fast path: the warmed steady-state borrow->publish->drai
 
 TEST_CASE("typed inproc fast path: the warmed loop stays zero-alloc with heartbeats running", "[integration]")
 {
-    constexpr int warm = 64;
-    constexpr int K    = 1024;
-    const auto beat    = plexus::io::liveliness_options{}.heartbeat_interval;
+    constexpr std::int32_t warm = 64;
+    constexpr std::int32_t K    = 1024;
+    const auto beat             = plexus::io::liveliness_options{}.heartbeat_interval;
 
     net n;
     n.connect();
@@ -232,13 +232,13 @@ TEST_CASE("typed inproc fast path: the warmed loop stays zero-alloc with heartbe
     };
 
     // Warm across more heartbeat rounds than the bus has ring slots, so every slot a heartbeat lands in has held one.
-    for(int i = 0; i < warm; ++i)
+    for(std::int32_t i = 0; i < warm; ++i)
         beat_and_publish(static_cast<std::uint32_t>(i));
 
     const std::size_t delivered_before = delivered;
     plexus::testing::reset_alloc_count();
     const auto before = plexus::testing::alloc_count();
-    for(int i = 0; i < K; ++i)
+    for(std::int32_t i = 0; i < K; ++i)
         beat_and_publish(0xF0000000u + static_cast<std::uint32_t>(i));
     const auto after = plexus::testing::alloc_count();
 
