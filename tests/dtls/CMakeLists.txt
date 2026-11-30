@@ -49,3 +49,11 @@ plexus_add_catch_test(test_dtls_retransmit_ceiling
 plexus_add_catch_test(test_dtls_handshake_timeout
     SOURCES test_dtls_handshake_timeout.cpp $<TARGET_OBJECTS:plexus-crypto>
     LINKS plexus::crypto)
+
+plexus_add_catch_test(test_dtls_accept_deadline
+    SOURCES test_dtls_accept_deadline.cpp $<TARGET_OBJECTS:plexus-crypto>
+    LINKS plexus::crypto plexus::plexus plexus::discovery)
+
+plexus_add_catch_test(test_dtls_cookie_gate
+    SOURCES test_dtls_cookie_gate.cpp $<TARGET_OBJECTS:plexus-crypto>
+    LINKS plexus::crypto)

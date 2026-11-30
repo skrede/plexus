@@ -45,7 +45,7 @@ std::size_t record_size(const unsigned char *header) noexcept
 
 }
 
-dtls_channel::dtls_channel(::asio::io_context &io, plexus::asio::udp_server &server, ::asio::ip::udp::endpoint dest, const tls_credential &cred,
+dtls_channel::dtls_channel(init_tag, ::asio::io_context &io, plexus::asio::udp_server &server, ::asio::ip::udp::endpoint dest, const tls_credential &cred,
                            io::security::cookie_secret &cookie_state, role r, std::size_t max_payload, std::size_t record_mtu, std::size_t max_message_bytes,
                            std::size_t reassembly_budget, std::chrono::milliseconds reassembly_timeout, std::chrono::microseconds retransmit_ceiling)
         : m_io(io)
@@ -78,31 +78,31 @@ dtls_channel::dtls_channel(::asio::io_context &io, plexus::asio::udp_server &ser
     // cipher expansion, so SSL_read never discards a record and drain_outbound never has to split one.
     constexpr std::size_t k_record_overhead = 256;
     m_drain_buf.resize(m_record_mtu + k_record_overhead);
+}
 
-    BIO *internal = nullptr;
-    BIO *external = nullptr;
-    if(::BIO_new_bio_pair(&internal, 0, &external, 0) != 1)
-        throw std::runtime_error("dtls_channel: BIO_new_bio_pair failed");
-    m_external_bio = external;
-
-    m_ssl = ::SSL_new(m_ssl_ctx.get());
-    if(!m_ssl)
-    {
-        ::BIO_free(internal);
-        ::BIO_free(external);
-        m_external_bio = nullptr;
-        throw std::runtime_error("dtls_channel: SSL_new failed");
-    }
-    ::SSL_set_bio(m_ssl, internal, internal); // SSL owns + frees the internal BIO
-    ::SSL_set_mtu(m_ssl, dtls_mtu());         // construction edge: the configured record budget
-
-    publish_cookie_ex_data();
-    detail::install_retransmit_ceiling(m_ssl, m_retransmit_ceiling);
-
+dtls_channel::dtls_channel(::asio::io_context &io, plexus::asio::udp_server &server, ::asio::ip::udp::endpoint dest, const tls_credential &cred,
+                           io::security::cookie_secret &cookie_state, role r, std::size_t max_payload, std::size_t record_mtu, std::size_t max_message_bytes,
+                           std::size_t reassembly_budget, std::chrono::milliseconds reassembly_timeout, std::chrono::microseconds retransmit_ceiling)
+        : dtls_channel(init_tag{}, io, server, std::move(dest), cred, cookie_state, r, max_payload, record_mtu, max_message_bytes, reassembly_budget, reassembly_timeout,
+                       retransmit_ceiling)
+{
+    create_ssl();
+    configure_ssl();
     if(m_role == role::server)
         ::SSL_set_accept_state(m_ssl);
     else
         ::SSL_set_connect_state(m_ssl);
+}
+
+dtls_channel::dtls_channel(::asio::io_context &io, plexus::asio::udp_server &server, ::asio::ip::udp::endpoint dest, const tls_credential &cred,
+                           io::security::cookie_secret &cookie_state, detail::dtls_admitted admitted, std::size_t max_payload, std::size_t record_mtu, std::size_t max_message_bytes,
+                           std::size_t reassembly_budget, std::chrono::milliseconds reassembly_timeout, std::chrono::microseconds retransmit_ceiling)
+        : dtls_channel(init_tag{}, io, server, std::move(dest), cred, cookie_state, role::server, max_payload, record_mtu, max_message_bytes, reassembly_budget, reassembly_timeout,
+                       retransmit_ceiling)
+{
+    m_ssl          = admitted.ssl.release();
+    m_external_bio = admitted.external.release();
+    configure_ssl();
 }
 
 dtls_channel::~dtls_channel()
@@ -122,6 +122,32 @@ dtls_channel::~dtls_channel()
     free_bio(static_cast<BIO *>(m_external_bio));
     m_external_bio = nullptr;
     m_gate.reset(); // owned block reverse-destroyed last
+}
+
+void dtls_channel::create_ssl()
+{
+    BIO *internal = nullptr;
+    BIO *external = nullptr;
+    if(::BIO_new_bio_pair(&internal, 0, &external, 0) != 1)
+        throw std::runtime_error("dtls_channel: BIO_new_bio_pair failed");
+    m_external_bio = external;
+
+    m_ssl = ::SSL_new(m_ssl_ctx.get());
+    if(!m_ssl)
+    {
+        ::BIO_free(internal);
+        ::BIO_free(external);
+        m_external_bio = nullptr;
+        throw std::runtime_error("dtls_channel: SSL_new failed");
+    }
+    ::SSL_set_bio(m_ssl, internal, internal); // SSL owns + frees the internal BIO
+}
+
+void dtls_channel::configure_ssl()
+{
+    ::SSL_set_mtu(m_ssl, dtls_mtu()); // construction edge: the configured record budget
+    publish_cookie_ex_data();
+    detail::install_retransmit_ceiling(m_ssl, m_retransmit_ceiling);
 }
 
 void dtls_channel::publish_cookie_ex_data()

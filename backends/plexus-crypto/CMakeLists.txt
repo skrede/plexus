@@ -17,6 +17,7 @@ add_library(plexus-crypto OBJECT
     src/tls_credential.cpp
     src/dtls_context.cpp
     src/dtls_cookie.cpp
+    src/dtls_cookie_gate.cpp
     src/dtls_identity.cpp
     src/dtls_channel.cpp
     src/dtls_channel_retransmit.cpp

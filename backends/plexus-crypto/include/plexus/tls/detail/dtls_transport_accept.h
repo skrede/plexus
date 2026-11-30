@@ -13,6 +13,7 @@
 
 #include <span>
 #include <memory>
+#include <vector>
 #include <cstddef>
 #include <utility>
 
@@ -52,27 +53,33 @@ void wire_teardown(T &t, dtls_channel &ch, const typename T::endpoint_type &key)
 template<typename T>
 void resolve_accept(T &t, dtls_channel *raw)
 {
+    t.m_accept_deadline.disarm(raw);
     t.m_registry.deliver_or_retire(t.m_on_accepted_cb, t.m_registry.adopt_accepted(raw));
 }
 
-// A handshake/verify failure on an accept-side channel: drop it fail-closed (the source never
+// An accept-side handshake that failed or missed its window: drop it fail-closed (the source never
 // proved a pinned identity). Detach the demux ref now and retire the channel, which keeps it alive
-// under raw's own drain stack, where the failure fired.
+// under raw's own drain stack when the failure fired there.
 template<typename T>
 void drop_accept(T &t, dtls_channel *raw)
 {
+    t.m_accept_deadline.disarm(raw);
     t.m_demux.erase(raw->dest());
     t.m_registry.fail_accepted(raw);
 }
 
-// A never-seen source: mint a server-side channel behind the cookie gate (OpenSSL drives
-// HelloVerifyRequest — no full handshake state until the source echoes a valid cookie). The demux
-// cap bounds the spoof-flood. The triggering ClientHello is fed AFTER minting; on_external_complete
-// fires on_accepted post mutual-verify (fail-closed).
+// A never-seen source is answered by the stateless cookie gate, and only one that echoes a valid cookie gets a channel,
+// which continues the verified handshake on the gate's SSL and is dropped when it misses the handshake window.
 template<typename T>
 void accept_new_peer(T &t, const typename T::endpoint_type &from, std::span<const std::byte> bytes)
 {
-    auto ch   = std::make_unique<dtls_channel>(t.m_io, t.m_server, from, t.m_cred, t.m_cookie, dtls_channel::role::server, t.m_max_payload, dtls_channel::default_record_mtu,
+    std::vector<std::byte> reply;
+    auto admitted = t.m_cookie_gate.admit(from, bytes, reply);
+    if(!reply.empty())
+        t.m_server.send_to(std::span<const std::byte>{reply}, from);
+    if(!admitted)
+        return;
+    auto ch   = std::make_unique<dtls_channel>(t.m_io, t.m_server, from, t.m_cred, t.m_cookie, std::move(*admitted), t.m_max_payload, dtls_channel::default_record_mtu,
                                                t.m_max_message_bytes, t.m_reassembly_budget, dtls_channel::reassembler_type::config{}.per_message_timeout, t.m_retransmit_ceiling);
     auto *raw = ch.get();
     if(!t.m_demux.insert(from, raw))
@@ -83,10 +90,10 @@ void accept_new_peer(T &t, const typename T::endpoint_type &from, std::span<cons
     }
     wire_teardown(t, *raw, from);
     t.m_registry.insert_accepted(raw, std::move(ch));
+    t.m_accept_deadline.arm(raw, t.m_handshake_timeout, [&t, raw] { drop_accept(t, raw); });
     raw->on_external_complete([&t, raw] { resolve_accept(t, raw); });
     raw->on_error([&t, raw](io::io_error) { drop_accept(t, raw); });
     raw->start_handshake();
-    raw->deliver_inbound(bytes);
 }
 
 template<typename T>

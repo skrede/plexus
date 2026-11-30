@@ -6,6 +6,7 @@
 
 #include "plexus/tls/detail/dtls_context.h"
 #include "plexus/tls/detail/dtls_retransmit.h"
+#include "plexus/tls/detail/dtls_cookie_gate.h"
 
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
@@ -56,6 +57,10 @@ namespace plexus::tls {
 // node_name — NO plexus wire frame crosses the datagram channel.
 class dtls_channel
 {
+    struct init_tag
+    {
+    };
+
 public:
     enum class role
     {
@@ -90,6 +95,11 @@ public:
                  std::size_t max_payload = default_max_payload, std::size_t record_mtu = default_record_mtu, std::size_t max_message_bytes = io::global_default_max_message_bytes,
                  std::size_t reassembly_budget = io::reassembly_memory_budget, std::chrono::milliseconds reassembly_timeout = reassembler_type::config{}.per_message_timeout,
                  std::chrono::microseconds retransmit_ceiling = default_retransmit_ceiling);
+
+    // Continues, as the server, the handshake the cookie gate admitted on its SSL, whose verified ClientHello it holds.
+    dtls_channel(::asio::io_context &io, plexus::asio::udp_server &server, ::asio::ip::udp::endpoint dest, const tls_credential &cred, io::security::cookie_secret &cookie_state,
+                 detail::dtls_admitted admitted, std::size_t max_payload, std::size_t record_mtu, std::size_t max_message_bytes, std::size_t reassembly_budget,
+                 std::chrono::milliseconds reassembly_timeout, std::chrono::microseconds retransmit_ceiling);
 
     dtls_channel(const dtls_channel &)            = delete;
     dtls_channel &operator=(const dtls_channel &) = delete;
@@ -152,7 +162,7 @@ public:
 
     // Kick the handshake: synthesize the ClientHello (client) / arm accept (server),
     // drain the BIO to the wire, and arm the retransmit timer. The transport calls
-    // this after wiring the callbacks (server: then feeds the triggering datagram).
+    // this after wiring the callbacks (an admitted server answers its held ClientHello).
     void start_handshake();
 
     // Called BY the transport demux on each datagram for this peer (NOT a self-run
@@ -229,6 +239,10 @@ private:
     bool m_open;
     bool m_complete_fired;
 
+    dtls_channel(init_tag, ::asio::io_context &io, plexus::asio::udp_server &server, ::asio::ip::udp::endpoint dest, const tls_credential &cred,
+                 io::security::cookie_secret &cookie_state, role r, std::size_t max_payload, std::size_t record_mtu, std::size_t max_message_bytes, std::size_t reassembly_budget,
+                 std::chrono::milliseconds reassembly_timeout, std::chrono::microseconds retransmit_ceiling);
+
     long dtls_mtu() const noexcept
     {
         return static_cast<long>(m_record_mtu);
@@ -256,6 +270,8 @@ private:
     void shut_down();
     void notify_closed();
     void post_on_data(std::span<const std::byte> frame);
+    void create_ssl();
+    void configure_ssl();
     void publish_cookie_ex_data();
     void capture_peer_identity();
 };
