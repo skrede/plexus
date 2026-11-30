@@ -1,6 +1,8 @@
 #ifndef HPP_GUARD_PLEXUS_FREERTOS_DETAIL_LWIP_TRANSPORT_ADOPT_H
 #define HPP_GUARD_PLEXUS_FREERTOS_DETAIL_LWIP_TRANSPORT_ADOPT_H
 
+#include "plexus/freertos/detail/freertos_host_shim.h"
+
 #include "plexus/freertos/lwip_rx_task.h"
 
 #include "plexus/io/endpoint.h"
