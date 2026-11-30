@@ -59,7 +59,7 @@ constexpr const char *k_host_endpoint = PLEXUS_HOST_ENDPOINT;
 #define PP_STR2(x) #x
 #define PP_STR(x) PP_STR2(x)
 
-constexpr std::uint32_t k_plexus_task_stack = 12288; // bytes (xTaskCreate takes bytes)
+constexpr std::uint32_t k_plexus_task_stack = 16384; // bytes (xTaskCreate takes bytes)
 constexpr UBaseType_t k_plexus_task_prio    = 5;
 constexpr std::uint32_t k_rx_task_stack     = 4096; // bytes; the RX task parks in a blocking recv
 
