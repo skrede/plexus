@@ -3,6 +3,8 @@
 
 #include "plexus/detail/compat.h"
 
+#include "plexus/typed_codec.h"
+
 #include "plexus/io/message_info.h"
 #include "plexus/io/endpoint_seam.h"
 #include "plexus/io/object_carrier.h"
