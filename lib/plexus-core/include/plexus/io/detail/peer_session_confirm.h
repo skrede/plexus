@@ -2,7 +2,6 @@
 #define HPP_GUARD_PLEXUS_IO_DETAIL_PEER_SESSION_CONFIRM_H
 
 #include "plexus/io/detail/warn_line.h"
-#include "plexus/io/detail/session_hooks.h"
 #include "plexus/io/detail/peer_session_complete.h"
 #include "plexus/io/detail/peer_session_lifecycle.h"
 
@@ -25,7 +24,7 @@ void establish_session(Session &s)
     s.maybe_fire_ready();
 }
 
-// The expiry is quiet: a rejected edge would name the identity the claimant took from a peer that is still connected.
+// The expiry is quiet: a rejected edge would name an identity the claimant may have taken from a real peer.
 template<typename Session>
 void await_key_confirmation(Session &s)
 {
@@ -53,22 +52,22 @@ void confirm_key(Session &s)
         return;
     s.m_key_unconfirmed = false;
     s.m_session_timer.cancel();
-    if(s.m_admit_complete_cb(s.peer_identity(), session_kind(s), false) == admission::lose)
+    if(s.m_admit_complete_cb && !s.m_admit_complete_cb(s.peer_identity(), session_kind(s)))
         return demote_loser(s);
     establish_session(s);
 }
 
-// A failed install refuses the session before a held newcomer can supersede anything.
+// A responder's request carries no proof of the key, so an accepted secured session is held unannounced, unfiled and
+// out of the dedup until its keys confirm.
 template<typename Session>
 void admit_session(Session &s)
 {
-    const bool unconfirmed  = s.m_negotiator.engaged() && session_kind(s) == peer_kind::accepted;
-    const admission verdict = s.m_admit_complete_cb ? s.m_admit_complete_cb(s.peer_identity(), session_kind(s), unconfirmed) : admission::admit;
-    if(verdict == admission::lose)
+    const bool held = s.m_negotiator.engaged() && session_kind(s) == peer_kind::accepted;
+    if(!held && s.m_admit_complete_cb && !s.m_admit_complete_cb(s.peer_identity(), session_kind(s)))
         return demote_loser(s);
     if(const install_result result = s.m_negotiator.install_on_accept(channel_is_self_securing(s)); result != install_result::installed)
         return result == install_result::no_hook ? refuse_posture(s) : refuse_degraded(s);
-    if(verdict == admission::confirm_first)
+    if(held)
         return await_key_confirmation(s);
     establish_session(s);
 }

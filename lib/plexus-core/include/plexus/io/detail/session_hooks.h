@@ -23,13 +23,6 @@
 
 namespace plexus::io::detail {
 
-enum class admission : std::uint8_t
-{
-    admit,
-    lose,
-    confirm_first
-};
-
 class session_hooks
 {
 public:
@@ -95,9 +88,9 @@ public:
         m_on_frame_dropped_cb = std::move(cb);
     }
 
-    // Asked at completion, before the connect edge, and told whether the session has yet to confirm its keys: lose
-    // demotes it, confirm_first holds it until a frame confirms them, admit establishes it.
-    void on_admit_complete(plexus::detail::move_only_function<admission(const node_id &, peer_kind, bool)> cb)
+    // Asked at completion, or once a held session's keys confirm, before the connect edge: false demotes this session as
+    // the loser of a duplicate.
+    void on_admit_complete(plexus::detail::move_only_function<bool(const node_id &, peer_kind)> cb)
     {
         m_admit_complete_cb = std::move(cb);
     }
@@ -110,8 +103,8 @@ protected:
     plexus::detail::move_only_function<void(const drop_event &)> m_on_frame_dropped_cb;
     plexus::detail::move_only_function<void(const lifecycle_event &)> m_on_lifecycle_cb;
     plexus::detail::move_only_function<void(const node_id &, bool)> m_on_decline_seen_cb;
+    plexus::detail::move_only_function<bool(const node_id &, peer_kind)> m_admit_complete_cb;
     plexus::detail::move_only_function<void(std::uint64_t, std::uint8_t)> m_on_subscribe_degraded_cb;
-    plexus::detail::move_only_function<admission(const node_id &, peer_kind, bool)> m_admit_complete_cb;
     plexus::detail::move_only_function<void(std::string_view, std::span<const std::byte>)> m_on_message_cb;
     plexus::detail::move_only_function<void(std::string_view, const object_carrier &)> m_on_object_route_cb;
     plexus::detail::move_only_function<void(std::uint64_t, wire::subscribe_status)> m_on_subscribe_refused_cb;

@@ -7,15 +7,15 @@
 #include <cstdint>
 
 using plexus::io::lifecycle_edge;
-using plexus::testing::admission;
 using plexus::testing::accepted_session;
 
 TEST_CASE("session_wait a handshake expiry queued before the key confirmation wait leaves the held newcomer to that wait", "[io][session_wait]")
 {
-    accepted_session a{true, admission::confirm_first};
+    accepted_session a{true, true};
     a.queue_expiry();
     a.claim(true);
-    REQUIRE(a.asked == 1);
+    REQUIRE(a.asked == 0);
+    REQUIRE_FALSE(a.session->is_complete());
     a.run();
 
     CHECK_FALSE(a.saw(lifecycle_edge::rejected));
@@ -32,7 +32,7 @@ TEST_CASE("session_wait a handshake expiry queued before the key confirmation wa
 
 TEST_CASE("session_wait a handshake expiry queued before a crossed dial loser's demotion leaves the loser to its own window", "[io][session_wait]")
 {
-    accepted_session a{false, admission::lose};
+    accepted_session a{false, false};
     a.queue_expiry();
     a.claim(false);
     REQUIRE(a.asked == 1);
@@ -51,7 +51,7 @@ TEST_CASE("session_wait a handshake expiry queued before a crossed dial loser's 
 
 TEST_CASE("session_wait a current handshake expiry aborts an accepted session that sent no request", "[io][session_wait]")
 {
-    accepted_session a{false, admission::admit};
+    accepted_session a{false, true};
     a.queue_expiry();
     a.run();
 
@@ -61,9 +61,10 @@ TEST_CASE("session_wait a current handshake expiry aborts an accepted session th
 
 TEST_CASE("session_wait a current key confirmation wait closes the held newcomer quietly", "[io][session_wait]")
 {
-    accepted_session a{true, admission::confirm_first};
+    accepted_session a{true, true};
     a.claim(true);
-    REQUIRE(a.asked == 1);
+    REQUIRE(a.asked == 0);
+    REQUIRE_FALSE(a.session->is_complete());
     a.queue_expiry();
     a.run();
 
@@ -74,7 +75,7 @@ TEST_CASE("session_wait a current key confirmation wait closes the held newcomer
 
 TEST_CASE("session_wait a current subscribe retry wait resends the unacknowledged subscribe", "[io][session_wait]")
 {
-    accepted_session a{false, admission::admit};
+    accepted_session a{false, true};
     a.claim(false);
     REQUIRE(a.session->is_complete());
     a.session->subscribe("wait/topic");

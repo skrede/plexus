@@ -30,18 +30,22 @@ struct edge_log final : plexus::io::observer
     std::int32_t connected;
     std::int32_t reconnected;
     std::int32_t disconnected;
+    std::int32_t connected_accepted;
 
     edge_log()
             : rejected(0)
             , connected(0)
             , reconnected(0)
             , disconnected(0)
+            , connected_accepted(0)
     {
     }
 
-    void on_peer_connected(const plexus::node_id &, std::string_view, plexus::io::peer_kind) override
+    void on_peer_connected(const plexus::node_id &, std::string_view, plexus::io::peer_kind kind) override
     {
         ++connected;
+        if(kind == plexus::io::peer_kind::accepted)
+            ++connected_accepted;
     }
 
     void on_peer_reconnected(const plexus::node_id &, std::string_view, plexus::io::peer_kind) override

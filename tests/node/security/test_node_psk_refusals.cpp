@@ -46,8 +46,8 @@ TEST_CASE("psk node refusal: a peer key id the keystore does not hold is refused
     REQUIRE(refused_by(rig, rig.link.log_a, security_kind::downgrade_refused));
 }
 
-// The request carries no proof, so the responder admits the held key id and completes before the dialer rejects
-// its proof: the handshake authenticates the responder only.
+// The request carries no proof, so the responder holds the session and the dialer rejects the responder's proof before
+// any frame confirms it: the handshake authenticates the responder only.
 TEST_CASE("psk node refusal: the right key id with the wrong key material is refused by the dialer and leaves the responder no session", "[node][security][psk]")
 {
     const psk_credentials responder = make_credentials({make_key(0x01, 0x09)}, 0x01);
@@ -67,6 +67,7 @@ TEST_CASE("psk node refusal: the right key id with the wrong key material is ref
 
     REQUIRE(poll_until(rig.ex, [&] { return publishing(rig.link.log_b.saw(security_kind::downgrade_refused)); }));
     poll_until(rig.ex, [&] { return publishing(false); }, 300ms);
+    REQUIRE(rig.link.log_a.connected == 0);
     REQUIRE(rig.link.log_b.connected == 0);
     REQUIRE(live_sessions(rig.link.a) == 0);
     REQUIRE(delivered == 0);

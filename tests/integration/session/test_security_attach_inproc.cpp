@@ -24,6 +24,7 @@
 
 #include "plexus/wire/frame.h"
 #include "plexus/wire/handshake.h"
+#include "plexus/wire/heartbeat.h"
 #include "plexus/wire/frame_codec.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -527,6 +528,14 @@ std::vector<std::byte> matched_request(std::uint8_t peer_seed)
     return plexus::wire::encode_frame(hdr, payload);
 }
 
+// The dialer's first frame once its keys engage, which confirms a responder's held session.
+std::vector<std::byte> heartbeat_frame()
+{
+    auto payload = plexus::wire::encode_heartbeat(plexus::wire::heartbeat{});
+    plexus::wire::frame_header hdr{.type = plexus::wire::msg_type::heartbeat, .flags = 0, .session_id = 0, .timestamp_ns = 0, .payload_len = payload.size()};
+    return plexus::wire::encode_frame(hdr, payload);
+}
+
 TEST_CASE("io.security_attach an auth-only + datagram configuration is refused (posture_mismatch), "
           "never silently proceeded",
           "[io][security_attach]")
@@ -620,6 +629,9 @@ TEST_CASE("io.security_attach the registry threads the install hook in productio
     REQUIRE(responder != nullptr);
 
     responder->on_receive(matched_request(0x07));
+    ex.drain();
+    REQUIRE_FALSE(responder->is_complete());
+    responder->on_receive(heartbeat_frame());
     ex.drain();
 
     REQUIRE(responder->is_complete());

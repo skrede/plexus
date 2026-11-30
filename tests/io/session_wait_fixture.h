@@ -39,8 +39,6 @@
 
 namespace plexus::testing {
 
-using io::detail::admission;
-
 inline const node_id k_claimed{std::byte{0x0b}};
 
 inline io::security::keyed_psk held_key()
@@ -103,11 +101,11 @@ struct warn_count final : log::logger
 };
 
 // One accepted session over the race harness, so a test decides when its timer's expiry is queued and when it runs.
-// The completion verdict is answered once with `first`, then admit, as the registry answers a confirmed newcomer.
+// The admission hook answers `first` once and admits after that.
 struct accepted_session
 {
-    accepted_session(bool secured, admission verdict)
-            : first(verdict)
+    accepted_session(bool secured, bool admitted)
+            : first(admitted)
             , logger()
             , asked(0)
             , probe()
@@ -126,7 +124,7 @@ struct accepted_session
             secure();
         session->set_subscribe_retry(io::subscribe_retry_options{});
         session->on_lifecycle([this](const io::lifecycle_event &e) { edges.push_back(e.edge); });
-        session->on_admit_complete([this](const node_id &, io::peer_kind, bool) { return asked++ == 0 ? first : admission::admit; });
+        session->on_admit_complete([this](const node_id &, io::peer_kind) { return asked++ == 0 ? first : true; });
         session->start();
     }
 
@@ -168,7 +166,7 @@ struct accepted_session
         return std::ranges::find(edges, edge) != edges.end();
     }
 
-    admission first;
+    bool first;
     warn_count logger;
     std::int32_t asked;
     channel_probe probe;
