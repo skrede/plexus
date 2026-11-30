@@ -7,6 +7,7 @@
 #include "plexus/io/reconnect_options.h"
 
 #include "plexus/io/detail/pending_ops.h"
+#include "plexus/io/detail/session_timer.h"
 
 #include "plexus/policy.h"
 
@@ -16,7 +17,6 @@
 #include <random>
 #include <cstdint>
 #include <utility>
-#include <system_error>
 
 namespace plexus::io {
 
@@ -32,7 +32,7 @@ public:
             , m_cfg(cfg)
             , m_endpoint(std::move(endpoint))
             , m_ops()
-            , m_backoff_timer(executor)
+            , m_backoff_timer(executor, m_ops)
             , m_rng(seed)
     {
     }
@@ -137,7 +137,7 @@ private:
     reconnect_options m_cfg;
     io::endpoint m_endpoint;
     io::detail::pending_ops m_ops;
-    timer_type m_backoff_timer;
+    io::detail::session_timer<Policy> m_backoff_timer;
     std::mt19937_64 m_rng;
     typename Clock::time_point m_first_attempt{};
     std::uint32_t m_attempt{0};
@@ -154,16 +154,7 @@ private:
         ++m_attempt;
         if(surrendered())
             return report_dead();
-        m_backoff_timer.expires_after(compute_backoff(m_cfg, m_attempt, m_rng));
-        m_ops.begin();
-        m_backoff_timer.async_wait(
-                [this](std::error_code ec)
-                {
-                    m_ops.end();
-                    if(ec || m_denied)
-                        return;
-                    dial();
-                });
+        m_backoff_timer.arm(compute_backoff(m_cfg, m_attempt, m_rng), [this] { dial(); });
     }
 
     void dial()

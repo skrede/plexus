@@ -10,7 +10,7 @@
 
 namespace plexus::io::detail {
 
-// The one timer a session's waits share. A steady timer's cancel() and expires_after() cannot recall a completion
+// A timer whose waits supersede one another. A steady timer's cancel() and expires_after() cannot recall a completion
 // already queued with success, so each arm and cancel starts a new generation and a completion acts only for its own.
 template<typename Policy>
 class session_timer
