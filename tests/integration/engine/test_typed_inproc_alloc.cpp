@@ -207,10 +207,10 @@ TEST_CASE("typed inproc fast path: the warmed steady-state borrow->publish->drai
         fast_publish(0xF0000000u + static_cast<std::uint32_t>(i));
     const auto after = plexus::testing::alloc_count();
 
-    REQUIRE(delivered - delivered_before == static_cast<std::size_t>(K)); // every publish delivered
-    REQUIRE(encodes->load() == encodes_before);                           // the fast path never encoded
+    REQUIRE(delivered - delivered_before == static_cast<std::size_t>(K));
+    REQUIRE(encodes->load() == encodes_before);
     REQUIRE(last == 0xF0000000u + static_cast<std::uint32_t>(K - 1));
-    REQUIRE(after - before == 0); // the zero-serialization steady-state loop allocated nothing
+    REQUIRE(after - before == 0);
 }
 
 TEST_CASE("typed inproc fast path: the warmed loop stays zero-alloc with heartbeats running", "[integration]")
@@ -292,9 +292,9 @@ TEST_CASE("typed inproc forced fallback: the serialize path's allocation is docu
     }
     const auto after = plexus::testing::alloc_count();
 
-    REQUIRE(delivered - delivered_before == static_cast<std::size_t>(K)); // delivered via bytes
-    REQUIRE(encodes->load() - encodes_before == K);                       // every publish encoded
-    REQUIRE(p.loan_exhausted() == static_cast<std::size_t>(warm + K));    // the pool degraded every time
+    REQUIRE(delivered - delivered_before == static_cast<std::size_t>(K));
+    REQUIRE(encodes->load() - encodes_before == K);
+    REQUIRE(p.loan_exhausted() == static_cast<std::size_t>(warm + K));
     // The fallback path allocates (the codec mints a fresh owner buffer per encode); this is
     // the documented contrast to the fast path's zero, not a gated invariant.
     SUCCEED("forced-fallback steady-loop allocations recorded: " + std::to_string(after - before));
@@ -344,5 +344,5 @@ TEST_CASE("encode-thunk construction over a multi-pointer capture is zero-alloc"
     const auto after = plexus::testing::alloc_count();
 
     REQUIRE(sink == static_cast<std::size_t>((warm + K) * 4));
-    REQUIRE(after - before == 0); // erased encode construction allocated nothing
+    REQUIRE(after - before == 0);
 }
