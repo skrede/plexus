@@ -23,8 +23,9 @@ option(PLEXUS_AFFINITY_CHECKS "Force the single-executor check on in every confi
 
 if(MSVC)
     # The conformant preprocessor, because the deliberate empty-argument trait-macro expansions trip the legacy one's
-    # C4003.
-    add_compile_options(/permissive- /Zc:__cplusplus /Zc:preprocessor)
+    # C4003; /bigobj, because a translation unit that instantiates enough of the node's templates passes COFF's default
+    # section count (C1128).
+    add_compile_options(/permissive- /Zc:__cplusplus /Zc:preprocessor /bigobj)
 endif()
 
 # Defined before the fragments so the compiled backends can link it. Only first-party targets link it, so fetched
