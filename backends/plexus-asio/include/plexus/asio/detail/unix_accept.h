@@ -84,8 +84,9 @@ void rearm_accept(L &l)
         do_accept(l);
 }
 
-// The closure and an accept backoff wait capture the listener, which its owner stops and drains before destroying, so a
-// success or an expiry queued before stop() finds it alive and stopped and drops the socket or the retry.
+// The closure captures the listener, which its owner stops and drains before destroying, so a success queued before
+// stop() finds it alive and stopped and drops the socket. A retry queued before stop() never reaches it: stop()
+// cancels the backoff, whose generation then drops the retry.
 template<typename L>
 void do_accept(L &l)
 {

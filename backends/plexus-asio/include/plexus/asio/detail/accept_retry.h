@@ -68,13 +68,13 @@ class accept_backoff
     struct waits
     {
         waits()
-                : ops()
-                , generation(0)
+                : generation(0)
+                , ops()
         {
         }
 
-        io::detail::pending_ops ops;
         std::uint64_t generation;
+        io::detail::pending_ops ops;
     };
 
 public:
