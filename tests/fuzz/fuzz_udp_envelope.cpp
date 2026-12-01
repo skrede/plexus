@@ -146,7 +146,7 @@ void arq_leg(fuzz_input &in)
         arq_step(in, arq, ex, window);
     arq.cancel();
     ex.drain();
-    fuzz_require(arq.pending().count() == 0, "a cancelled ARQ has no timer wait outstanding");
+    fuzz_require(arq.pending().count() == 0, "a canceled ARQ has no timer wait outstanding");
 }
 
 }

@@ -129,7 +129,7 @@ void deliver_reliable_inorder(Ch &c, bool fragmented, std::span<const std::byte>
 
 // The one admission decision for frames past the ARQ window's free room: drop_newest sheds them at
 // the publisher, block parks them only when the bounded queue (drained by the next ack) holds every
-// byte. A refusal is signalled once and parks nothing; publish() stays non-blocking either way.
+// byte. A refusal is signaled once and parks nothing; publish() stays non-blocking either way.
 template<typename Ch>
 bool refuses_overflow(Ch &c, std::size_t bytes)
 {

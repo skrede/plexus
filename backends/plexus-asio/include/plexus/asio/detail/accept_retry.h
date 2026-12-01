@@ -139,7 +139,7 @@ private:
     std::chrono::milliseconds m_delay;
 };
 
-// A stopped listener still reports a late error but arms nothing, so no wait outlives the stop() that cancelled the
+// A stopped listener still reports a late error but arms nothing, so no wait outlives the stop() that canceled the
 // last one.
 template<typename Report, typename Rearm>
 void handle_accept_error(accept_backoff &backoff, const std::error_code &ec, bool running, Report &&report, Rearm &&rearm)
