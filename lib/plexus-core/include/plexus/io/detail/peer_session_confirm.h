@@ -57,7 +57,7 @@ void confirm_key(Session &s)
     establish_session(s);
 }
 
-// A responder's request carries no proof of the key, so an accepted secured session is held unannounced, unfiled and
+// The dialer's request carries no proof of the key, so an accepted secured session is held unannounced, unfiled and
 // out of the dedup until its keys confirm.
 template<typename Session>
 void admit_session(Session &s)
