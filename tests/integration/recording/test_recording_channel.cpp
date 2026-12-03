@@ -16,9 +16,7 @@ TEST_CASE("recording_channel forwards send bytes verbatim and taps the OUT frame
     const auto frame = blob(0x10, 64);
     ch.send(std::span<const std::byte>{frame});
 
-    // Lossless: the bytes the lower channel saw equal the input exactly.
     REQUIRE(lower.m_sent == frame);
-    // The OUT tap fired once with the verbatim frame at the first OUT sequence.
     REQUIRE(taps.size() == 1);
     REQUIRE(std::get<0>(taps[0]) == wire_direction::out);
     REQUIRE(std::get<1>(taps[0]) == 0u);
@@ -40,9 +38,7 @@ TEST_CASE("recording_channel re-emits inbound bytes verbatim and taps the IN fra
     const auto frame = blob(0xA0, 48);
     lower.feed(std::span<const std::byte>{frame});
 
-    // The bytes re-emitted upward equal the inbound frame exactly (lossless).
     REQUIRE(upward == frame);
-    // The IN tap fired once with the verbatim frame at the first IN sequence.
     REQUIRE(taps.size() == 1);
     REQUIRE(std::get<0>(taps[0]) == wire_direction::in);
     REQUIRE(std::get<1>(taps[0]) == 0u);
@@ -62,7 +58,6 @@ TEST_CASE("recording_channel with no tap installed never fires the edge", "[reco
     ch.send(std::span<const std::byte>{frame});
     lower.feed(std::span<const std::byte>{frame});
 
-    // No tap and no recorder: bytes still flow losslessly, the edge is inert.
     REQUIRE(lower.m_sent == frame);
     REQUIRE(upward == frame);
 }
