@@ -16,10 +16,6 @@
 
 namespace plexus::crypto::detail {
 
-// The per-frame seal/open AEAD path for the stream authenticated_channel: the seal/open calls, the
-// nonce construction, the rekey-forward epoch/key chain (RFC 9147), and the tag-fail-to-protocol-
-// close routing.
-
 template<typename Ch>
 void rekey_send(Ch &c)
 {
