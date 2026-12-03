@@ -65,14 +65,17 @@ public:
     {
         m_on_data = std::move(cb);
     }
+
     void on_closed(plexus::detail::move_only_function<void()> cb)
     {
         m_lower->on_closed(std::move(cb));
     }
+
     void on_error(plexus::detail::move_only_function<void(io_error)> cb)
     {
         m_lower->on_error(std::move(cb));
     }
+
     void on_protocol_close(plexus::detail::move_only_function<void(wire::close_cause)> cb)
     {
         m_lower->on_protocol_close(std::move(cb));
@@ -85,11 +88,13 @@ public:
     {
         return m_lower->backpressured();
     }
+
     std::uint64_t scheduler_key() const
         requires requires(const Lower &l) { l.scheduler_key(); }
     {
         return m_lower->scheduler_key();
     }
+
     std::size_t max_frame_bytes() const
         requires requires(const Lower &l) { l.max_frame_bytes(); }
     {
