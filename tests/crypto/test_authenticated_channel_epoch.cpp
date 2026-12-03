@@ -19,17 +19,20 @@ TEST_CASE("crypto.authenticated_channel round-trips across the 256-epoch boundar
     receiver.on_protocol_close([&](plexus::wire::close_cause) { closed = true; });
     send_wire.m_sink = [&](std::span<const std::byte> b) { recv_wire.feed(b); };
 
-    const std::uint32_t frames = 600; // crosses epoch 255 -> 256 -> ... well past the wrap
+    // Crosses epoch 255 -> 256 -> ... well past the wrap.
+    const std::uint32_t frames = 600;
     for(std::uint32_t i = 0; i < frames; ++i)
     {
         delivered.clear();
         const auto frame = make_frame(7, "epoch-crossing-" + std::to_string(i));
         sender.send(frame);
-        REQUIRE(delivered == frame); // every frame opens, including across the 0xff->0x00 wrap
+        // Every frame opens, including across the 0xff->0x00 wrap.
+        REQUIRE(delivered == frame);
     }
     REQUIRE_FALSE(closed);
     REQUIRE(sender.send_epoch() > 256);
-    REQUIRE(receiver.send_epoch() == 0); // the recv-side advance does not touch the send epoch
+    // The recv-side advance does not touch the send epoch.
+    REQUIRE(receiver.send_epoch() == 0);
 }
 
 TEST_CASE("crypto.authenticated_channel fragment budget subtracts the AEAD overhead", "[crypto][authenticated_channel]")
