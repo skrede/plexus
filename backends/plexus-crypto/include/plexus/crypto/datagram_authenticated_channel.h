@@ -142,6 +142,24 @@ private:
     static constexpr std::size_t k_seq_len        = 8;
     static constexpr std::size_t k_frame_overhead = k_seq_len + 1 + wire::header_size + k_aead_tag_len;
 
+    Lower &m_lower;
+    aead_cipher_id m_cipher;
+    aead_key m_send_key;
+    aead_key m_recv_key;
+    std::uint32_t m_send_epoch;
+    std::uint32_t m_recv_epoch;
+    std::uint64_t m_rekey_threshold;
+    std::uint64_t m_send_seq{0};
+    datagram::anti_replay_window<> m_window;
+    std::size_t m_replay_dropped{0};
+    std::size_t m_tamper_dropped{0};
+    std::vector<std::byte> m_seal_scratch;
+    std::vector<std::byte> m_open_scratch;
+    std::vector<std::byte> m_send_frame;
+    std::vector<std::byte> m_recv_frame;
+    plexus::detail::move_only_function<void(std::span<const std::byte>)> m_on_data_cb;
+    plexus::detail::move_only_function<void(const io::detail::drop_event &)> m_on_drop_cb;
+
     void wire_lower()
     {
         m_lower.on_data([this](std::span<const std::byte> bytes) { detail::datagram_on_lower_data(*this, bytes); });
@@ -160,24 +178,6 @@ private:
             seq = (seq << 8u) | static_cast<std::uint64_t>(static_cast<std::uint8_t>(p[i]));
         return seq;
     }
-
-    Lower &m_lower;
-    aead_cipher_id m_cipher;
-    aead_key m_send_key;
-    aead_key m_recv_key;
-    std::uint32_t m_send_epoch;
-    std::uint32_t m_recv_epoch;
-    std::uint64_t m_rekey_threshold;
-    std::uint64_t m_send_seq{0};
-    datagram::anti_replay_window<> m_window;
-    std::size_t m_replay_dropped{0};
-    std::size_t m_tamper_dropped{0};
-    std::vector<std::byte> m_seal_scratch;
-    std::vector<std::byte> m_open_scratch;
-    std::vector<std::byte> m_send_frame;
-    std::vector<std::byte> m_recv_frame;
-    plexus::detail::move_only_function<void(std::span<const std::byte>)> m_on_data_cb;
-    plexus::detail::move_only_function<void(const io::detail::drop_event &)> m_on_drop_cb;
 };
 
 }
