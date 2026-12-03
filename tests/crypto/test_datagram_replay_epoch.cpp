@@ -52,7 +52,6 @@ TEST_CASE("crypto.datagram_replay drops a datagram below the window floor as too
     std::int32_t delivered = 0;
     receiver.on_data([&](std::span<const std::byte>) { ++delivered; });
 
-    // Accept the highest sequence first, then feed a far-older one (below the floor).
     recv_wire.feed(std::span<const std::byte>{wire[past_window]});
     recv_wire.feed(std::span<const std::byte>{wire[0]});
 
