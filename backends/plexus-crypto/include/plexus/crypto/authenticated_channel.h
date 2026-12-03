@@ -122,11 +122,6 @@ private:
     template<typename C>
     friend void detail::stream_aead_on_lower_data(C &, std::span<const std::byte>);
 
-    void wire_lower()
-    {
-        m_lower.on_data([this](std::span<const std::byte> bytes) { detail::stream_aead_on_lower_data(*this, bytes); });
-    }
-
     Lower &m_lower;
     aead_cipher_id m_cipher;
     aead_key m_send_key;
@@ -142,6 +137,11 @@ private:
     std::vector<std::byte> m_recv_frame;
     plexus::detail::move_only_function<void(std::span<const std::byte>)> m_on_data_cb;
     plexus::detail::move_only_function<void(wire::close_cause)> m_on_protocol_close_cb;
+
+    void wire_lower()
+    {
+        m_lower.on_data([this](std::span<const std::byte> bytes) { detail::stream_aead_on_lower_data(*this, bytes); });
+    }
 };
 
 }
