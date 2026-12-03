@@ -56,8 +56,9 @@ void datagram_send(Ch &c, std::span<const std::byte> data)
     const std::uint64_t seq = c.m_send_seq++;
     // Only 8 bits of epoch ride the wire, so seal masks to that domain to match the receiver's open.
     const auto nonce = make_nonce(c.m_send_epoch & 0xffu, seq);
+    // The failed frame keeps its sequence: nothing was sealed under that nonce, so skipping it never reuses one.
     if(!seal(c.m_cipher, c.m_send_key, nonce, header, payload, c.m_seal_scratch))
-        return;
+        return emit_drop(c, io::detail::drop_cause::malformed, io::locality::local);
 
     write_sealed_frame(c, seq, header);
     c.m_lower.send(c.m_send_frame);
