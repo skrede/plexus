@@ -224,9 +224,8 @@ public:
         m_transport.listen(ep);
     }
 
-    // The general point-to-point verb for an endpoint discovery cannot advertise (a serial port, a
-    // pre-known socket): mint a stable provisional id from the endpoint and drive the same slot path
-    // reach uses. The real peer id arrives in the handshake; the slot stays under the provisional id.
+    // For an endpoint discovery cannot advertise (a serial port, a pre-known socket): the slot runs under a stable id
+    // minted from the endpoint and stays under it after the handshake names the real peer.
     void dial(const endpoint &ep)
     {
         detail::dial_endpoint(*this, ep);
@@ -270,10 +269,8 @@ public:
             reach(id);
     }
 
-    // Drops a peer's awareness and denies any redial its teardown armed: a goodbye withdraws the
-    // suggestion reach() gates on, so an in-flight or armed reconnect for the peer is canceled
-    // rather than left to resurrect it. An established session is untouched — it ends on its own
-    // teardown, not this call; one that dropped and awaits its canceled redial is torn down here.
+    // A goodbye withdraws the suggestion reach() gates on, so a reconnect the peer's teardown armed is canceled rather
+    // than left to resurrect it. An established session ends on its own teardown; one awaiting its redial ends here.
     void forget(const node_id &id)
     {
         detail::release_all_reporter_load(*this, id);
@@ -289,11 +286,9 @@ public:
         m_peer_liveliness.withdraw_awareness(id, now_for_aging());
     }
 
-    // The receive gate chain for an inbound peer_report about a THIRD-party origin: fail-closed
-    // against the ORIGIN universe, then a self-guard, then a reporter-is-origin guard (a peer
-    // self-reporting must not install a transitive twin beside its own direct row), all BEFORE any
-    // awareness mutation. The hop budget and per-origin dedup run in the note path. A reported
-    // candidate is via-only — it never dials and never feeds the direct-peer liveliness arbiter.
+    // Every gate runs before any awareness mutation; the reporter-is-origin guard keeps a self-report from installing
+    // a transitive twin beside its direct row. A reported candidate is via-only: it never dials and never feeds the
+    // direct-peer liveliness arbiter.
     void ingest_peer_report(const node_id &reporter, const wire::peer_report &pr)
     {
         if(!detail::report_universe_admits(m_report, pr))
@@ -352,11 +347,8 @@ public:
         m_messages.publish(fqn, payload);
     }
 
-    // This node's own topics fold into the same table its peers' edges do, under the identity the
-    // handshake asserts to them — so a count, an enumeration or a by-participant view answers for
-    // the whole graph rather than for everyone-but-me, and a party to a polytype disagreement can
-    // see the disagreement it is party to. No wire verb rides this: a local edge is a local table
-    // operation, and peers still learn the topic from the declare/subscribe they always did.
+    // Under the identity the handshake asserts, so every count, enumeration and by-participant view, a polytype
+    // disagreement included, answers for the whole graph. No wire verb rides this: peers learn it from declare/subscribe.
     void note_local_topic(std::string_view fqn, std::string_view type_name, std::optional<std::uint64_t> type_id, graph::topic_role role)
     {
         const bool changed = m_topics.upsert(graph::topic_edge{m_build.fsm_cfg.self_id, fqn, type_name, type_id, role}).changed;
@@ -777,11 +769,8 @@ private:
         return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now().time_since_epoch()).count());
     }
 
-    // Level-triggered coalescing: a real change bumps a monotonic generation and, only while a graph
-    // subscriber is registered, appends the {who, kind} delta; a flood collapses to ONE posted wakeup
-    // because a second bump with one already in flight only advances the counter. The fan-out is the
-    // deferred post — never synchronous from this mutator body or a teardown frame (the DoS-amplifier
-    // and freed-slot_block guards). An idempotent mutation reports changed==false and is silent.
+    // Level-triggered coalescing: a flood collapses to one posted wakeup, the generation recording every change. The
+    // fan-out is never synchronous from a mutator or a teardown frame (the DoS-amplifier and freed-slot_block guards).
     void bump_graph_generation(bool changed, const node_id &who, graph::change_kind kind)
     {
         if(!changed)
