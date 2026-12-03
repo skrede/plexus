@@ -19,23 +19,10 @@
 
 namespace plexus::io {
 
-// A LOSSLESS byte_channel decorator: the authenticated_channel structural precedent
-// (wrap a Lower, intercept send(), re-emit on_data, delete copy/move, forward the seven
-// verbs, static_assert byte_channel) but it NEVER transforms — it taps the full framed
-// bytes on both directions and forwards them VERBATIM. send() taps the OUT frame then
-// hands the unchanged bytes to the lower channel; the lower channel's on_data taps the IN
-// frame then re-emits the SAME bytes upward. The captured bytes are byte-identical to what
-// the lower channel sent or received.
-//
-// Unlike the authenticated_channel precedent (which BORROWS a Lower &), this OWNS its Lower
-// via unique_ptr: the channel-mint point moves a unique_ptr<channel_type>, so the decorator
-// takes ownership at construction (the channel_adapter-style wrap, not the borrow).
-//
-// The tap is a null-default on_wire edge — the decorator is recorder-agnostic. The engine
-// installs a posted sink into it at the single channel-mint point (the wire_channel_drop
-// precedent), so a captured frame crosses to the recorder POSTED on the executor, never a
-// synchronous io-thread push into the single-writer ring. With no tap installed the edge is
-// a single null-check branch per frame and never fires.
+// A lossless byte_channel decorator that owns its lower channel and taps the full framed bytes in both directions,
+// forwarding them verbatim, so a capture is byte-identical to what the lower channel sent or received. The engine binds
+// a posted sink to on_wire at the channel-mint point, so a frame reaches the single-writer ring on the executor, never
+// from the io thread.
 template<typename Lower>
 class recording_channel
 {
@@ -55,14 +42,8 @@ public:
     recording_channel(recording_channel &&)                 = delete;
     recording_channel &operator=(recording_channel &&)      = delete;
 
-    // The per-direction sequence is decorator-LOCAL: a strictly monotonic counter the
-    // capture stamps on every frame regardless of transport. It is the transport-uniform,
-    // clock-skew-immune cross-node loss-join key (a frame present in one node's out run and
-    // absent from the peer's in run is a structural drop, found by sequence arithmetic over
-    // the two recorded runs with no reference to either node's clock). The datagram AEAD seq
-    // and the udp_envelope seq carry the same information at the transport layer, but the
-    // cleartext stream wire has no per-direction publication sequence, so this counter is the
-    // single key spanning every transport — never a new field on the actual wire.
+    // The per-direction sequence is local and transport-uniform: a frame in one node's out run and missing from the
+    // peer's in run is a drop found by sequence arithmetic alone, with no reference to either node's clock.
     void send(std::span<const std::byte> bytes)
     {
         if(m_on_wire)
@@ -97,13 +78,8 @@ public:
         m_lower->on_protocol_close(std::move(cb));
     }
 
-    // The optional occupancy/scheduler/ceiling/drop edges the erased multi-transport channel and the
-    // egress scheduler reach for: forwarded only when the Lower has them, so the decorated
-    // bare concrete channel still satisfies everything the registry calls without forcing an
-    // edge onto a Lower that lacks one (the channel_adapter optional-edge discipline). The
-    // egress scheduler's can_poll() gate reads backpressured() behind its own requires-clause,
-    // so guarding it here keeps a decorated Lower that has no occupancy signal correctly off
-    // the poll path rather than forcing the call onto a Lower that lacks it.
+    // Forwarded only when the Lower has them, so a Lower without an occupancy signal stays off the egress scheduler's
+    // poll path rather than having the call forced onto it.
     std::size_t backpressured() const
         requires requires(const Lower &l) { l.backpressured(); }
     {
@@ -138,8 +114,6 @@ public:
         return m_lower->engage(keys);
     }
 
-    // The recorder-agnostic capture edge the engine installs a posted sink into. Null by
-    // default — structural absence of a sink keeps the tap inert.
     void on_wire(wire_tap cb)
     {
         m_on_wire = std::move(cb);
@@ -165,10 +139,7 @@ private:
     }
 };
 
-// A compile-time witness of structural presence: false for any bare channel type, true
-// only for a recording_channel specialization. A default (non-wire) node asserts its
-// channel_type is NOT a recording_channel — the decorator is absent at compile time, not
-// suppressed by a runtime branch.
+// False for every bare channel type, so a default node asserts at compile time that the decorator is absent.
 template<typename T>
 inline constexpr bool is_recording_channel_v = false;
 
@@ -177,9 +148,6 @@ inline constexpr bool is_recording_channel_v<recording_channel<Lower>> = true;
 
 }
 
-// The lossless decorator over the erased multi-transport channel is itself a byte_channel:
-// the seven-verb conformance is pinned so the decorated channel composes anywhere a bare one
-// does.
 static_assert(plexus::io::byte_channel<plexus::io::recording_channel<plexus::io::polymorphic_byte_channel>>, "recording_channel must satisfy byte_channel — check the seven verbs");
 
 #endif
