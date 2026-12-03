@@ -27,29 +27,12 @@
 
 namespace plexus::crypto {
 
-// A stream byte_channel decorator that seals each header-on frame over a wrapped
-// lower plaintext channel (the tls_channel discipline — deleted copy/move, the
-// seven verbs, on_data re-emitted, tag-fail routed to on_protocol_close). Unlike
-// tls_channel (which owns an ssl::stream), this WRAPS a lower channel and
-// transforms on send/receive: the stack above still sees plaintext header-on
-// frames.
-//
-// Wire shape per frame: frame_header(28, payload_len counting the rest) || key_epoch(1) || ciphertext||tag(16).
-// The plaintext frame_header is the AEAD AAD (RFC 8439) so a tampered header is
-// caught while staying readable upward; only the payload is encrypted. The nonce
-// is the 96-bit epoch||sequence counter (RFC 8439 width) — a per-direction
-// monotonic counter, NEVER random and NEVER the ARQ sequence. A bad tag on an
-// ordered stream is wire misbehavior with no honest resync, so it routes to
-// on_protocol_close (the stream-terminate path), not on_error.
-//
-// Rekey-before-wrap (RFC 9147): at the rekey threshold the send direction
-// re-derives its key from the retiring key and bumps the send epoch; the explicit
-// key-epoch byte ahead of the ciphertext names which key sealed a frame. The
-// receive direction tracks the peer's send epoch off that byte and derives its
-// recv key forward through the identical deterministic chain. On an ordered stream
-// a pre-rekey frame cannot arrive after the advance, so the receiver opens only the
-// current and the next epoch — there is no previous-epoch drain window (the per-epoch
-// sequence resets on advance, so a prior-epoch frame has no counter to open against).
+// A stream byte_channel decorator that seals each header-on frame over a borrowed lower plaintext channel, so the stack
+// above still sees plaintext frames. Wire shape: frame_header(28, payload_len counting the rest) || key_epoch(1) ||
+// ciphertext||tag(16), the plaintext header being the AEAD AAD (RFC 8439). The nonce is the 96-bit epoch||sequence
+// per-direction counter, never random and never the ARQ sequence. A bad tag on an ordered stream has no honest resync,
+// so it routes to on_protocol_close, not on_error. Rekey-before-wrap (RFC 9147): at the threshold the send direction
+// re-derives its key and bumps the epoch byte the receiver follows; an ordered stream needs no previous-epoch window.
 template<typename Lower>
 class authenticated_channel
 {
@@ -90,14 +73,17 @@ public:
     {
         m_on_data_cb = std::move(cb);
     }
+
     void on_closed(plexus::detail::move_only_function<void()> cb)
     {
         m_lower.on_closed(std::move(cb));
     }
+
     void on_error(plexus::detail::move_only_function<void(io::io_error)> cb)
     {
         m_lower.on_error(std::move(cb));
     }
+
     void on_protocol_close(plexus::detail::move_only_function<void(wire::close_cause)> cb)
     {
         m_on_protocol_close_cb = std::move(cb);
@@ -107,14 +93,17 @@ public:
     {
         return m_send_epoch;
     }
+
     std::uint64_t send_sequence() const noexcept
     {
         return m_send_seq;
     }
+
     std::size_t backpressured() const
     {
         return m_lower.backpressured();
     }
+
     std::uint64_t scheduler_key() const
         requires requires(const Lower &l) { l.scheduler_key(); }
     {
@@ -157,9 +146,6 @@ private:
 
 }
 
-// The decorator over the erased multi-transport channel is itself a byte_channel:
-// the seven-verb conformance is pinned at compile time so the decorated channel
-// composes anywhere a plaintext one does.
 static_assert(plexus::io::byte_channel<plexus::crypto::authenticated_channel<plexus::io::polymorphic_byte_channel>>,
               "authenticated_channel must satisfy byte_channel — check the seven verbs");
 
