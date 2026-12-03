@@ -33,6 +33,12 @@ plexus_add_catch_test(test_datagram_replay
         $<TARGET_OBJECTS:plexus-crypto>
     LINKS plexus::crypto)
 
+# It runs its own main(), which installs OpenSSL's allocator hooks before the library's first allocation.
+plexus_add_catch_test(test_datagram_seal_failure
+    NO_MAIN
+    SOURCES test_datagram_seal_failure.cpp $<TARGET_OBJECTS:plexus-crypto>
+    LINKS plexus::crypto)
+
 plexus_add_catch_test(test_wire_crypto_position
     SOURCES test_wire_crypto_position.cpp $<TARGET_OBJECTS:plexus-crypto>
     LINKS plexus::core plexus::crypto)
