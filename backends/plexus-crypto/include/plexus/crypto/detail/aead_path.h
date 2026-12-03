@@ -9,12 +9,21 @@
 #include "plexus/wire/close_cause.h"
 #include "plexus/wire/frame_codec.h"
 
+#include "plexus/io/security_event.h"
+
 #include <span>
 #include <cstddef>
 #include <cstdint>
 #include <algorithm>
 
 namespace plexus::crypto::detail {
+
+template<typename Ch>
+void emit_security(Ch &c, io::security_kind kind)
+{
+    if(c.m_on_security_cb)
+        c.m_on_security_cb(io::security_event{.kind = kind, .peer = node_id{}, .cause = io::security_cause::none});
+}
 
 template<typename Ch>
 void rekey_send(Ch &c)

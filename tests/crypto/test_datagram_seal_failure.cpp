@@ -1,6 +1,7 @@
 #include "test_datagram_replay_common.h"
 
 #include "plexus/io/locality.h"
+#include "plexus/io/security_event.h"
 
 #include "plexus/io/detail/drop_event.h"
 
@@ -68,15 +69,18 @@ struct sealing_sender
     sealing_sender()
             : wire()
             , frames()
+            , events()
             , drops()
             , channel(wire, aead_cipher_id::chacha20_poly1305, fixed_keys())
     {
         wire.m_sink = [this](std::span<const std::byte> frame) { frames.emplace_back(frame.begin(), frame.end()); };
         channel.on_drop([this](const plexus::io::detail::drop_event &event) { drops.push_back(event); });
+        channel.on_security([this](const plexus::io::security_event &event) { events.push_back(event); });
     }
 
     wire_lower wire;
     std::vector<std::vector<std::byte>> frames;
+    std::vector<plexus::io::security_event> events;
     std::vector<plexus::io::detail::drop_event> drops;
     datagram_authenticated_channel<wire_lower> channel;
 };
@@ -112,6 +116,28 @@ TEST_CASE("crypto.datagram_seal a send whose seal fails is dropped on the local 
     REQUIRE(sender.drops.size() == 1);
     REQUIRE(sender.drops[0].cause == plexus::io::detail::drop_cause::malformed);
     REQUIRE(sender.drops[0].transport == plexus::io::locality::local);
+}
+
+TEST_CASE("crypto.datagram_seal a send whose seal fails raises a local crypto failure event", "[crypto][datagram_seal]")
+{
+    sealing_sender sender;
+    sender.channel.send(make_frame(7, "warm"));
+    REQUIRE(sender.frames.size() == 1);
+    REQUIRE(sender.events.empty());
+
+    {
+        refused_allocations_scope refused;
+        sender.channel.send(make_frame(7, "refused"));
+    }
+    REQUIRE(sender.frames.size() == 1);
+    REQUIRE(sender.drops.size() == 1);
+    REQUIRE(sender.drops[0].cause == plexus::io::detail::drop_cause::malformed);
+    REQUIRE(sender.drops[0].transport == plexus::io::locality::local);
+
+    REQUIRE(sender.events.size() == 1);
+    REQUIRE(sender.events[0].kind == plexus::io::security_kind::local_crypto_failure);
+    REQUIRE(sender.events[0].peer == plexus::node_id{});
+    REQUIRE(sender.events[0].cause == plexus::io::security_cause::none);
 }
 
 // OpenSSL takes allocator hooks only before its first allocation, so main installs them before any case runs.

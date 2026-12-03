@@ -15,6 +15,7 @@
 
 #include "plexus/io/io_error.h"
 #include "plexus/io/byte_channel.h"
+#include "plexus/io/security_event.h"
 #include "plexus/io/polymorphic_byte_channel.h"
 
 #include "plexus/io/detail/drop_event.h"
@@ -49,6 +50,7 @@ public:
             , m_send_epoch(initial_epoch)
             , m_recv_epoch(initial_epoch)
             , m_rekey_threshold(rekey_threshold)
+            , m_on_security_cb()
     {
         wire_lower();
     }
@@ -99,6 +101,11 @@ public:
         m_on_drop_cb = std::move(cb);
     }
 
+    void on_security(plexus::detail::move_only_function<void(const io::security_event &)> cb)
+    {
+        m_on_security_cb = std::move(cb);
+    }
+
     std::size_t dropped_count() const noexcept
     {
         return m_replay_dropped + m_tamper_dropped;
@@ -128,6 +135,8 @@ public:
 private:
     template<typename C>
     friend void detail::rekey_send(C &);
+    template<typename C>
+    friend void detail::emit_security(C &, io::security_kind);
     template<typename C>
     friend void detail::emit_drop(C &, io::detail::drop_cause, io::locality);
     template<typename C>
@@ -159,6 +168,7 @@ private:
     std::vector<std::byte> m_recv_frame;
     plexus::detail::move_only_function<void(std::span<const std::byte>)> m_on_data_cb;
     plexus::detail::move_only_function<void(const io::detail::drop_event &)> m_on_drop_cb;
+    plexus::detail::move_only_function<void(const io::security_event &)> m_on_security_cb;
 
     void wire_lower()
     {

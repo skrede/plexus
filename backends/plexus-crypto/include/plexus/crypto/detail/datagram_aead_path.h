@@ -12,6 +12,7 @@
 #include "plexus/wire/frame.h"
 
 #include "plexus/io/locality.h"
+#include "plexus/io/security_event.h"
 
 #include "plexus/io/detail/drop_event.h"
 
@@ -27,6 +28,13 @@ void emit_drop(Ch &c, io::detail::drop_cause cause, io::locality transport = io:
 {
     if(c.m_on_drop_cb)
         c.m_on_drop_cb(io::detail::drop_event{.cause = cause, .transport = transport});
+}
+
+template<typename Ch>
+void drop_unsealed(Ch &c)
+{
+    emit_drop(c, io::detail::drop_cause::malformed, io::locality::local);
+    emit_security(c, io::security_kind::local_crypto_failure);
 }
 
 template<typename Ch>
@@ -58,7 +66,7 @@ void datagram_send(Ch &c, std::span<const std::byte> data)
     const auto nonce = make_nonce(c.m_send_epoch & 0xffu, seq);
     // The failed frame keeps its sequence: nothing was sealed under that nonce, so skipping it never reuses one.
     if(!seal(c.m_cipher, c.m_send_key, nonce, header, payload, c.m_seal_scratch))
-        return emit_drop(c, io::detail::drop_cause::malformed, io::locality::local);
+        return drop_unsealed(c);
 
     write_sealed_frame(c, seq, header);
     c.m_lower.send(c.m_send_frame);
