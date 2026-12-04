@@ -53,6 +53,7 @@ public:
             , m_send_seq(0)
             , m_replay_dropped(0)
             , m_tamper_dropped(0)
+            , m_rekey_failed(false)
             , m_on_security_cb()
     {
         wire_lower();
@@ -165,6 +166,7 @@ private:
     datagram::anti_replay_window<> m_window;
     std::size_t m_replay_dropped;
     std::size_t m_tamper_dropped;
+    bool m_rekey_failed;
     std::vector<std::byte> m_seal_scratch;
     std::vector<std::byte> m_open_scratch;
     std::vector<std::byte> m_send_frame;

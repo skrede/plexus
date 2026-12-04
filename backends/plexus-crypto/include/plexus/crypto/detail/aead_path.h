@@ -17,6 +17,7 @@
 #include <span>
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 #include <algorithm>
 
 namespace plexus::crypto::detail {
@@ -42,15 +43,22 @@ void drop_unsealed(Ch &c)
     emit_security(c, io::security_kind::local_crypto_failure);
 }
 
+// A failed derivation keeps the current key, its sequence still far from the nonce wrap, and retries on the next send.
+// Frames still go out sealed under the current key, so the failure is reported once until a rekey succeeds, not per send.
 template<typename Ch>
 void rekey_send(Ch &c)
 {
     aead_key next{};
     if(!derive_forward(c.m_send_key, next))
+    {
+        if(!std::exchange(c.m_rekey_failed, true))
+            emit_security(c, io::security_kind::local_crypto_failure);
         return;
+    }
     c.m_send_key = next;
     ++c.m_send_epoch;
-    c.m_send_seq = 0;
+    c.m_send_seq     = 0;
+    c.m_rekey_failed = false;
     emit_security(c, io::security_kind::rekey);
 }
 

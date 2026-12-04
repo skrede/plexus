@@ -48,6 +48,7 @@ public:
             , m_rekey_threshold(rekey_threshold)
             , m_send_seq(0)
             , m_recv_seq(0)
+            , m_rekey_failed(false)
             , m_on_drop_cb()
             , m_on_security_cb()
     {
@@ -154,6 +155,7 @@ private:
     std::uint64_t m_rekey_threshold;
     std::uint64_t m_send_seq;
     std::uint64_t m_recv_seq;
+    bool m_rekey_failed;
     std::vector<std::byte> m_seal_scratch;
     std::vector<std::byte> m_open_scratch;
     std::vector<std::byte> m_send_frame;
