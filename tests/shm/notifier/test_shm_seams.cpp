@@ -88,7 +88,7 @@ struct stub_notifier
         m_drain = nullptr;
     }
 
-    int signals = 0;
+    std::uint32_t signals = 0;
     plexus::detail::move_only_function<void()> m_drain;
 };
 
@@ -125,7 +125,7 @@ TEST_CASE("seams: a stub notifier satisfies notifier and carries a move-only dra
 {
     stub_notifier n;
 
-    int drained = 0;
+    std::uint32_t drained = 0;
     n.arm(0, [&] { ++drained; });
     REQUIRE(n.m_drain);
 
