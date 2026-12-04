@@ -1,14 +1,6 @@
 #ifndef HPP_GUARD_TESTS_CRYPTO_TEST_AUTHENTICATED_CHANNEL_COMMON_H
 #define HPP_GUARD_TESTS_CRYPTO_TEST_AUTHENTICATED_CHANNEL_COMMON_H
 
-// The authenticated_channel proof: a header-on frame sealed by the send-side
-// decorator is delivered as the original plaintext header-on frame by the
-// receive-side decorator; a flipped sealed byte fires on_protocol_close (NOT
-// on_error) and closes; the send nonce sequence is a monotonic per-direction
-// counter (never reset under a live key, never a CSPRNG draw); a rekey at the
-// threshold re-derives a fresh key, bumps the key-epoch, and straddles an
-// in-flight pre-rekey frame; and the fragment budget subtracts the AEAD tag.
-
 #include "plexus/crypto/aead_cipher.h"
 #include "plexus/crypto/key_schedule.h"
 #include "plexus/crypto/authenticated_channel.h"
@@ -37,9 +29,6 @@ using plexus::crypto::authenticated_channel;
 using plexus::crypto::derived_keys;
 using plexus::crypto::derive_keys;
 
-// A test lower byte_channel: send() forwards the bytes through an injected sink
-// (set by the test to drive the peer decorator's lower on_data), and on_data is
-// the seam the decorator wires to receive bytes.
 class wire_lower
 {
 public:
@@ -49,30 +38,37 @@ public:
         if(m_sink)
             m_sink(std::span<const std::byte>{m_last});
     }
+
     void close()
     {
         m_closed = true;
     }
+
     plexus::io::endpoint remote_endpoint() const
     {
         return {"wire", ""};
     }
+
     void on_data(plexus::detail::move_only_function<void(std::span<const std::byte>)> cb)
     {
         m_on_data = std::move(cb);
     }
+
     void on_closed(plexus::detail::move_only_function<void()> cb)
     {
         m_on_closed = std::move(cb);
     }
+
     void on_error(plexus::detail::move_only_function<void(plexus::io::io_error)> cb)
     {
         m_on_error = std::move(cb);
     }
+
     void on_protocol_close(plexus::detail::move_only_function<void(plexus::wire::close_cause)> cb)
     {
         m_on_protocol_close = std::move(cb);
     }
+
     std::size_t backpressured() const
     {
         return 0;

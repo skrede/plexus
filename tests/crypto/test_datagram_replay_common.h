@@ -1,14 +1,6 @@
 #ifndef HPP_GUARD_TESTS_CRYPTO_TEST_DATAGRAM_REPLAY_COMMON_H
 #define HPP_GUARD_TESTS_CRYPTO_TEST_DATAGRAM_REPLAY_COMMON_H
 
-// The datagram_authenticated_channel proof: an out-of-order but fresh datagram
-// within the window opens and is delivered (the explicit sequence reconstructs the
-// nonce regardless of arrival order); a replayed datagram is dropped, delivers
-// nothing, and increments the replay counter with no event fired; a bad-tag datagram
-// is dropped, delivers nothing, increments the tamper counter, and does NOT fire
-// on_protocol_close; a datagram displaced below the window floor is dropped as
-// too-old. The drop counters read on demand.
-
 #include "plexus/crypto/aead_cipher.h"
 #include "plexus/crypto/key_schedule.h"
 #include "plexus/crypto/datagram_authenticated_channel.h"
@@ -48,30 +40,37 @@ public:
         if(m_sink)
             m_sink(std::span<const std::byte>{m_last});
     }
+
     void close()
     {
         m_closed = true;
     }
+
     plexus::io::endpoint remote_endpoint() const
     {
         return {"wire", ""};
     }
+
     void on_data(plexus::detail::move_only_function<void(std::span<const std::byte>)> cb)
     {
         m_on_data = std::move(cb);
     }
+
     void on_closed(plexus::detail::move_only_function<void()> cb)
     {
         m_on_closed = std::move(cb);
     }
+
     void on_error(plexus::detail::move_only_function<void(plexus::io::io_error)> cb)
     {
         m_on_error = std::move(cb);
     }
+
     void on_protocol_close(plexus::detail::move_only_function<void(plexus::wire::close_cause)> cb)
     {
         m_on_protocol_close = std::move(cb);
     }
+
     std::size_t backpressured() const
     {
         return 0;
@@ -133,8 +132,6 @@ inline std::vector<std::byte> make_frame(std::uint64_t session_id, std::string_v
     return plexus::wire::encode_frame(hdr, pt);
 }
 
-// Seal a sequence of datagrams the sender emits, capturing each on the wire so the
-// test can reorder/replay them into the receiver at will.
 inline std::vector<std::vector<std::byte>> seal_datagrams(const derived_keys &keys, std::size_t count)
 {
     wire_lower send_wire;
@@ -146,8 +143,7 @@ inline std::vector<std::vector<std::byte>> seal_datagrams(const derived_keys &ke
     return on_wire;
 }
 
-// The decorator's one deterministic rekey step (mirrors its private derive_forward):
-// re-derive from the retiring key as IKM under a zeroed nonce/transcript.
+// An independent copy of derive_forward, so the epoch tests check the decorator's rekey step rather than reuse it.
 inline plexus::crypto::aead_key step_forward(const plexus::crypto::aead_key &from)
 {
     std::array<std::byte, 16> nonce{};
@@ -157,7 +153,6 @@ inline plexus::crypto::aead_key step_forward(const plexus::crypto::aead_key &fro
     return d.k_send;
 }
 
-// Overwrite the explicit 8-byte BE sequence field of an on-wire datagram in place.
 inline void set_wire_seq(std::vector<std::byte> &dg, std::uint64_t seq)
 {
     for(std::size_t i = 0; i < 8; ++i)

@@ -56,7 +56,6 @@ TEST_CASE("crypto.authenticated_channel round-trips across the 256-epoch boundar
     receiver.on_protocol_close([&](plexus::wire::close_cause) { closed = true; });
     send_wire.m_sink = [&](std::span<const std::byte> b) { recv_wire.feed(b); };
 
-    // Crosses epoch 255 -> 256 -> ... well past the wrap.
     send_epoch_crossing(sender, delivered, 600);
     REQUIRE_FALSE(closed);
     REQUIRE(sender.send_epoch() > 256);
