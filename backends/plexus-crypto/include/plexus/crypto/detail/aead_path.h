@@ -103,27 +103,49 @@ void stream_aead_send(Ch &c, std::span<const std::byte> data)
     c.m_lower.send(c.m_send_frame);
 }
 
-// The peer advances its send epoch one step at a time; the receiver derives its recv key forward
-// through the identical chain when it first sees the new epoch. The current epoch resolves
-// directly; the next epoch advances; anything else is unrecognized.
+// Resolves the receive key epoch_byte names without committing it: the next epoch's key is derived into out, and the
+// caller installs it only after open() verifies a frame under it (RFC 8446 4.6.3, RFC 9001 6.2-6.3, RFC 9147 4.5.1).
 template<typename Ch>
-const aead_key *select_recv_key(Ch &c, std::uint8_t epoch_byte)
+bool candidate_key_for(Ch &c, std::uint8_t epoch_byte, aead_key &out, bool &advances) noexcept
 {
     const auto current_low = static_cast<std::uint8_t>(c.m_recv_epoch & 0xffu);
     if(epoch_byte == current_low)
-        return &c.m_recv_key;
+    {
+        out      = c.m_recv_key;
+        advances = false;
+        return true;
+    }
     const auto next_low = static_cast<std::uint8_t>((c.m_recv_epoch + 1) & 0xffu);
     if(epoch_byte == next_low)
     {
-        aead_key next{};
-        if(!derive_forward(c.m_recv_key, next))
-            return nullptr;
-        c.m_recv_key = next;
+        // One forward derivation per next-epoch frame runs before the tag check, bounded by the link rate with no
+        // amplification; for a datagram the replay window cannot gate it, since the advance resets that window.
+        advances = true;
+        return derive_forward(c.m_recv_key, out);
+    }
+    return false;
+}
+
+template<typename Ch>
+bool open_stream_frame(Ch &c, std::span<const std::byte> bytes)
+{
+    const auto epoch_byte = static_cast<std::uint8_t>(bytes[wire::header_size]);
+    aead_key candidate{};
+    bool advances = false;
+    if(!candidate_key_for(c, epoch_byte, candidate, advances))
+        return false;
+    const auto nonce = make_nonce(epoch_byte, advances ? 0 : c.m_recv_seq);
+    if(!open(c.m_cipher, candidate, nonce, bytes.first(wire::header_size), bytes.subspan(wire::header_size + 1), c.m_open_scratch))
+        return false;
+
+    if(advances)
+    {
+        c.m_recv_key = candidate;
         ++c.m_recv_epoch;
         c.m_recv_seq = 0;
-        return &c.m_recv_key;
     }
-    return nullptr;
+    ++c.m_recv_seq;
+    return true;
 }
 
 template<typename Ch>
@@ -136,15 +158,8 @@ void stream_aead_on_lower_data(Ch &c, std::span<const std::byte> bytes)
     if(!header || header->payload_len != bytes.size() - wire::header_size)
         return handle_protocol_close(c, wire::close_cause::invalid_magic);
 
-    const auto epoch_byte = static_cast<std::uint8_t>(bytes[wire::header_size]);
-    const aead_key *key   = select_recv_key(c, epoch_byte);
-    if(!key)
+    if(!open_stream_frame(c, bytes))
         return handle_protocol_close(c, wire::close_cause::invalid_magic);
-
-    const auto nonce = make_nonce(epoch_byte, c.m_recv_seq);
-    if(!open(c.m_cipher, *key, nonce, bytes.first(wire::header_size), bytes.subspan(wire::header_size + 1), c.m_open_scratch))
-        return handle_protocol_close(c, wire::close_cause::invalid_magic);
-    ++c.m_recv_seq;
 
     wire::encode_frame_into(c.m_recv_frame, *header, c.m_open_scratch);
     if(c.m_on_data_cb)

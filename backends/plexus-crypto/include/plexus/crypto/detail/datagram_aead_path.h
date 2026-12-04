@@ -58,32 +58,6 @@ void datagram_send(Ch &c, std::span<const std::byte> data)
     c.m_lower.send(c.m_send_frame);
 }
 
-// Resolve the recv key epoch_byte names WITHOUT committing state: the current epoch returns the
-// current key (advances=false); the next epoch derives the forward key into out (advances=true)
-// but does NOT assign m_recv_key/++m_recv_epoch/reset the window — the caller commits that only
-// after open() verifies the tag (RFC 9147 per-epoch reset gated on authentication).
-template<typename Ch>
-bool candidate_key_for(Ch &c, std::uint8_t epoch_byte, aead_key &out, bool &advances) noexcept
-{
-    const auto current_low = static_cast<std::uint8_t>(c.m_recv_epoch & 0xffu);
-    if(epoch_byte == current_low)
-    {
-        out      = c.m_recv_key;
-        advances = false;
-        return true;
-    }
-    const auto next_low = static_cast<std::uint8_t>((c.m_recv_epoch + 1) & 0xffu);
-    if(epoch_byte == next_low)
-    {
-        // BOUNDED WORK: one forward-KDF per next-epoch datagram before the tag check (the replay
-        // window cannot gate it — the advance resets that window). Exactly one HKDF per inbound
-        // datagram, bounded by the link rate with no amplification.
-        advances = true;
-        return derive_forward(c.m_recv_key, out);
-    }
-    return false;
-}
-
 template<typename Ch>
 void datagram_on_lower_data(Ch &c, std::span<const std::byte> bytes)
 {

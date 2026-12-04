@@ -139,7 +139,9 @@ private:
     template<typename C>
     friend void detail::stream_aead_send(C &, std::span<const std::byte>);
     template<typename C>
-    friend const aead_key *detail::select_recv_key(C &, std::uint8_t);
+    friend bool detail::open_stream_frame(C &, std::span<const std::byte>);
+    template<typename C>
+    friend bool detail::candidate_key_for(C &, std::uint8_t, aead_key &, bool &) noexcept;
     template<typename C>
     friend void detail::stream_aead_on_lower_data(C &, std::span<const std::byte>);
 
