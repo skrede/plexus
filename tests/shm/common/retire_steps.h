@@ -3,6 +3,7 @@
 
 #include "bus_notifier.h"
 #include "lifetime_rig.h"
+#include "xproc_process.h"
 
 #include "plexus/shm/detail/shm_ring_names.h"
 
@@ -13,7 +14,10 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <unistd.h>
+
 #include <atomic>
+#include <csignal>
 #include <cstdint>
 
 namespace plexus::testing {
@@ -38,12 +42,30 @@ inline void retire_holding(ring_view &retirer)
     retirer.slab.unlink_name();
 }
 
-// The last holder dies after it removed the slab's name and before it removed the control name.
+inline void retire_and_die(ring_view &holder, wake_bus &bus)
+{
+    try
+    {
+        leave_retire_to(holder, bus);
+        retire_holding(holder);
+        std::raise(SIGKILL);
+    }
+    catch(...)
+    {
+    }
+    ::_exit(1);
+}
+
+// The last holder dies after it removed the slab's name and before it removed the control name. It is a forked child
+// that opens its handles after the fork and is killed, since a clean close by a holder of every slot removes the lock
+// file a crash leaves.
 inline void crash_between_stamp_and_name(ring_view &holder, wake_bus &bus)
 {
-    leave_retire_to(holder, bus);
-    retire_holding(holder);
-    holder.unmap();
+    const pid_t child = ::fork();
+    REQUIRE(child >= 0);
+    if(child == 0)
+        retire_and_die(holder, bus);
+    REQUIRE(detail::xproc_reap(child) == 128 + SIGKILL);
 }
 
 inline std::uint64_t named_identity(ring_view &view)
