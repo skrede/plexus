@@ -16,6 +16,14 @@ if(NOT WIN32)
         LINKS plexus::plexus plexus::shm plexus::native plexus::core plexus::testing)
 endif()
 
+# Its cases move the user's lock directory aside, so they run alone.
+if(NOT WIN32)
+    plexus_add_catch_test(posix_test_shm_sidecar_dir
+        SOURCES posix_test_shm_sidecar_dir.cpp
+        LINKS plexus::plexus plexus::shm plexus::native plexus::core plexus::testing
+        PROPERTIES RUN_SERIAL TRUE)
+endif()
+
 # On Windows a name ends with its last handle, so no retired name outlives its holders.
 if(NOT WIN32)
     plexus_add_catch_test(test_shm_retired_name_identity
