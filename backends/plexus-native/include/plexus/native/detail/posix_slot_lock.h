@@ -54,7 +54,7 @@ bool sidecar_slot_locked_elsewhere(sidecar_lock_file &sidecar, const std::string
 bool sidecar_directory(std::array<char, 1024> &dir, std::size_t &used) noexcept;
 
 // Creates the directory with mode 0700 on first use; -1 where the host keeps no lock files or the path does not name a
-// directory the user owns.
+// directory the user owns that no one else can reach.
 int open_sidecar_directory() noexcept;
 
 bool sidecar_name(const std::string &canonical, std::uint64_t instance, std::array<char, 1024> &name) noexcept;
