@@ -60,28 +60,27 @@ void finish_retire(ring_view &retirer, const std::string &canonical)
     retirer.unmap();
 }
 
-}
-
-TEST_CASE("retired_name_identity a newcomer between a retirer's name removal and its sidecar removal mints its own ring, and the next acquire engages", "[shm][retired_name_identity]")
+void retire_as_last_holder(ring_view &retirer, wake_bus &bus)
 {
-    wake_bus bus;
-    ring_view retirer{lifetime_fqn("retired_order")};
-    const std::string canonical = canonical_of(retirer.name);
     plexus::testing::leave_retire_to(retirer, bus);
     plexus::testing::retire_holding(retirer);
-    REQUIRE(::shm_unlink(canonical.c_str()) == 0);
-    const std::uint64_t instance = retirer.ring.header().identity.load(std::memory_order_relaxed);
-    const std::uint64_t guard    = sidecar_inode(canonical, instance);
-    {
-        ring_holder newcomer{bus, retirer.fqn};
-        CHECK(newcomer.acquire(ring_role::producer) == acquire_result::created);
-        CHECK(newcomer.last_bound() == acquire_bound::none);
-        CHECK(sidecar_inode(canonical, instance) == guard);
-        newcomer.release(ring_role::producer);
-    }
-    CHECK_FALSE(retirer.named());
-    finish_retire(retirer, canonical);
+}
 
+void unlink_and_finish_retire(ring_view &retirer, const std::string &canonical)
+{
+    REQUIRE(::shm_unlink(canonical.c_str()) == 0);
+    finish_retire(retirer, canonical);
+}
+
+void attach_late(native_broker &broker, std::optional<remover> &late, const std::string &name)
+{
+    REQUIRE(broker.attach(name, late->control) == plexus::shm::region_status::ok);
+    late->control.bind_instance(ring_names::identity_of(late->control.bytes()));
+    REQUIRE(late->control.slot_held_elsewhere(plexus::shm::k_creator_slot));
+}
+
+void require_next_acquire_engages(wake_bus &bus, ring_view &retirer, const std::string &canonical)
+{
     ring_holder publisher{bus, retirer.fqn};
     ring_holder reader{bus, retirer.fqn};
     REQUIRE(publisher.acquire(ring_role::producer) == acquire_result::created);
@@ -95,22 +94,41 @@ TEST_CASE("retired_name_identity a newcomer between a retirer's name removal and
     CHECK_FALSE(sidecar_present(canonical));
 }
 
+}
+
+TEST_CASE("retired_name_identity a newcomer between a retirer's name removal and its sidecar removal mints its own ring, and the next acquire engages", "[shm][retired_name_identity]")
+{
+    wake_bus bus;
+    ring_view retirer{lifetime_fqn("retired_order")};
+    const std::string canonical = canonical_of(retirer.name);
+    retire_as_last_holder(retirer, bus);
+    REQUIRE(::shm_unlink(canonical.c_str()) == 0);
+    const std::uint64_t instance = retirer.ring.header().identity.load(std::memory_order_relaxed);
+    const std::uint64_t guard    = sidecar_inode(canonical, instance);
+    {
+        ring_holder newcomer{bus, retirer.fqn};
+        CHECK(newcomer.acquire(ring_role::producer) == acquire_result::created);
+        CHECK(newcomer.last_bound() == acquire_bound::none);
+        CHECK(sidecar_inode(canonical, instance) == guard);
+        newcomer.release(ring_role::producer);
+    }
+    CHECK_FALSE(retirer.named());
+    finish_retire(retirer, canonical);
+    require_next_acquire_engages(bus, retirer, canonical);
+}
+
 TEST_CASE("retired_name_identity a remover that opened the sidecar before the retirer removed it locks the one the path names and removes nothing", "[shm][retired_name_identity]")
 {
     const bool successor = GENERATE(false, true);
     wake_bus bus;
     ring_view retirer{lifetime_fqn("retired_reopen")};
     const std::string canonical = canonical_of(retirer.name);
-    plexus::testing::leave_retire_to(retirer, bus);
-    plexus::testing::retire_holding(retirer);
+    retire_as_last_holder(retirer, bus);
     native_broker broker;
     std::optional<remover> late{std::in_place};
-    REQUIRE(broker.attach(retirer.name, late->control) == plexus::shm::region_status::ok);
-    late->control.bind_instance(ring_names::identity_of(late->control.bytes()));
-    REQUIRE(late->control.slot_held_elsewhere(plexus::shm::k_creator_slot));
+    attach_late(broker, late, retirer.name);
 
-    REQUIRE(::shm_unlink(canonical.c_str()) == 0);
-    finish_retire(retirer, canonical);
+    unlink_and_finish_retire(retirer, canonical);
     ring_holder publisher{bus, retirer.fqn};
     if(successor)
         REQUIRE(publisher.acquire(ring_role::producer) == acquire_result::created);

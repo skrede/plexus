@@ -58,6 +58,19 @@ std::uint64_t retire_successor(ring_view &view)
     return view.ring.header().identity.load(std::memory_order_relaxed);
 }
 
+void leave_dead_minter(ring_view &view)
+{
+    minter_entry dead;
+    create_control(view.broker, view.name, dead);
+    release_minter(dead);
+}
+
+void take_over_name(ring_view &view, ring_holder &successor)
+{
+    REQUIRE(view.broker.unlink(view.name) == region_status::ok);
+    REQUIRE(successor.acquire(ring_role::producer) == acquire_result::created);
+}
+
 }
 
 TEST_CASE("retired_name_identity a retired name left by a holder killed between its stamp and its control-name removal is removed by the next acquire, which engages",
@@ -161,18 +174,11 @@ TEST_CASE("retired_name_identity an adopter whose dead minter's name another pro
 {
     wake_bus bus;
     ring_view view{lifetime_fqn("retired_adopter")};
-    minter_entry dead;
-    create_control(view.broker, view.name, dead);
-    release_minter(dead);
+    leave_dead_minter(view);
 
     ring_holder successor{bus, view.fqn};
     hooked_holder adopter{bus, view.fqn};
-    adopter.broker().before_next_hold(
-            [&view, &successor]
-            {
-                REQUIRE(view.broker.unlink(view.name) == region_status::ok);
-                REQUIRE(successor.acquire(ring_role::producer) == acquire_result::created);
-            });
+    adopter.broker().before_next_hold([&view, &successor] { take_over_name(view, successor); });
     const acquire_result adopted = adopter.acquire(ring_role::producer);
     INFO("adopter bound " << static_cast<int>(adopter.last_bound()));
     CHECK(adopted == acquire_result::failed);
