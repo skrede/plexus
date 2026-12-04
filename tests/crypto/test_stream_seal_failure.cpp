@@ -63,12 +63,13 @@ struct stream_pair
         REQUIRE(refused_allocations() > before);
     }
 
-    // The rekey derivation is the send's first OpenSSL allocation, so refusing only that one leaves the seal to succeed.
+    // Only the HKDF provider's allocations are refused, so the seal still succeeds; the send's first allocation will not do,
+    // since OpenSSL 3.0's KDF fetch absorbs a failure of its name copy and the derivation goes on.
     void send_underived(std::string_view payload)
     {
         const auto before = refused_allocations();
         {
-            refused_allocations_scope refused(1);
+            refused_allocations_scope refused("kdfs/hkdf.c");
             send(payload);
         }
         REQUIRE(refused_allocations() == before + 1);

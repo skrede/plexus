@@ -5,33 +5,34 @@
 #include <catch2/catch_session.hpp>
 
 #include <cstdio>
-#include <limits>
+#include <string>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <string_view>
 
 namespace {
 
-std::int32_t to_refuse = 0;
-std::int32_t refusals  = 0;
+bool refusing = false;
+std::string refused_site;
+std::int32_t refusals = 0;
 
-bool refuse()
+bool refuse(const char *file)
 {
-    if(to_refuse == 0)
+    if(!refusing || !std::string_view{file ? file : ""}.ends_with(refused_site))
         return false;
-    --to_refuse;
     ++refusals;
     return true;
 }
 
-void *refusing_malloc(std::size_t size, const char *, int)
+void *refusing_malloc(std::size_t size, const char *file, int)
 {
-    return refuse() ? nullptr : std::malloc(size);
+    return refuse(file) ? nullptr : std::malloc(size);
 }
 
-void *refusing_realloc(void *block, std::size_t size, const char *, int)
+void *refusing_realloc(void *block, std::size_t size, const char *file, int)
 {
-    return refuse() ? nullptr : std::realloc(block, size);
+    return refuse(file) ? nullptr : std::realloc(block, size);
 }
 
 void forwarding_free(void *block, const char *, int)
@@ -44,18 +45,20 @@ void forwarding_free(void *block, const char *, int)
 namespace seal_failure_fixture {
 
 refused_allocations_scope::refused_allocations_scope()
-        : refused_allocations_scope(std::numeric_limits<std::int32_t>::max())
+        : refused_allocations_scope(std::string_view{})
 {
 }
 
-refused_allocations_scope::refused_allocations_scope(std::int32_t count)
+refused_allocations_scope::refused_allocations_scope(std::string_view site)
 {
-    to_refuse = count;
+    refused_site = site;
+    refusing     = true;
 }
 
 refused_allocations_scope::~refused_allocations_scope()
 {
-    to_refuse = 0;
+    refusing = false;
+    refused_site.clear();
 }
 
 std::int32_t refused_allocations()
