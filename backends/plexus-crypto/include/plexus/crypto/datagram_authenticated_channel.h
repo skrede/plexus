@@ -174,20 +174,6 @@ private:
     {
         m_lower.on_data([this](std::span<const std::byte> bytes) { detail::datagram_on_lower_data(*this, bytes); });
     }
-
-    static void write_seq(std::byte *p, std::uint64_t seq) noexcept
-    {
-        for(std::size_t i = 0; i < k_seq_len; ++i)
-            p[i] = static_cast<std::byte>((seq >> (8u * (7u - i))) & 0xffu);
-    }
-
-    static std::uint64_t read_seq(const std::byte *p) noexcept
-    {
-        std::uint64_t seq = 0;
-        for(std::size_t i = 0; i < k_seq_len; ++i)
-            seq = (seq << 8u) | static_cast<std::uint64_t>(static_cast<std::uint8_t>(p[i]));
-        return seq;
-    }
 };
 
 }

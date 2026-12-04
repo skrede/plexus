@@ -10,6 +10,7 @@
 #include "plexus/datagram/anti_replay_window.h"
 
 #include "plexus/wire/frame.h"
+#include "plexus/wire/byte_order.h"
 
 #include "plexus/io/locality.h"
 #include "plexus/io/security_event.h"
@@ -41,7 +42,7 @@ template<typename Ch>
 void write_sealed_frame(Ch &c, std::uint64_t seq, std::span<const std::byte> header)
 {
     c.m_send_frame.resize(Ch::k_seq_len + 1 + wire::header_size + c.m_seal_scratch.size());
-    Ch::write_seq(c.m_send_frame.data(), seq);
+    wire::detail::write_u64(c.m_send_frame.data(), seq);
     c.m_send_frame[Ch::k_seq_len] = static_cast<std::byte>(c.m_send_epoch & 0xffu);
     std::copy(header.begin(), header.end(), c.m_send_frame.begin() + Ch::k_seq_len + 1);
     std::copy(c.m_seal_scratch.begin(), c.m_seal_scratch.end(), c.m_send_frame.begin() + Ch::k_seq_len + 1 + wire::header_size);
@@ -107,7 +108,7 @@ void datagram_on_lower_data(Ch &c, std::span<const std::byte> bytes)
         emit_drop(c, io::detail::drop_cause::tamper);
         return;
     }
-    const std::uint64_t seq = Ch::read_seq(bytes.data());
+    const std::uint64_t seq = wire::detail::read_u64(bytes.data());
     const auto epoch_byte   = static_cast<std::uint8_t>(bytes[Ch::k_seq_len]);
     const auto header       = bytes.subspan(Ch::k_seq_len + 1, wire::header_size);
     const auto sealed       = bytes.subspan(Ch::k_seq_len + 1 + wire::header_size);
