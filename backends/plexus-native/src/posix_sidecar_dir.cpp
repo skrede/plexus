@@ -2,6 +2,7 @@
 
 #include <fcntl.h>
 #include <unistd.h>
+#include <pthread.h>
 
 #include <sys/stat.h>
 
@@ -43,15 +44,11 @@ int open_private(const char *dir, uid_t user, struct stat &st) noexcept
 class directory_cache
 {
 public:
-    directory_cache() noexcept
-            : m_user(0)
-            , m_inode(0)
-            , m_device(0)
-            , m_mutex()
-            , m_used(0)
-            , m_path()
-            , m_current()
+    // Never destroyed, so a ring closed by a static destructor still finds it.
+    static directory_cache &instance() noexcept
     {
+        static directory_cache &cache = *new directory_cache();
+        return cache;
     }
 
     std::shared_ptr<const sidecar_directory_fd> current() noexcept
@@ -81,6 +78,30 @@ private:
     std::size_t m_used;
     std::array<char, 1024> m_path;
     std::shared_ptr<const sidecar_directory_fd> m_current;
+
+    // A fork copies only the forking thread, so the lock is taken before it and released in both processes after it
+    // (POSIX pthread_atfork, RATIONALE); the child keeps the inherited descriptor, which every use checks anyway.
+    directory_cache() noexcept
+            : m_user(0)
+            , m_inode(0)
+            , m_device(0)
+            , m_mutex()
+            , m_used(0)
+            , m_path()
+            , m_current()
+    {
+        ::pthread_atfork(&lock_for_fork, &unlock_after_fork, &unlock_after_fork);
+    }
+
+    static void lock_for_fork() noexcept
+    {
+        instance().m_mutex.lock();
+    }
+
+    static void unlock_after_fork() noexcept
+    {
+        instance().m_mutex.unlock();
+    }
 
     // The per-user directory follows the effective user.
     bool resolved(uid_t user) noexcept
@@ -137,9 +158,7 @@ bool sidecar_directory(std::array<char, 1024> &dir, std::size_t &used) noexcept
 
 std::shared_ptr<const sidecar_directory_fd> shared_sidecar_directory() noexcept
 {
-    // Never destroyed, so a ring closed by a static destructor still finds it.
-    static directory_cache &cache = *new directory_cache();
-    return cache.current();
+    return directory_cache::instance().current();
 }
 
 // A file per ring instance, so instances made under one name never share a lock domain.
