@@ -1,3 +1,5 @@
+#include "region_names.h"
+
 #include "plexus/native/posix_shm_region_broker.h"
 
 #include "plexus/shm/slot_liveness.h"
@@ -41,6 +43,8 @@ struct region_pair
         const std::string name = unique_name(tag);
         REQUIRE(broker.create(name, 4096, plexus::shm::create_options{}, creator) == plexus::shm::region_status::ok);
         REQUIRE(broker.attach(name, joiner) == plexus::shm::region_status::ok);
+        creator.bind_instance(plexus::testing::k_bare_region_instance);
+        joiner.bind_instance(plexus::testing::k_bare_region_instance);
     }
 
     ~region_pair()
@@ -94,6 +98,7 @@ TEST_CASE("slot_lock closing the holder frees its slot and a released slot can b
     REQUIRE(region.creator.hold_slot(cursor_slot(0)) == slot_hold::held);
     region.creator.release_slot(cursor_slot(0));
     REQUIRE(region.broker.attach(unique_name("release"), region.joiner) == plexus::shm::region_status::ok);
+    region.joiner.bind_instance(plexus::testing::k_bare_region_instance);
     CHECK_FALSE(region.joiner.slot_held_elsewhere(cursor_slot(0)));
     CHECK(region.joiner.hold_slot(cursor_slot(0)) == slot_hold::held);
 }

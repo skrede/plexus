@@ -16,6 +16,9 @@
 
 namespace plexus::testing {
 
+// A bare region carries no ring header to read an instance from.
+inline constexpr std::uint64_t k_bare_region_instance = 1;
+
 // The publisher a test's registry-level and raw-ring roles agree on when no node identity is in play.
 inline node_id test_publisher()
 {

@@ -43,7 +43,10 @@ bool slot_holder_child(const std::vector<std::string> &argv)
         return false;
     plexus::native::shm_region_broker broker;
     plexus::native::shm_region_handle region;
-    if(broker.attach(argv[0], region) != plexus::shm::region_status::ok || region.hold_slot(*slot) != plexus::shm::slot_hold::held)
+    if(broker.attach(argv[0], region) != plexus::shm::region_status::ok)
+        return false;
+    region.bind_instance(plexus::testing::k_bare_region_instance);
+    if(region.hold_slot(*slot) != plexus::shm::slot_hold::held)
         return false;
     std::this_thread::sleep_for(std::chrono::seconds(60));
     return true;

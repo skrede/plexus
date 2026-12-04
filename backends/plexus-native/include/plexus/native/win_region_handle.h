@@ -48,6 +48,10 @@ public:
 
     void release_all_slots() noexcept;
 
+    void bind_instance(std::uint64_t) noexcept
+    {
+    }
+
     // A named mapping dies with its last handle, so there is no name to remove.
     void unlink_name() noexcept;
 

@@ -130,7 +130,7 @@ plexus::shm::region_status posix_shm_region_broker::unlink(std::string_view name
         return detail::to_status(status);
     const int removed = ::shm_unlink(canonical.c_str());
     const int error   = errno;
-    detail::unlink_sidecar(canonical);
+    detail::unlink_sidecar(canonical, 0);
     if(removed != 0)
         return detail::to_status(detail::map_errno(error));
     return plexus::shm::region_status::ok;

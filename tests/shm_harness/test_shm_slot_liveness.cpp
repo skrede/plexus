@@ -43,6 +43,7 @@ TEST_CASE("slot_liveness a slot another process holds reads held until that proc
     plexus::native::shm_region_handle region;
     const plexus::testing::unlink_on_exit names{region};
     REQUIRE(broker.create(name, 4096, plexus::shm::create_options{}, region) == plexus::shm::region_status::ok);
+    region.bind_instance(plexus::testing::k_bare_region_instance);
     const std::uint32_t slot = plexus::shm::cursor_slot(3);
     REQUIRE_FALSE(region.slot_held_elsewhere(slot));
 

@@ -14,7 +14,7 @@ if(NOT WIN32 AND NOT APPLE)
 
     plexus_add_catch_test(linux_test_shm_slot_lock
         SOURCES linux_test_shm_slot_lock.cpp
-        LINKS plexus::shm plexus::native plexus::testing)
+        LINKS plexus::plexus plexus::shm plexus::native plexus::testing)
 endif()
 
 # Seccomp user notification, which pauses the create inside its syscall, is Linux-only.

@@ -48,6 +48,8 @@ public:
 
     void release_all_slots() noexcept;
 
+    void bind_instance(std::uint64_t instance) noexcept;
+
     // The name goes before its guard: the sidecar lock file is removed after the name, while its lock is still held, so no
     // other remover can act on the name from a lock file that is gone.
     void unlink_name() noexcept;

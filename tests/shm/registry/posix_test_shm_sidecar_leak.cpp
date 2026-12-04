@@ -5,13 +5,12 @@
 
 #include "plexus/shm/shm_acquire_result.h"
 
-#include "plexus/native/detail/posix_slot_lock.h"
-
 #include <catch2/catch_test_macros.hpp>
 
 #include <unistd.h>
 
 #include <array>
+#include <atomic>
 #include <string>
 #include <cstddef>
 #include <filesystem>
@@ -27,6 +26,7 @@ using plexus::testing::ring_holder;
 using plexus::testing::lifetime_fqn;
 using plexus::testing::canonical_of;
 using plexus::testing::sidecar_file;
+using plexus::testing::remove_sidecar;
 using plexus::testing::k_sidecar_host;
 using plexus::testing::sidecar_present;
 
@@ -57,7 +57,7 @@ TEST_CASE("sidecar_leak a newcomer that finds a retiring ring's sidecar deleted 
     plexus::testing::leave_retire_to(retirer, bus);
     plexus::testing::retire_holding(retirer);
     REQUIRE(sidecar_present(canonical) == k_sidecar_host);
-    plexus::native::detail::unlink_sidecar(canonical);
+    remove_sidecar(canonical, retirer.ring.header().identity.load(std::memory_order_relaxed));
     {
         ring_holder newcomer{bus, retirer.fqn};
         REQUIRE(newcomer.acquire(ring_role::producer) == k_newcomer_result);
@@ -82,7 +82,7 @@ TEST_CASE("sidecar_leak a held ring keeps its sidecar lock file in the per-user 
         REQUIRE(producer.acquire(ring_role::producer) == acquire_result::created);
         CHECK(sidecar_present(canonical) == k_sidecar_host);
 #if defined(__APPLE__)
-        const std::filesystem::path file = sidecar_file(canonical);
+        const std::filesystem::path file = sidecar_file(canonical, producer.bound_identity());
         CHECK(std::filesystem::equivalent(file.parent_path(), confstr_dir(_CS_DARWIN_USER_CACHE_DIR)));
         CHECK_FALSE(std::filesystem::exists(confstr_dir(_CS_DARWIN_USER_TEMP_DIR) / file.filename()));
 #endif

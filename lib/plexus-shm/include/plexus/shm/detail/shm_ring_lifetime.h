@@ -90,6 +90,7 @@ struct ring_lifetime
     template<typename Broker, typename Entry>
     static bool remove_retired(Broker &broker, Entry &e, const std::string &ctrl_name)
     {
+        key_slots(e);
         if(e.control.hold_all_slots() != slot_hold::held)
             return false;
         const bool same = ring_names::remove_names(broker, e, ctrl_name);
@@ -118,8 +119,16 @@ struct ring_lifetime
     }
 
     template<typename Entry>
+    static void key_slots(Entry &e) noexcept
+    {
+        if(const control_header_t *header = ring_names::header_of(e.control.bytes()); header != nullptr)
+            e.control.bind_instance(header->identity.load(std::memory_order_acquire));
+    }
+
+    template<typename Entry>
     static acquire_bound take_creator(Entry &e)
     {
+        key_slots(e);
         switch(e.control.hold_slot(k_creator_slot))
         {
             case slot_hold::held:

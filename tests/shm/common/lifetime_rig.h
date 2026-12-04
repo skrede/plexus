@@ -25,6 +25,7 @@
 #include "plexus/detail/compat.h"
 
 #include <span>
+#include <atomic>
 #include <string>
 #include <vector>
 #include <cstddef>
@@ -155,8 +156,12 @@ struct ring_view
 
     bool map()
     {
-        return broker.attach(name, control) == shm::region_status::ok && broker.attach(name + ".s", slab) == shm::region_status::ok &&
-                shm::broadcast_ring::attach(control.bytes(), slab.bytes(), test_publisher(), ring) == shm::loan_status::ok;
+        if(broker.attach(name, control) != shm::region_status::ok || broker.attach(name + ".s", slab) != shm::region_status::ok)
+            return false;
+        if(shm::broadcast_ring::attach(control.bytes(), slab.bytes(), test_publisher(), ring) != shm::loan_status::ok)
+            return false;
+        control.bind_instance(ring.header().identity.load(std::memory_order_relaxed));
+        return true;
     }
 
     void unmap()

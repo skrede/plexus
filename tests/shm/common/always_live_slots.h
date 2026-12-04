@@ -12,6 +12,10 @@ namespace plexus::testing {
 // its name.
 struct always_live_slots
 {
+    void bind_instance(std::uint64_t) noexcept
+    {
+    }
+
     plexus::shm::slot_hold hold_slot(std::uint32_t) noexcept
     {
         return plexus::shm::slot_hold::held;

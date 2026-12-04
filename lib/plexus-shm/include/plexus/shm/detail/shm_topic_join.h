@@ -105,9 +105,10 @@ shm::acquire_result topic_join(Broker &broker, shm::acquire_failure &failure, En
     if(const shm::region_status ss = broker.attach(slab_name, e.slab); ss != shm::region_status::ok)
         return fail(ss == shm::region_status::not_found ? shm::acquire_bound::transient_join : shm::acquire_bound::os_allocator, ss);
     const shm::acquire_bound bound = ring_attach_bound(shm::broadcast_ring::attach(e.control.bytes(), e.slab.bytes(), publisher, e.ring));
-    if(bound == shm::acquire_bound::none)
-        return shm::acquire_result::attached;
-    return fail(bound);
+    if(bound != shm::acquire_bound::none)
+        return fail(bound);
+    ring_lifetime::key_slots(e);
+    return shm::acquire_result::attached;
 }
 
 }

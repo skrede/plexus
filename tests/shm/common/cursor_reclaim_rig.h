@@ -82,6 +82,7 @@ struct ring_view
         REQUIRE(broker.attach(name, control) == shm::region_status::ok);
         REQUIRE(broker.attach(name + ".s", slab) == shm::region_status::ok);
         REQUIRE(shm::broadcast_ring::attach(control.bytes(), slab.bytes(), node_id{}, ring) == shm::loan_status::ok);
+        control.bind_instance(ring.header().identity.load(std::memory_order_relaxed));
     }
 
     std::uint32_t active(std::uint32_t index)

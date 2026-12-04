@@ -3,13 +3,12 @@
 #include "retire_steps.h"
 #include "sidecar_probe.h"
 
+#include "plexus/shm/detail/shm_ring_names.h"
 #include "plexus/shm/detail/shm_ring_lifetime.h"
 
 #include "plexus/shm/loan_status.h"
 #include "plexus/shm/slot_liveness.h"
 #include "plexus/shm/shm_acquire_result.h"
-
-#include "plexus/native/detail/posix_slot_lock.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -17,6 +16,7 @@
 
 #include <sys/mman.h>
 
+#include <atomic>
 #include <string>
 #include <vector>
 #include <cstdint>
@@ -35,10 +35,12 @@ using plexus::testing::ring_holder;
 using plexus::testing::lifetime_fqn;
 using plexus::testing::canonical_of;
 using plexus::testing::sidecar_inode;
+using plexus::testing::remove_sidecar;
 using plexus::testing::named_identity;
 using plexus::testing::k_sidecar_host;
 using plexus::testing::sidecar_present;
 using plexus::testing::native_broker;
+using plexus::shm::detail::ring_names;
 using values = std::vector<std::uint32_t>;
 
 // The slice of a registry entry that ring_lifetime's retired-name removal touches.
@@ -53,7 +55,7 @@ struct remover
 // while its lock is still held, then the release.
 void finish_retire(ring_view &retirer, const std::string &canonical)
 {
-    plexus::native::detail::unlink_sidecar(canonical);
+    remove_sidecar(canonical, retirer.ring.header().identity.load(std::memory_order_relaxed));
     retirer.control.release_all_slots();
     retirer.unmap();
 }
@@ -69,12 +71,13 @@ TEST_CASE("retired_name_identity a newcomer between a retirer's name removal and
     plexus::testing::leave_retire_to(retirer, bus);
     plexus::testing::retire_holding(retirer);
     REQUIRE(::shm_unlink(canonical.c_str()) == 0);
-    const std::uint64_t guard = sidecar_inode(canonical);
+    const std::uint64_t instance = retirer.ring.header().identity.load(std::memory_order_relaxed);
+    const std::uint64_t guard    = sidecar_inode(canonical, instance);
     {
         ring_holder newcomer{bus, retirer.fqn};
         CHECK(newcomer.acquire(ring_role::producer) == (k_sidecar_host ? acquire_result::failed : acquire_result::created));
         CHECK(newcomer.last_bound() == (k_sidecar_host ? acquire_bound::creator_alive : acquire_bound::none));
-        CHECK(sidecar_inode(canonical) == guard);
+        CHECK(sidecar_inode(canonical, instance) == guard);
         newcomer.release(ring_role::producer);
     }
     finish_retire(retirer, canonical);
@@ -103,6 +106,7 @@ TEST_CASE("retired_name_identity a remover that opened the sidecar before the re
     native_broker broker;
     std::optional<remover> late{std::in_place};
     REQUIRE(broker.attach(retirer.name, late->control) == plexus::shm::region_status::ok);
+    late->control.bind_instance(ring_names::identity_of(late->control.bytes()));
     REQUIRE(late->control.slot_held_elsewhere(plexus::shm::k_creator_slot));
 
     REQUIRE(::shm_unlink(canonical.c_str()) == 0);

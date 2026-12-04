@@ -111,13 +111,18 @@ void region_handle::release_all_slots() noexcept
         detail::release_all_slot_locks(m_fd, m_sidecar);
 }
 
+void region_handle::bind_instance(std::uint64_t instance) noexcept
+{
+    m_sidecar.instance = instance;
+}
+
 void region_handle::unlink_name() noexcept
 {
     if(m_name.empty())
         return;
     ::shm_unlink(m_name.c_str());
     if(m_sidecar.fd >= 0)
-        detail::unlink_sidecar(m_name);
+        detail::unlink_sidecar(m_name, m_sidecar.instance);
 }
 
 }

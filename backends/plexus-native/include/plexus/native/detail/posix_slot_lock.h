@@ -3,17 +3,20 @@
 
 #include "plexus/shm/slot_liveness.h"
 
+#include <array>
 #include <string>
 #include <cstdint>
 
 namespace plexus::native::detail {
 
 // Where the host's shared-memory descriptors take no record lock, a region's slot locks live on its sidecar lock file,
-// which the first slot call that needs it opens. `created` marks the handle whose exclusive create made the file.
+// which the first slot call that needs it opens. `created` marks the handle whose exclusive create made the file, and
+// `instance` names the ring instance whose lock file this is.
 struct sidecar_lock_file
 {
-    int fd       = -1;
-    bool created = false;
+    int fd                 = -1;
+    bool created           = false;
+    std::uint64_t instance = 0;
 };
 
 enum class record_probe : std::uint8_t
@@ -48,11 +51,13 @@ plexus::shm::slot_hold hold_sidecar_range(sidecar_lock_file &sidecar, const std:
 
 bool sidecar_slot_locked_elsewhere(sidecar_lock_file &sidecar, const std::string &canonical, std::uint32_t slot) noexcept;
 
+bool sidecar_path(const std::string &canonical, std::uint64_t instance, std::array<char, 1024> &path) noexcept;
+
 // The handle that created the sidecar removes the file first, while it holds every slot on it and the path still names it.
 void close_sidecar(sidecar_lock_file &sidecar, const std::string &canonical) noexcept;
 
-// Removes the region's sidecar lock file where the host uses one.
-void unlink_sidecar(const std::string &canonical) noexcept;
+// Removes the ring instance's sidecar lock file where the host uses one.
+void unlink_sidecar(const std::string &canonical, std::uint64_t instance) noexcept;
 
 }
 

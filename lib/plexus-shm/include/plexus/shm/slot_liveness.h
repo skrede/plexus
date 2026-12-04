@@ -28,9 +28,11 @@ constexpr std::uint32_t cursor_slot(std::uint32_t cursor_index) noexcept
 // A kernel proof per slot of a region that its holder is alive: the kernel drops the hold when the holder's process
 // dies. A holder takes the slot before it publishes the state the slot guards and releases it only after unpublishing
 // that state, so published state whose slot no other holder has belongs to a dead process. hold_all_slots takes every
-// slot in one step or none: held means no other holder has any slot of the region.
+// slot in one step or none: held means no other holder has any slot of the region. A handle's slots are keyed by the
+// ring instance it is bound to, and a handle bound to none takes no slot and proves no holder dead.
 template<typename H>
-concept slot_liveness = requires(H &handle, const H &probe, std::uint32_t slot) {
+concept slot_liveness = requires(H &handle, const H &probe, std::uint32_t slot, std::uint64_t instance) {
+    handle.bind_instance(instance);
     { handle.hold_slot(slot) } -> std::same_as<slot_hold>;
     handle.release_slot(slot);
     { probe.slot_held_elsewhere(slot) } -> std::same_as<bool>;

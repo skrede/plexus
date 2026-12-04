@@ -16,6 +16,10 @@ namespace {
 
 struct stub_region_handle
 {
+    void bind_instance(std::uint64_t) noexcept
+    {
+    }
+
     slot_hold hold_slot(std::uint32_t)
     {
         return slot_hold::held;

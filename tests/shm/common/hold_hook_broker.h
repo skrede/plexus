@@ -41,6 +41,11 @@ public:
         return m_inner.bytes();
     }
 
+    void bind_instance(std::uint64_t instance) noexcept
+    {
+        m_inner.bind_instance(instance);
+    }
+
     shm::slot_hold hold_slot(std::uint32_t slot)
     {
         if(m_hook && *m_hook)
