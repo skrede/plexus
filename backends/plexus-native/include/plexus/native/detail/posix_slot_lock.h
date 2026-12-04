@@ -5,6 +5,7 @@
 
 #include <array>
 #include <string>
+#include <cstddef>
 #include <cstdint>
 
 namespace plexus::native::detail {
@@ -51,6 +52,8 @@ plexus::shm::slot_hold hold_sidecar_range(sidecar_lock_file &sidecar, const std:
 
 bool sidecar_slot_locked_elsewhere(sidecar_lock_file &sidecar, const std::string &canonical, std::uint32_t slot) noexcept;
 
+bool sidecar_directory(std::array<char, 1024> &dir, std::size_t &used) noexcept;
+
 bool sidecar_path(const std::string &canonical, std::uint64_t instance, std::array<char, 1024> &path) noexcept;
 
 // The handle that created the sidecar removes the file first, while it holds every slot on it and the path still names it.
@@ -58,6 +61,10 @@ void close_sidecar(sidecar_lock_file &sidecar, const std::string &canonical) noe
 
 // Removes the ring instance's sidecar lock file where the host uses one.
 void unlink_sidecar(const std::string &canonical, std::uint64_t instance) noexcept;
+
+// Removes every lock file of the region's name that no holder has, each only while it holds every slot on it and the
+// path still names it.
+void sweep_sidecars(const std::string &canonical) noexcept;
 
 }
 

@@ -29,7 +29,8 @@ public:
     posix_shm_region_broker(posix_shm_region_broker &&)                 = delete;
     posix_shm_region_broker &operator=(posix_shm_region_broker &&)      = delete;
 
-    // On ok, `out` maps the new region; the name stays until something unlinks it.
+    // On ok, `out` maps the new region; the name stays until something unlinks it. A fresh create also removes the
+    // name's lock files no holder has.
     plexus::shm::region_status create(std::string_view name, std::size_t bytes, const plexus::shm::create_options &opts, region_handle &out);
 
     // The returned handle munmaps on release but never unlinks. Attach is the
@@ -37,7 +38,8 @@ public:
     // before opening; a false result returns denied.
     plexus::shm::region_status attach(std::string_view name, region_handle &out);
 
-    // Removes only the object a bare name maps to; handles already mapped stay valid.
+    // Removes the object a bare name maps to, then the name's lock files no holder has; handles already mapped stay
+    // valid.
     plexus::shm::region_status unlink(std::string_view name);
 
     void set_attach_policy(plexus::detail::move_only_function<bool(std::string_view)> policy);
