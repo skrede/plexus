@@ -37,6 +37,14 @@ void require_two_rekey_events(const std::vector<plexus::io::security_event> &sen
     }
 }
 
+std::vector<std::vector<std::byte>> numbered_frames(std::string_view payload, std::int32_t count)
+{
+    std::vector<std::vector<std::byte>> frames;
+    for(std::int32_t i = 0; i < count; ++i)
+        frames.push_back(make_frame(7, std::string{payload} + std::to_string(i)));
+    return frames;
+}
+
 }
 
 TEST_CASE("crypto.authenticated_channel round-trips across the 256-epoch boundary", "[crypto][authenticated_channel]")
@@ -103,4 +111,31 @@ TEST_CASE("crypto.authenticated_channel raises one rekey event per send-side epo
     REQUIRE_FALSE(closed);
     REQUIRE(followed.empty());
     require_two_rekey_events(sent);
+}
+
+// The receiver reads on after the close, so the frames that follow show which key and epoch the forged frame left.
+TEST_CASE("crypto.authenticated_channel a forged frame under the next epoch leaves the receive key and epoch in place", "[crypto][authenticated_channel]")
+{
+    wire_lower send_wire;
+    wire_lower recv_wire;
+    authenticated_channel<wire_lower> sender(send_wire, aead_cipher_id::chacha20_poly1305, fixed_keys(), 0, 2);
+    authenticated_channel<wire_lower> receiver(recv_wire, aead_cipher_id::chacha20_poly1305, swapped(fixed_keys()), 0, 2);
+    std::vector<std::vector<std::byte>> sealed;
+    std::vector<std::vector<std::byte>> delivered;
+    std::int32_t closes = 0;
+    send_wire.m_sink    = [&](std::span<const std::byte> b) { sealed.emplace_back(b.begin(), b.end()); };
+    receiver.on_data([&](std::span<const std::byte> f) { delivered.emplace_back(f.begin(), f.end()); });
+    receiver.on_protocol_close([&](plexus::wire::close_cause) { ++closes; });
+
+    const auto plain = numbered_frames("epoch-held-", 3);
+    for(const auto &frame : plain)
+        sender.send(frame);
+    REQUIRE(sender.send_epoch() == 1);
+    auto forged = sealed[2];
+    forged.back() ^= std::byte{0x01};
+
+    for(const auto &frame : {sealed[0], forged, sealed[1], sealed[2]})
+        recv_wire.feed(frame);
+    REQUIRE(closes == 1);
+    REQUIRE(delivered == plain);
 }
