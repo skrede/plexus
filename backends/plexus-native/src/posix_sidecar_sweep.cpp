@@ -4,12 +4,8 @@
 #include <dirent.h>
 #include <unistd.h>
 
-#include <sys/stat.h>
-
-#include <array>
 #include <memory>
 #include <string>
-#include <cstddef>
 #include <string_view>
 
 namespace plexus::native::detail {
@@ -56,20 +52,13 @@ void remove_unheld(int dir_fd, const char *name) noexcept
 
 void unlink_unheld(int dir_fd, const char *name, int fd) noexcept
 {
-    struct stat locked{};
-    struct stat named{};
-    if(set_record_lock(fd, 0, plexus::shm::k_liveness_slots) == plexus::shm::slot_hold::held && ::fstat(fd, &locked) == 0 && ::fstatat(dir_fd, name, &named, AT_SYMLINK_NOFOLLOW) == 0 &&
-       locked.st_dev == named.st_dev && locked.st_ino == named.st_ino)
+    if(set_record_lock(fd, 0, plexus::shm::k_liveness_slots) == plexus::shm::slot_hold::held && sidecar_names_inode(dir_fd, name, fd))
         ::unlinkat(dir_fd, name, 0);
 }
 
 void sweep_sidecars(const std::string &canonical) noexcept
 {
-    std::array<char, 1024> dir{};
-    std::size_t used = 0;
-    if(!sidecar_directory(dir, used))
-        return;
-    const int dir_fd = ::open(dir.data(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    const int dir_fd = open_sidecar_directory();
     if(dir_fd < 0)
         return;
     const std::unique_ptr<DIR, directory_closer> entries{::fdopendir(dir_fd)};

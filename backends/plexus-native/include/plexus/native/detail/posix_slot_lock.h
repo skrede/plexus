@@ -50,9 +50,18 @@ plexus::shm::slot_hold hold_sidecar_range(sidecar_lock_file &sidecar, const std:
 
 bool sidecar_slot_locked_elsewhere(sidecar_lock_file &sidecar, const std::string &canonical, std::uint32_t slot) noexcept;
 
+// The lock files' own directory, without a trailing slash.
 bool sidecar_directory(std::array<char, 1024> &dir, std::size_t &used) noexcept;
 
+// Creates the directory with mode 0700 on first use; -1 where the host keeps no lock files or the path does not name a
+// directory the user owns.
+int open_sidecar_directory() noexcept;
+
+bool sidecar_name(const std::string &canonical, std::uint64_t instance, std::array<char, 1024> &name) noexcept;
+
 bool sidecar_path(const std::string &canonical, std::uint64_t instance, std::array<char, 1024> &path) noexcept;
+
+bool sidecar_names_inode(int dir_fd, const char *name, int fd) noexcept;
 
 // Every closing handle tries the removal, so whichever holder closes last removes the file.
 void close_sidecar(sidecar_lock_file &sidecar, const std::string &canonical) noexcept;
