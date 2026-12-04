@@ -29,3 +29,9 @@ plexus_add_catch_test(test_node_psk_tls
 plexus_add_catch_test(test_node_psk_refusals
     SOURCES test_node_psk_refusals.cpp $<TARGET_OBJECTS:plexus-crypto>
     LINKS plexus::crypto plexus::plexus plexus::inproc plexus::discovery)
+
+# It runs the crypto tests' main(), which installs OpenSSL's allocator hooks before the library's first allocation.
+plexus_add_catch_test(test_node_psk_seal_failure
+    NO_MAIN
+    SOURCES test_node_psk_seal_failure.cpp ${PROJECT_SOURCE_DIR}/tests/crypto/test_seal_failure_main.cpp $<TARGET_OBJECTS:plexus-crypto>
+    LINKS plexus::crypto plexus::plexus plexus::inproc plexus::discovery)
