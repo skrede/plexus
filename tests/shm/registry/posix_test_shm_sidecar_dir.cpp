@@ -89,8 +89,8 @@ void require_refused(const char *tag, const std::filesystem::path &dir)
     CHECK(std::filesystem::is_empty(dir));
 }
 
-// The producer's release removes its lock file, so the directory is empty again on return.
-void require_minted(const char *tag, const std::filesystem::path &dir)
+// The producer's release removes its lock file, so the directory is empty again on return; `bypassed` stays empty.
+void require_minted(const char *tag, const std::filesystem::path &dir, const std::filesystem::path &bypassed = {})
 {
     wake_bus bus;
     ring_view view{lifetime_fqn(tag)};
@@ -101,6 +101,7 @@ void require_minted(const char *tag, const std::filesystem::path &dir)
     REQUIRE(::lstat(dir.c_str(), &st) == 0);
     CHECK(S_ISDIR(st.st_mode));
     CHECK((st.st_mode & 077) == 0);
+    CHECK((bypassed.empty() || std::filesystem::is_empty(bypassed)));
     producer.release(ring_role::producer);
 }
 
@@ -143,5 +144,22 @@ TEST_CASE("sidecar_dir a symlink put in place of the lock directory after its fi
     REQUIRE(::rename(aside.path().c_str(), aside.spare().c_str()) == 0);
     REQUIRE(::symlink(aside.spare().c_str(), aside.path().c_str()) == 0);
     require_refused("symlink_later", aside.spare());
+}
+
+TEST_CASE("sidecar_dir a lock directory removed after its first use is made again, private to the user", "[shm][sidecar_dir]")
+{
+    const lock_dir_aside aside;
+    require_minted("removed_first", aside.path());
+    REQUIRE(::rmdir(aside.path().c_str()) == 0);
+    require_minted("removed", aside.path());
+}
+
+TEST_CASE("sidecar_dir a lock directory replaced after its first use is followed to its replacement", "[shm][sidecar_dir]")
+{
+    const lock_dir_aside aside;
+    require_minted("replaced_first", aside.path());
+    REQUIRE(::rename(aside.path().c_str(), aside.spare().c_str()) == 0);
+    make_dir(aside.path(), 0700);
+    require_minted("replaced", aside.path(), aside.spare());
 }
 #endif
