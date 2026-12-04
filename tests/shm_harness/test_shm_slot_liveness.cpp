@@ -58,7 +58,6 @@ TEST_CASE("slot_liveness a slot another process holds reads held until that proc
     CHECK(region.hold_slot(slot) == slot_hold::held);
 }
 
-#if !defined(_WIN32)
 TEST_CASE("slot_liveness a region handle bound to no ring instance takes no slot and proves no holder dead", "[shm][slot_liveness]")
 {
     plexus::native::shm_region_broker broker;
@@ -70,7 +69,6 @@ TEST_CASE("slot_liveness a region handle bound to no ring instance takes no slot
     CHECK(region.hold_all_slots() == slot_hold::failed);
     CHECK(region.slot_held_elsewhere(plexus::shm::cursor_slot(0)));
 }
-#endif
 
 #if !defined(_WIN32)
 // Which proof the POSIX backend uses on this host: a lock on the region's own descriptor, or the sidecar lock file.
