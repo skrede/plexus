@@ -14,12 +14,9 @@ namespace plexus::native {
 
 class posix_shm_region_broker;
 
-// Move-only RAII owner of a single mapped shared-memory region. Every handle
-// munmaps on release and never removes the name; unlink_name does, leaving the
-// mapping valid. A moved-from handle nulls its fields so its
-// destructor no-ops. The base is page-aligned (mmap guarantees it), hence
-// >=8-aligned for the ring sub-allocator mapped over it. Slot holds are open-file-description locks on the handle's
-// own descriptor, so two handles are two holders even in one process.
+// A handle never removes its name; unlink_name does, leaving the mapping valid. The base is page-aligned, hence
+// 8-aligned for the ring mapped over it. Slot holds are open-file-description locks on the handle's own descriptor, so
+// two handles are two holders even in one process.
 class region_handle
 {
 public:
@@ -66,8 +63,7 @@ private:
 
     region_handle(int fd, void *base, std::size_t length, std::string name) noexcept;
 
-    // noexcept + idempotent: nulls the members so a second invocation (the
-    // move-assign path) does nothing.
+    // Idempotent: a second call does nothing.
     void reclaim() noexcept;
 };
 

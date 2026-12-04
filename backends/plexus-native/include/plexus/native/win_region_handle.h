@@ -13,12 +13,9 @@ namespace plexus::native {
 
 class win_shm_region_broker;
 
-// Move-only RAII owner of a single mapped shared-memory region on Windows. Every
-// handle unmaps the view and closes the file-mapping handle on release; a
-// moved-from handle nulls its fields so its destructor no-ops. A named mapping
-// auto-frees on last-handle-close, so there is no create/attach unlink split. The
-// native HANDLEs are held as void* to keep <windows.h> out of this header. A slot
-// hold is a named mutex per slot whose only long-lived handle this handle keeps.
+// A named mapping is freed with its last handle, so there is no create/attach unlink split. The native HANDLEs are
+// held as void* to keep <windows.h> out of this header. A slot hold is a named mutex per slot whose only long-lived
+// handle this handle keeps.
 class win_region_handle
 {
 public:
@@ -65,8 +62,7 @@ private:
 
     win_region_handle(void *mapping, void *base, std::size_t length, std::string name) noexcept;
 
-    // noexcept + idempotent: nulls the members so a second invocation (the
-    // move-assign path) does nothing.
+    // Idempotent: a second call does nothing.
     void reclaim() noexcept;
 };
 
