@@ -28,10 +28,9 @@ bool open_sidecar(const std::string &canonical, sidecar_lock_file &sidecar) noex
     constexpr int flags = O_RDWR | O_CLOEXEC | O_NOFOLLOW;
     for(std::uint32_t attempt = 0; attempt < k_sidecar_attempts; ++attempt)
     {
-        sidecar.fd      = ::open(path.data(), flags | O_CREAT | O_EXCL, 0600);
-        sidecar.created = sidecar.fd >= 0;
-        if(sidecar.created || errno != EEXIST)
-            return sidecar.created;
+        sidecar.fd = ::open(path.data(), flags | O_CREAT | O_EXCL, 0600);
+        if(sidecar.fd >= 0 || errno != EEXIST)
+            return sidecar.fd >= 0;
         sidecar.fd = ::open(path.data(), flags);
         if(sidecar.fd >= 0 || errno != ENOENT)
             return sidecar.fd >= 0;
@@ -53,8 +52,7 @@ bool sidecar_names_inode(const sidecar_lock_file &sidecar, const std::string &ca
 void drop_sidecar(sidecar_lock_file &sidecar) noexcept
 {
     ::close(sidecar.fd);
-    sidecar.fd      = -1;
-    sidecar.created = false;
+    sidecar.fd = -1;
 }
 
 }
@@ -125,8 +123,9 @@ void close_sidecar(sidecar_lock_file &sidecar, const std::string &canonical) noe
 {
     if(sidecar.fd < 0)
         return;
-    if(sidecar.created && set_record_lock(sidecar.fd, 0, plexus::shm::k_liveness_slots) == slot_hold::held && sidecar_names_inode(sidecar, canonical))
-        unlink_sidecar(canonical, sidecar.instance);
+    std::array<char, 1024> path{};
+    if(sidecar_path(canonical, sidecar.instance, path))
+        unlink_unheld(AT_FDCWD, path.data(), sidecar.fd);
     drop_sidecar(sidecar);
 }
 

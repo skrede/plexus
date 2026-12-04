@@ -11,12 +11,10 @@
 namespace plexus::native::detail {
 
 // Where the host's shared-memory descriptors take no record lock, a region's slot locks live on its sidecar lock file,
-// which the first slot call that needs it opens. `created` marks the handle whose exclusive create made the file, and
-// `instance` names the ring instance whose lock file this is.
+// which the first slot call that needs it opens; `instance` names the ring instance whose lock file this is.
 struct sidecar_lock_file
 {
     int fd                 = -1;
-    bool created           = false;
     std::uint64_t instance = 0;
 };
 
@@ -56,14 +54,17 @@ bool sidecar_directory(std::array<char, 1024> &dir, std::size_t &used) noexcept;
 
 bool sidecar_path(const std::string &canonical, std::uint64_t instance, std::array<char, 1024> &path) noexcept;
 
-// The handle that created the sidecar removes the file first, while it holds every slot on it and the path still names it.
+// Every closing handle tries the removal, so whichever holder closes last removes the file.
 void close_sidecar(sidecar_lock_file &sidecar, const std::string &canonical) noexcept;
 
 // Removes the ring instance's sidecar lock file where the host uses one.
 void unlink_sidecar(const std::string &canonical, std::uint64_t instance) noexcept;
 
-// Removes every lock file of the region's name that no holder has, each only while it holds every slot on it and the
-// path still names it.
+// Unlinks `name` only while `fd`, open on it, holds every slot, so no other description holds any, and the name still
+// names the locked inode. The caller closes `fd` next, so nothing runs under the hold after the unlink.
+void unlink_unheld(int dir_fd, const char *name, int fd) noexcept;
+
+// Removes every lock file of the region's name that no holder has, each under unlink_unheld's proof.
 void sweep_sidecars(const std::string &canonical) noexcept;
 
 }

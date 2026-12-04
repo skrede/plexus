@@ -43,21 +43,24 @@ bool names_lock_file(std::string_view entry, std::string_view base) noexcept
     return rest.size() == 20 && rest.front() == '.' && rest.ends_with(".lk") && lower_hex(rest.substr(1, 16));
 }
 
-// The creator's own removal proof: every slot in one lock, so no other description holds any, and the path still names
-// the locked inode. Nothing runs under the hold after the unlink.
 void remove_unheld(int dir_fd, const char *name) noexcept
 {
     const int fd = ::openat(dir_fd, name, O_RDWR | O_CLOEXEC | O_NOFOLLOW);
     if(fd < 0)
         return;
+    unlink_unheld(dir_fd, name, fd);
+    ::close(fd);
+}
+
+}
+
+void unlink_unheld(int dir_fd, const char *name, int fd) noexcept
+{
     struct stat locked{};
     struct stat named{};
     if(set_record_lock(fd, 0, plexus::shm::k_liveness_slots) == plexus::shm::slot_hold::held && ::fstat(fd, &locked) == 0 && ::fstatat(dir_fd, name, &named, AT_SYMLINK_NOFOLLOW) == 0 &&
        locked.st_dev == named.st_dev && locked.st_ino == named.st_ino)
         ::unlinkat(dir_fd, name, 0);
-    ::close(fd);
-}
-
 }
 
 void sweep_sidecars(const std::string &canonical) noexcept
