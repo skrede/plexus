@@ -3,16 +3,20 @@
 #include "plexus/tls/tls_channel.h"
 #include "plexus/tls/dtls_channel.h"
 
+#include "plexus/io/security_event.h"
 #include "plexus/io/sealable_channel.h"
 #include "plexus/io/recording_channel.h"
 
 #include "plexus/wire/handshake.h"
+
+#include "plexus/crypto/key_schedule.h"
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <span>
 #include <string>
 #include <cstddef>
+#include <cstdint>
 
 using namespace sealing_channel_fixture;
 
@@ -85,4 +89,26 @@ TEST_CASE("crypto.sealing_channel refuses a cipher other than ChaCha20-Poly1305"
     rig.m_channel.send(frame);
     CHECK(rig.m_inner.m_last == frame);
     CHECK(rig.m_channel.engage(keys_of(fixed_keys())));
+}
+
+TEST_CASE("crypto.sealing_channel forwards its sealed channel's rekey event, bound before or after it engaged", "[crypto][sealing_channel]")
+{
+    using plexus::crypto::k_rekey_message_threshold;
+    using plexus::io::security_kind;
+    sealed_rig rig("inproc");
+    std::int32_t first  = 0;
+    std::int32_t second = 0;
+    rig.m_channel.on_security([&](const plexus::io::security_event &ev) { first += ev.kind == security_kind::rekey ? 1 : 0; });
+    REQUIRE(rig.m_channel.engage(keys_of(fixed_keys())));
+
+    const auto frame = make_frame(1, "");
+    for(std::uint64_t i = 0; i <= k_rekey_message_threshold; ++i)
+        rig.m_channel.send(frame);
+    REQUIRE(first == 1);
+
+    rig.m_channel.on_security([&](const plexus::io::security_event &ev) { second += ev.kind == security_kind::rekey ? 1 : 0; });
+    for(std::uint64_t i = 0; i < k_rekey_message_threshold; ++i)
+        rig.m_channel.send(frame);
+    REQUIRE(second == 1);
+    REQUIRE(first == 1);
 }

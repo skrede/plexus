@@ -13,6 +13,7 @@
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
 #include "plexus/io/byte_channel.h"
+#include "plexus/io/security_event.h"
 #include "plexus/io/sealable_channel.h"
 #include "plexus/io/polymorphic_byte_channel.h"
 
@@ -48,6 +49,7 @@ public:
             , m_sealed()
             , m_on_protocol_close_cb()
             , m_on_data_cb()
+            , m_on_security_cb()
     {
         wire_inner();
     }
@@ -72,6 +74,7 @@ public:
         m_sealed.emplace(m_relay, aead_cipher_id::chacha20_poly1305, derived_keys{.k_send = keys.send, .k_recv = keys.recv});
         m_sealed->on_data([this](std::span<const std::byte> bytes) { deliver_up(bytes); });
         m_sealed->on_protocol_close([this](wire::close_cause cause) { protocol_close_up(cause); });
+        m_sealed->on_security(std::move(m_on_security_cb));
         return true;
     }
 
@@ -103,6 +106,14 @@ public:
     void on_protocol_close(plexus::detail::move_only_function<void(wire::close_cause)> cb)
     {
         m_on_protocol_close_cb = std::move(cb);
+    }
+
+    void on_security(plexus::detail::move_only_function<void(const io::security_event &)> cb)
+    {
+        if(m_sealed)
+            m_sealed->on_security(std::move(cb));
+        else
+            m_on_security_cb = std::move(cb);
     }
 
     std::size_t backpressured() const
@@ -149,6 +160,7 @@ private:
     std::optional<authenticated_channel<detail::sealing_relay<Inner>>> m_sealed;
     plexus::detail::move_only_function<void(wire::close_cause)> m_on_protocol_close_cb;
     plexus::detail::move_only_function<void(std::span<const std::byte>)> m_on_data_cb;
+    plexus::detail::move_only_function<void(const io::security_event &)> m_on_security_cb;
 
     // Decided per delivery, so a sealed frame that shares a read with the frame whose handler engaged is opened.
     void wire_inner()

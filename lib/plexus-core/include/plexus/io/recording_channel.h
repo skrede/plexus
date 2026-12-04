@@ -2,6 +2,7 @@
 #define HPP_GUARD_PLEXUS_IO_RECORDING_CHANNEL_H
 
 #include "plexus/io/byte_channel.h"
+#include "plexus/io/security_event.h"
 #include "plexus/io/sealable_channel.h"
 #include "plexus/io/polymorphic_byte_channel.h"
 
@@ -111,6 +112,12 @@ public:
         requires requires(Lower &l, plexus::detail::move_only_function<void(const detail::drop_event &)> c) { l.on_drop(std::move(c)); }
     {
         m_lower->on_drop(std::move(cb));
+    }
+
+    void on_security(plexus::detail::move_only_function<void(const security_event &)> cb)
+        requires requires(Lower &l, plexus::detail::move_only_function<void(const security_event &)> c) { l.on_security(std::move(c)); }
+    {
+        m_lower->on_security(std::move(cb));
     }
 
     bool engage(const security::session_keys &keys)
