@@ -32,6 +32,8 @@ std::wstring slot_name(const std::string &canonical, std::uint64_t instance, std
 plexus::shm::slot_hold create_slot_mutex(const std::string &canonical, std::uint64_t instance, std::uint32_t slot, void *&out_mutex)
 {
     win_owner_only_security security;
+    if(security.get() == nullptr)
+        return plexus::shm::slot_hold::failed;
     HANDLE h = ::CreateMutexW(security.get(), FALSE, slot_name(canonical, instance, slot).c_str());
     if(h == nullptr)
         return ::GetLastError() == ERROR_ACCESS_DENIED ? plexus::shm::slot_hold::busy : plexus::shm::slot_hold::failed;

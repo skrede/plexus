@@ -25,6 +25,8 @@ shm_error create_section(const std::string &canonical, std::size_t length, HANDL
 {
     const std::wstring wname = widen(canonical);
     detail::win_owner_only_security security;
+    if(security.get() == nullptr)
+        return detail::map_last_error(security.error());
     const auto wide = static_cast<std::uint64_t>(length);
     HANDLE h        = ::CreateFileMappingW(INVALID_HANDLE_VALUE, security.get(), PAGE_READWRITE, static_cast<DWORD>(wide >> 32), static_cast<DWORD>(wide & 0xFFFFFFFFu), wname.c_str());
     if(h == nullptr)
