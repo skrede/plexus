@@ -48,12 +48,19 @@ inline std::filesystem::path confstr_dir(int which)
     return std::filesystem::path(dir.data());
 }
 
+// Makes the lock directory as the library would, so a plant may come before the library's first lock file.
+inline int plant(const std::filesystem::path &path)
+{
+    ::mkdir(path.parent_path().c_str(), 0700);
+    return ::open(path.c_str(), O_CREAT | O_EXCL | O_RDWR | O_CLOEXEC, 0600);
+}
+
 // A lock file planted from outside the protocol, removed when the case ends however it ends.
 struct planted_file
 {
     explicit planted_file(std::filesystem::path where)
             : path(std::move(where))
-            , fd(::open(path.c_str(), O_CREAT | O_EXCL | O_RDWR | O_CLOEXEC, 0600))
+            , fd(plant(path))
     {
         REQUIRE(fd >= 0);
     }
@@ -76,11 +83,11 @@ struct planted_file
 
 inline std::filesystem::path sidecar_dir()
 {
-#if defined(__APPLE__)
-    return confstr_dir(_CS_DARWIN_USER_CACHE_DIR);
-#else
-    return {};
-#endif
+    std::array<char, 1024> dir{};
+    std::size_t used = 0;
+    const bool found = plexus::native::detail::sidecar_directory(dir, used);
+    REQUIRE(found == k_sidecar_host);
+    return found ? std::filesystem::path(dir.data()) : std::filesystem::path{};
 }
 
 // Any lock file of the name: the name-keyed one or a ring instance's.
@@ -90,7 +97,10 @@ inline bool sidecar_present(const std::string &canonical)
     if(dir.empty())
         return false;
     const std::string base = canonical.substr(1) + ".";
-    for(const std::filesystem::directory_entry &entry : std::filesystem::directory_iterator(dir))
+    std::error_code ec;
+    std::filesystem::directory_iterator entries(dir, ec);
+    REQUIRE((!ec || ec == std::errc::no_such_file_or_directory));
+    for(const std::filesystem::directory_entry &entry : entries)
     {
         const std::string file = entry.path().filename().string();
         if(file.starts_with(base) && file.ends_with(".lk"))

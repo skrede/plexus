@@ -17,6 +17,7 @@
 #include <string>
 #include <cstdint>
 #include <filesystem>
+#include <system_error>
 
 namespace {
 
@@ -48,6 +49,11 @@ using plexus::testing::planted_file;
 
 // An instance no ring draws in practice.
 constexpr std::uint64_t k_planted = 0x70'6c'61'6e'74'65'64ull;
+
+std::filesystem::path lock_dir()
+{
+    return confstr_dir(_CS_DARWIN_USER_CACHE_DIR) / "plexus-locks";
+}
 #endif
 
 }
@@ -87,7 +93,8 @@ TEST_CASE("sidecar_leak a held ring keeps its sidecar lock file in the per-user 
         CHECK(sidecar_present(canonical) == k_sidecar_host);
 #if defined(__APPLE__)
         const std::filesystem::path file = sidecar_file(canonical, producer.bound_identity());
-        CHECK(std::filesystem::equivalent(file.parent_path(), confstr_dir(_CS_DARWIN_USER_CACHE_DIR)));
+        std::error_code ec;
+        CHECK(std::filesystem::equivalent(file.parent_path(), lock_dir(), ec));
         CHECK_FALSE(std::filesystem::exists(confstr_dir(_CS_DARWIN_USER_TEMP_DIR) / file.filename()));
 #endif
         producer.release(ring_role::producer);
@@ -164,5 +171,23 @@ TEST_CASE("sidecar_leak the last of two holders of a retired instance to close r
     CHECK(std::filesystem::exists(file));
     stale[1] = native_broker::region_handle{};
     CHECK_FALSE(std::filesystem::exists(file));
+}
+
+TEST_CASE("sidecar_leak the lock files live in a directory of their own, and a sweep leaves the cache directory alone", "[shm][sidecar_leak]")
+{
+    wake_bus bus;
+    ring_view view{lifetime_fqn("lock_dir")};
+    const std::string canonical = canonical_of(view.name);
+    const planted_file foreign{confstr_dir(_CS_DARWIN_USER_CACHE_DIR) / sidecar_file(canonical, k_planted).filename()};
+    {
+        ring_holder producer{bus, view.fqn};
+        REQUIRE(producer.acquire(ring_role::producer) == acquire_result::created);
+        const std::filesystem::path file = sidecar_file(canonical, producer.bound_identity());
+        std::error_code ec;
+        CHECK(std::filesystem::exists(file));
+        CHECK(std::filesystem::equivalent(file.parent_path(), lock_dir(), ec));
+        producer.release(ring_role::producer);
+    }
+    CHECK(std::filesystem::exists(foreign.path));
 }
 #endif
