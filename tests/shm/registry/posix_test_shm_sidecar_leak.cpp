@@ -10,17 +10,10 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include <fcntl.h>
-#include <unistd.h>
-
-#include <array>
 #include <atomic>
 #include <string>
-#include <cstddef>
 #include <cstdint>
-#include <utility>
 #include <filesystem>
-#include <system_error>
 
 namespace {
 
@@ -45,42 +38,11 @@ constexpr acquire_bound k_newcomer_bound   = k_sidecar_host ? acquire_bound::non
 
 #if defined(__APPLE__)
 using plexus::testing::sidecar_dir;
+using plexus::testing::confstr_dir;
+using plexus::testing::planted_file;
 
 // An instance no ring draws in practice.
 constexpr std::uint64_t k_planted = 0x70'6c'61'6e'74'65'64ull;
-
-std::filesystem::path confstr_dir(int which)
-{
-    std::array<char, 1024> dir{};
-    const std::size_t counted = ::confstr(which, dir.data(), dir.size());
-    REQUIRE((counted > 1 && counted <= dir.size()));
-    return std::filesystem::path(dir.data());
-}
-
-// A lock file planted from outside the protocol, removed when the case ends however it ends.
-struct planted_file
-{
-    explicit planted_file(std::filesystem::path where)
-            : path(std::move(where))
-            , fd(::open(path.c_str(), O_CREAT | O_EXCL | O_RDWR | O_CLOEXEC, 0600))
-    {
-        REQUIRE(fd >= 0);
-    }
-
-    ~planted_file()
-    {
-        if(fd >= 0)
-            ::close(fd);
-        std::error_code ec;
-        std::filesystem::remove(path, ec);
-    }
-
-    planted_file(const planted_file &)            = delete;
-    planted_file &operator=(const planted_file &) = delete;
-
-    std::filesystem::path path;
-    int fd;
-};
 #endif
 
 }
