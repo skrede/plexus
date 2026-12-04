@@ -50,6 +50,9 @@ public:
             , m_send_epoch(initial_epoch)
             , m_recv_epoch(initial_epoch)
             , m_rekey_threshold(rekey_threshold)
+            , m_send_seq(0)
+            , m_replay_dropped(0)
+            , m_tamper_dropped(0)
             , m_on_security_cb()
     {
         wire_lower();
@@ -158,10 +161,10 @@ private:
     std::uint32_t m_send_epoch;
     std::uint32_t m_recv_epoch;
     std::uint64_t m_rekey_threshold;
-    std::uint64_t m_send_seq{0};
+    std::uint64_t m_send_seq;
     datagram::anti_replay_window<> m_window;
-    std::size_t m_replay_dropped{0};
-    std::size_t m_tamper_dropped{0};
+    std::size_t m_replay_dropped;
+    std::size_t m_tamper_dropped;
     std::vector<std::byte> m_seal_scratch;
     std::vector<std::byte> m_open_scratch;
     std::vector<std::byte> m_send_frame;
