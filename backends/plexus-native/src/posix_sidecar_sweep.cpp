@@ -58,7 +58,9 @@ void unlink_unheld(int dir_fd, const char *name, int fd) noexcept
 
 void sweep_sidecars(const std::string &canonical) noexcept
 {
-    const int dir_fd = open_sidecar_directory();
+    const std::shared_ptr<const sidecar_directory_fd> shared = shared_sidecar_directory();
+    // readdir moves a position that belongs to the open file description, so the sweep reads through one of its own.
+    const int dir_fd = shared ? ::openat(shared->get(), ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC) : -1;
     if(dir_fd < 0)
         return;
     const std::unique_ptr<DIR, directory_closer> entries{::fdopendir(dir_fd)};

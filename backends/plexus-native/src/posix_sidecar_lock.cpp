@@ -7,6 +7,7 @@
 
 #include <array>
 #include <cerrno>
+#include <memory>
 
 namespace plexus::native::detail {
 
@@ -20,25 +21,16 @@ class sidecar_place
 {
 public:
     sidecar_place(const std::string &canonical, std::uint64_t instance) noexcept
-            : m_dir(-1)
-            , m_name()
+            : m_name()
+            , m_dir()
     {
         if(sidecar_name(canonical, instance, m_name))
-            m_dir = open_sidecar_directory();
+            m_dir = shared_sidecar_directory();
     }
-
-    ~sidecar_place()
-    {
-        if(m_dir >= 0)
-            ::close(m_dir);
-    }
-
-    sidecar_place(const sidecar_place &)            = delete;
-    sidecar_place &operator=(const sidecar_place &) = delete;
 
     int dir() const noexcept
     {
-        return m_dir;
+        return m_dir ? m_dir->get() : -1;
     }
 
     const char *name() const noexcept
@@ -47,8 +39,8 @@ public:
     }
 
 private:
-    int m_dir;
     std::array<char, 1024> m_name;
+    std::shared_ptr<const sidecar_directory_fd> m_dir;
 };
 
 // O_NOFOLLOW refuses a planted symlink, and an exclusive create never follows one.

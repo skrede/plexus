@@ -4,6 +4,7 @@
 #include "plexus/shm/slot_liveness.h"
 
 #include <array>
+#include <memory>
 #include <string>
 #include <cstddef>
 #include <cstdint>
@@ -53,9 +54,27 @@ bool sidecar_slot_locked_elsewhere(sidecar_lock_file &sidecar, const std::string
 // The lock files' own directory, without a trailing slash.
 bool sidecar_directory(std::array<char, 1024> &dir, std::size_t &used) noexcept;
 
-// Creates the directory with mode 0700 on first use; -1 where the host keeps no lock files or the path does not name a
-// directory the user owns that no one else can reach.
-int open_sidecar_directory() noexcept;
+// An open descriptor on the lock files' directory, closed by its last owner.
+class sidecar_directory_fd
+{
+public:
+    explicit sidecar_directory_fd(int fd) noexcept;
+
+    ~sidecar_directory_fd();
+
+    sidecar_directory_fd(const sidecar_directory_fd &)            = delete;
+    sidecar_directory_fd &operator=(const sidecar_directory_fd &) = delete;
+
+    int get() const noexcept;
+
+private:
+    int m_fd;
+};
+
+// Opened once per process and shared, and created with mode 0700 when absent. Each call first checks that the path still
+// names that directory and that it is still private to the user, and opens the path afresh when it names another; null
+// where the host keeps no lock files or the path does not name a directory the user owns that no one else can reach.
+std::shared_ptr<const sidecar_directory_fd> shared_sidecar_directory() noexcept;
 
 bool sidecar_name(const std::string &canonical, std::uint64_t instance, std::array<char, 1024> &name) noexcept;
 
