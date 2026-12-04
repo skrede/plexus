@@ -45,9 +45,6 @@ using plexus::shm::detail::ring_lifetime;
 using values        = std::vector<std::uint32_t>;
 using hooked_holder = plexus::testing::basic_ring_holder<plexus::testing::hold_hook_broker<plexus::testing::native_broker>>;
 
-// Where a sidecar lock file carries the slots, the successor's creator lock sits in the sidecar the late take meets.
-constexpr acquire_bound k_late_take_bound = plexus::testing::k_sidecar_host ? acquire_bound::creator_alive : acquire_bound::transient_join;
-
 // The name is removed and created afresh by another ring, which is retired in turn; its identity is returned.
 std::uint64_t retire_successor(ring_view &view)
 {
@@ -179,7 +176,7 @@ TEST_CASE("retired_name_identity an adopter whose dead minter's name another pro
     const acquire_result adopted = adopter.acquire(ring_role::producer);
     INFO("adopter bound " << static_cast<int>(adopter.last_bound()));
     CHECK(adopted == acquire_result::failed);
-    CHECK(adopter.last_bound() == k_late_take_bound);
+    CHECK(adopter.last_bound() == acquire_bound::transient_join);
     CHECK(view.named());
 
     ring_holder reader{bus, view.fqn};

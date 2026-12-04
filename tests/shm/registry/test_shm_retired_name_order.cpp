@@ -62,8 +62,7 @@ void finish_retire(ring_view &retirer, const std::string &canonical)
 
 }
 
-TEST_CASE("retired_name_identity a newcomer between a retirer's name removal and its sidecar removal is refused on a sidecar host, and the next acquire engages",
-          "[shm][retired_name_identity]")
+TEST_CASE("retired_name_identity a newcomer between a retirer's name removal and its sidecar removal mints its own ring, and the next acquire engages", "[shm][retired_name_identity]")
 {
     wake_bus bus;
     ring_view retirer{lifetime_fqn("retired_order")};
@@ -75,11 +74,12 @@ TEST_CASE("retired_name_identity a newcomer between a retirer's name removal and
     const std::uint64_t guard    = sidecar_inode(canonical, instance);
     {
         ring_holder newcomer{bus, retirer.fqn};
-        CHECK(newcomer.acquire(ring_role::producer) == (k_sidecar_host ? acquire_result::failed : acquire_result::created));
-        CHECK(newcomer.last_bound() == (k_sidecar_host ? acquire_bound::creator_alive : acquire_bound::none));
+        CHECK(newcomer.acquire(ring_role::producer) == acquire_result::created);
+        CHECK(newcomer.last_bound() == acquire_bound::none);
         CHECK(sidecar_inode(canonical, instance) == guard);
         newcomer.release(ring_role::producer);
     }
+    CHECK_FALSE(retirer.named());
     finish_retire(retirer, canonical);
 
     ring_holder publisher{bus, retirer.fqn};
@@ -123,4 +123,53 @@ TEST_CASE("retired_name_identity a remover that opened the sidecar before the re
     publisher.release(ring_role::producer);
     CHECK_FALSE(retirer.named());
     CHECK_FALSE(sidecar_present(canonical));
+}
+
+// The stale handle opens its lock file only at its first slot call, after the retirer removed the one it would have shared.
+TEST_CASE("retired_name_identity a fresh mint is not refused by a holder of the retired instance's creator slot", "[shm][retired_name_identity]")
+{
+    wake_bus bus;
+    ring_view view{lifetime_fqn("retired_stale_mint")};
+    ring_holder first{bus, view.fqn};
+    REQUIRE(first.acquire(ring_role::producer) == acquire_result::created);
+    native_broker broker;
+    native_broker::region_handle stale;
+    REQUIRE(broker.attach(view.name, stale) == plexus::shm::region_status::ok);
+    stale.bind_instance(ring_names::identity_of(stale.bytes()));
+    first.release(ring_role::producer);
+    REQUIRE_FALSE(view.named());
+    REQUIRE(stale.hold_slot(plexus::shm::k_creator_slot) == plexus::shm::slot_hold::held);
+
+    ring_holder second{bus, view.fqn};
+    const acquire_result got = second.acquire(ring_role::producer);
+    CHECK(got == acquire_result::created);
+    CHECK(second.last_bound() == acquire_bound::none);
+    stale.release_slot(plexus::shm::k_creator_slot);
+    stale = native_broker::region_handle{};
+    if(got != acquire_result::failed)
+        second.release(ring_role::producer);
+    CHECK_FALSE(view.named());
+    CHECK_FALSE(sidecar_present(canonical_of(view.name)));
+}
+
+TEST_CASE("retired_name_identity a last release removes the live ring's name while a holder of the retired instance has a slot", "[shm][retired_name_identity]")
+{
+    wake_bus bus;
+    ring_view view{lifetime_fqn("retired_stale_close")};
+    ring_holder first{bus, view.fqn};
+    REQUIRE(first.acquire(ring_role::producer) == acquire_result::created);
+    native_broker broker;
+    native_broker::region_handle stale;
+    REQUIRE(broker.attach(view.name, stale) == plexus::shm::region_status::ok);
+    stale.bind_instance(ring_names::identity_of(stale.bytes()));
+    first.release(ring_role::producer);
+    REQUIRE_FALSE(view.named());
+
+    REQUIRE(first.acquire(ring_role::producer) == acquire_result::created);
+    REQUIRE(stale.hold_slot(plexus::shm::cursor_slot(0)) == plexus::shm::slot_hold::held);
+    first.release(ring_role::producer);
+    CHECK_FALSE(view.named());
+    stale.release_slot(plexus::shm::cursor_slot(0));
+    stale = native_broker::region_handle{};
+    CHECK_FALSE(sidecar_present(canonical_of(view.name)));
 }

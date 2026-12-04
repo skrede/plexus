@@ -1,7 +1,6 @@
 #include "bus_notifier.h"
 #include "lifetime_rig.h"
 #include "minter_entry.h"
-#include "sidecar_probe.h"
 #include "hold_hook_broker.h"
 
 #include "plexus/shm/detail/shm_ring_names.h"
@@ -37,13 +36,6 @@ using plexus::shm::detail::ring_names;
 using values        = std::vector<std::uint32_t>;
 using hooked_holder = plexus::testing::basic_ring_holder<plexus::testing::hold_hook_broker<native_broker>>;
 
-// Where a sidecar lock file carries the slots, the adopter's new region shares the path's sidecar, so its creator lock
-// refuses the minter the slot; where the region's own locks carry them, the minter takes the retired region's slot.
-constexpr acquire_bound k_minter_bound = plexus::testing::k_sidecar_host ? acquire_bound::creator_alive : acquire_bound::transient_join;
-
-// Where a sidecar lock file carries the slots, the successor's creator lock refuses the late take before any slab create.
-constexpr acquire_bound k_failed_mint_bound = plexus::testing::k_sidecar_host ? acquire_bound::creator_alive : acquire_bound::os_allocator;
-
 }
 
 // The producer's mint, driven step by step: its exclusive create of the control region, then a second producer's whole
@@ -66,7 +58,7 @@ TEST_CASE("mint_takeover a minter whose unstamped ring an adopter recreated leav
     CHECK(adopter.send(7) == loan_status::ok);
     CHECK(reader.received() == values{7});
     CHECK(minted == acquire_result::failed);
-    CHECK(failure.bound == k_minter_bound);
+    CHECK(failure.bound == acquire_bound::transient_join);
     reader.release(ring_role::consumer);
     adopter.release(ring_role::producer);
     release_minter(minter);
@@ -127,7 +119,7 @@ TEST_CASE("mint_takeover a minter whose control name another producer took over 
                 REQUIRE(successor.acquire(ring_role::producer) == acquire_result::created);
             });
     REQUIRE(minter.acquire(ring_role::producer) == acquire_result::failed);
-    CHECK(minter.last_bound() == k_failed_mint_bound);
+    CHECK(minter.last_bound() == acquire_bound::os_allocator);
     CHECK(view.named());
 
     ring_holder reader{bus, view.fqn};
