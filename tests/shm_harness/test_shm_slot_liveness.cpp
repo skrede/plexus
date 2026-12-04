@@ -24,9 +24,6 @@
     #include <cerrno>
 #endif
 
-// The slot liveness proof seen from another process on every platform: a slot a child holds reads held while the child
-// lives and free once it is killed.
-
 namespace {
 
 using namespace shm_harness;

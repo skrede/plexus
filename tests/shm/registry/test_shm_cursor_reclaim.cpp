@@ -27,9 +27,6 @@
 #include <cstdint>
 #include <utility>
 
-// A producer reclaims, on a congested reliable send, the cursor of a consumer whose process is gone, proven by the
-// cursor's slot lock on the region; a live consumer, however slow, and the producer's own cursor keep theirs.
-
 namespace {
 
 using plexus::shm::ring_role;

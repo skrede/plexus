@@ -10,17 +10,10 @@
 #include <utility>
 #include <string_view>
 
-// The two core seams (region_broker + notifier) the shared-memory backend and the
-// reactor bridge satisfy. These stub models prove the concepts are SATISFIABLE
-// (the surface a backend must present is correct and self-consistent) and that the
-// notifier's drain is a move-only callback, with NO POSIX/asio in the core TU.
-
 using namespace plexus::shm;
 
 namespace {
 
-// A minimal in-memory broker stub satisfying region_broker: it carries an associated region_handle with the slot
-// liveness surface and presents the create/attach/set_attach_policy surface.
 struct stub_region_handle
 {
     slot_hold hold_slot(std::uint32_t)
@@ -77,8 +70,6 @@ struct stub_broker
     plexus::detail::move_only_function<bool(std::string_view)> m_policy;
 };
 
-// A minimal notifier stub: signal bumps a counter, arm stores the move-only drain,
-// disarm clears it.
 struct stub_notifier
 {
     void signal()
@@ -138,7 +129,6 @@ TEST_CASE("seams: a stub notifier satisfies notifier and carries a move-only dra
     n.arm(0, [&] { ++drained; });
     REQUIRE(n.m_drain);
 
-    // The drain is move-only: invoking it through the stub runs the callback.
     n.m_drain();
     REQUIRE(drained == 1);
 
