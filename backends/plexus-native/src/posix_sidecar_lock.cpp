@@ -16,7 +16,6 @@ using plexus::shm::slot_hold;
 
 constexpr std::uint32_t k_sidecar_attempts = 4;
 
-// The lock directory, opened for one slot operation, and the ring instance's lock file name in it.
 class sidecar_place
 {
 public:

@@ -32,10 +32,9 @@ bool find_or_make(const char *dir, struct stat &st) noexcept
 
 }
 
-// The lock files live in the per-user cache directory, which only a safe boot clears: $TMPDIR can be redirected, and the
-// confstr man page lets the system remove a temporary-directory file not accessed for three days, which a lock file never
-// is, even while held. They get a directory of their own there, never removed, so a sweep reads only lock files. A
-// crash-left lock file of a name no one acquires again stays until that safe boot, and a reboot ends every region it could guard.
+// The per-user cache directory, not $TMPDIR: $TMPDIR can be redirected, and confstr(3) lets the system remove a temporary
+// file unaccessed for three days, which a held lock file never is. The lock files get a never-removed directory of their
+// own there, so a sweep reads only lock files.
 bool sidecar_directory(std::array<char, 1024> &dir, std::size_t &used) noexcept
 {
 #if defined(__APPLE__)
