@@ -34,6 +34,7 @@ void rekey_send(Ch &c)
     c.m_send_key = next;
     ++c.m_send_epoch;
     c.m_send_seq = 0;
+    emit_security(c, io::security_kind::rekey);
 }
 
 template<typename Ch>

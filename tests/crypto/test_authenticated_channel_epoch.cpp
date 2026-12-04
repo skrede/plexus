@@ -1,5 +1,9 @@
 #include "test_authenticated_channel_common.h"
 
+#include "plexus/io/security_event.h"
+
+#include "plexus/node_id.h"
+
 using namespace authenticated_channel_fixture;
 
 TEST_CASE("crypto.authenticated_channel round-trips across the 256-epoch boundary", "[crypto][authenticated_channel]")
@@ -50,4 +54,38 @@ TEST_CASE("crypto.authenticated_channel fragment budget subtracts the AEAD overh
     // A payload sized to the AEAD budget seals (ciphertext == payload size), gains the
     // per-fragment seq + epoch + tag, and exactly fits inside the plaintext budget.
     REQUIRE(aead + k_aead_fragment_overhead == plain);
+}
+
+TEST_CASE("crypto.authenticated_channel raises one rekey event per send-side epoch advance and none on the receiver's follow", "[crypto][authenticated_channel]")
+{
+    const auto keys = fixed_keys();
+    wire_lower send_wire;
+    wire_lower recv_wire;
+    authenticated_channel<wire_lower> sender(send_wire, aead_cipher_id::chacha20_poly1305, keys, 0, 2);
+    authenticated_channel<wire_lower> receiver(recv_wire, aead_cipher_id::chacha20_poly1305, swapped(keys), 0, 2);
+    std::vector<plexus::io::security_event> sent;
+    std::vector<plexus::io::security_event> followed;
+    sender.on_security([&](const plexus::io::security_event &ev) { sent.push_back(ev); });
+    receiver.on_security([&](const plexus::io::security_event &ev) { followed.push_back(ev); });
+
+    std::int32_t delivered = 0;
+    bool closed            = false;
+    receiver.on_data([&](std::span<const std::byte>) { ++delivered; });
+    receiver.on_protocol_close([&](plexus::wire::close_cause) { closed = true; });
+    send_wire.m_sink = [&](std::span<const std::byte> b) { recv_wire.feed(b); };
+
+    const auto frame = make_frame(7, "rekey-event");
+    for(std::int32_t i = 0; i < 6; ++i)
+        sender.send(frame);
+
+    REQUIRE(delivered == 6);
+    REQUIRE_FALSE(closed);
+    REQUIRE(followed.empty());
+    REQUIRE(sent.size() == 2);
+    for(const auto &ev : sent)
+    {
+        REQUIRE(ev.kind == plexus::io::security_kind::rekey);
+        REQUIRE(ev.peer == plexus::node_id{});
+        REQUIRE(ev.cause == plexus::io::security_cause::none);
+    }
 }

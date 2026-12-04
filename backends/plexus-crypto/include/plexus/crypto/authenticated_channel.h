@@ -13,6 +13,7 @@
 
 #include "plexus/io/io_error.h"
 #include "plexus/io/byte_channel.h"
+#include "plexus/io/security_event.h"
 #include "plexus/io/polymorphic_byte_channel.h"
 
 #include "plexus/detail/compat.h"
@@ -45,6 +46,7 @@ public:
             , m_send_epoch(initial_epoch)
             , m_recv_epoch(initial_epoch)
             , m_rekey_threshold(rekey_threshold)
+            , m_on_security_cb()
     {
         wire_lower();
     }
@@ -89,6 +91,11 @@ public:
         m_on_protocol_close_cb = std::move(cb);
     }
 
+    void on_security(plexus::detail::move_only_function<void(const io::security_event &)> cb)
+    {
+        m_on_security_cb = std::move(cb);
+    }
+
     std::uint32_t send_epoch() const noexcept
     {
         return m_send_epoch;
@@ -114,6 +121,8 @@ private:
     template<typename C>
     friend void detail::rekey_send(C &);
     template<typename C>
+    friend void detail::emit_security(C &, io::security_kind);
+    template<typename C>
     friend void detail::handle_protocol_close(C &, wire::close_cause);
     template<typename C>
     friend void detail::stream_aead_send(C &, std::span<const std::byte>);
@@ -137,6 +146,7 @@ private:
     std::vector<std::byte> m_recv_frame;
     plexus::detail::move_only_function<void(std::span<const std::byte>)> m_on_data_cb;
     plexus::detail::move_only_function<void(wire::close_cause)> m_on_protocol_close_cb;
+    plexus::detail::move_only_function<void(const io::security_event &)> m_on_security_cb;
 
     void wire_lower()
     {
