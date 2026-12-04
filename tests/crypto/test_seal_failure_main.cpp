@@ -5,29 +5,33 @@
 #include <catch2/catch_session.hpp>
 
 #include <cstdio>
+#include <limits>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 
 namespace {
 
-bool refusing         = false;
-std::int32_t refusals = 0;
+std::int32_t to_refuse = 0;
+std::int32_t refusals  = 0;
+
+bool refuse()
+{
+    if(to_refuse == 0)
+        return false;
+    --to_refuse;
+    ++refusals;
+    return true;
+}
 
 void *refusing_malloc(std::size_t size, const char *, int)
 {
-    if(!refusing)
-        return std::malloc(size);
-    ++refusals;
-    return nullptr;
+    return refuse() ? nullptr : std::malloc(size);
 }
 
 void *refusing_realloc(void *block, std::size_t size, const char *, int)
 {
-    if(!refusing)
-        return std::realloc(block, size);
-    ++refusals;
-    return nullptr;
+    return refuse() ? nullptr : std::realloc(block, size);
 }
 
 void forwarding_free(void *block, const char *, int)
@@ -40,13 +44,18 @@ void forwarding_free(void *block, const char *, int)
 namespace seal_failure_fixture {
 
 refused_allocations_scope::refused_allocations_scope()
+        : refused_allocations_scope(std::numeric_limits<std::int32_t>::max())
 {
-    refusing = true;
+}
+
+refused_allocations_scope::refused_allocations_scope(std::int32_t count)
+{
+    to_refuse = count;
 }
 
 refused_allocations_scope::~refused_allocations_scope()
 {
-    refusing = false;
+    to_refuse = 0;
 }
 
 std::int32_t refused_allocations()

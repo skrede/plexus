@@ -5,11 +5,13 @@
 
 namespace seal_failure_fixture {
 
-// Every OpenSSL allocation fails while one is alive, through the hooks the executable's main installs.
+// OpenSSL allocations fail while one is alive, every one or only the next count, through the hooks main installs.
 class refused_allocations_scope
 {
 public:
     refused_allocations_scope();
+
+    explicit refused_allocations_scope(std::int32_t count);
 
     ~refused_allocations_scope();
 };

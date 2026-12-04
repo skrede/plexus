@@ -6,6 +6,8 @@
 
 #include "plexus/io/detail/drop_event.h"
 
+#include "plexus/crypto/key_schedule.h"
+
 #include "plexus/wire/close_cause.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -13,6 +15,7 @@
 #include <span>
 #include <vector>
 #include <cstddef>
+#include <cstdint>
 #include <string_view>
 
 using namespace authenticated_channel_fixture;
@@ -23,11 +26,11 @@ namespace {
 
 struct stream_pair
 {
-    stream_pair()
+    explicit stream_pair(std::uint64_t rekey_threshold = plexus::crypto::k_rekey_message_threshold)
             : recv_wire()
             , send_wire()
-            , sender(send_wire, aead_cipher_id::chacha20_poly1305, fixed_keys())
-            , receiver(recv_wire, aead_cipher_id::chacha20_poly1305, swapped(fixed_keys()))
+            , sender(send_wire, aead_cipher_id::chacha20_poly1305, fixed_keys(), 0, rekey_threshold)
+            , receiver(recv_wire, aead_cipher_id::chacha20_poly1305, swapped(fixed_keys()), 0, rekey_threshold)
             , frames()
             , closes()
             , delivered()
@@ -60,6 +63,17 @@ struct stream_pair
         REQUIRE(refused_allocations() > before);
     }
 
+    // The rekey derivation is the send's first OpenSSL allocation, so refusing only that one leaves the seal to succeed.
+    void send_underived(std::string_view payload)
+    {
+        const auto before = refused_allocations();
+        {
+            refused_allocations_scope refused(1);
+            send(payload);
+        }
+        REQUIRE(refused_allocations() == before + 1);
+    }
+
     wire_lower recv_wire;
     wire_lower send_wire;
     authenticated_channel<wire_lower> sender;
@@ -80,6 +94,13 @@ void require_one_local_failure(const stream_pair &pair)
     REQUIRE(pair.events[0].kind == plexus::io::security_kind::local_crypto_failure);
     REQUIRE(pair.events[0].peer == plexus::node_id{});
     REQUIRE(pair.events[0].cause == plexus::io::security_cause::none);
+}
+
+void require_kinds(const stream_pair &pair, const std::vector<plexus::io::security_kind> &kinds)
+{
+    REQUIRE(pair.events.size() == kinds.size());
+    for(std::size_t i = 0; i < kinds.size(); ++i)
+        REQUIRE(pair.events[i].kind == kinds[i]);
 }
 
 void require_session_survives(const stream_pair &pair)
@@ -131,4 +152,25 @@ TEST_CASE("crypto.stream_seal a frame whose header does not decode is dropped on
 
     pair.send("recovered");
     require_session_survives(pair);
+}
+
+TEST_CASE("crypto.stream_seal a rekey whose derivation fails raises one local crypto failure until a rekey succeeds", "[crypto][stream_seal]")
+{
+    using plexus::io::security_kind;
+    stream_pair pair(1);
+    pair.send("warm");
+    pair.send_underived("held");
+    pair.send_underived("held-again");
+    REQUIRE(pair.sender.send_epoch() == 0);
+    require_kinds(pair, {security_kind::local_crypto_failure});
+
+    pair.send("rekeyed");
+    REQUIRE(pair.sender.send_epoch() == 1);
+    pair.send_underived("held-after");
+    require_kinds(pair, {security_kind::local_crypto_failure, security_kind::rekey, security_kind::local_crypto_failure});
+
+    REQUIRE(pair.drops.empty());
+    REQUIRE(pair.closes.empty());
+    REQUIRE(pair.delivered.size() == 5);
+    REQUIRE(pair.delivered[4] == make_frame(7, "held-after"));
 }
