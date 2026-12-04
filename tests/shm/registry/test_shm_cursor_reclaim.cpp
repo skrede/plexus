@@ -1,31 +1,13 @@
-#include "region_names.h"
-#include "noop_notifier.h"
+#include "cursor_reclaim_rig.h"
 
 #include "plexus/shm/loan_status.h"
-#include "plexus/shm/shm_channel.h"
 #include "plexus/shm/slot_liveness.h"
-#include "plexus/shm/broadcast_ring.h"
-#include "plexus/shm/shm_slot_owner.h"
 #include "plexus/shm/shm_acquire_result.h"
-#include "plexus/shm/shm_topic_registry.h"
-
-#include "plexus/native/shm_region_broker.h"
-
-#include "plexus/io/congestion.h"
-#include "plexus/io/reliability.h"
-
-#include "plexus/testing/platform.h"
-
-#include "plexus/node_id.h"
-#include "plexus/wire_bytes.h"
 
 #include <catch2/catch_test_macros.hpp>
 
-#include <array>
 #include <string>
-#include <cstddef>
 #include <cstdint>
-#include <utility>
 
 namespace {
 
@@ -35,67 +17,10 @@ using plexus::shm::loan_status;
 using plexus::shm::cursor_slot;
 using plexus::shm::acquire_result;
 using plexus::shm::ring_direction;
-using broker_type   = plexus::native::shm_region_broker;
-using registry_type = plexus::shm::shm_topic_registry<broker_type, plexus::testing::noop_notifier>;
-
-std::string fresh_fqn(const char *tag)
-{
-    return std::string("cursor_reclaim.") + tag + "." + std::to_string(plexus::testing::process_id());
-}
-
-// One process's registry on the ring, sending reliable and blocking.
-struct participant
-{
-    participant(broker_type &broker, std::string topic)
-            : reg(broker, plexus::io::reliability::reliable, plexus::io::congestion::block)
-            , fqn(std::move(topic))
-    {
-    }
-
-    acquire_result acquire(ring_role role)
-    {
-        return reg.acquire(fqn, ring_direction::request, plexus::node_id{}, role, 64);
-    }
-
-    loan_status send()
-    {
-        const std::array<std::byte, 8> payload{};
-        return reg.channel_for(fqn, ring_direction::request, plexus::node_id{})->send(payload);
-    }
-
-    void drain()
-    {
-        registry_type::deliver_fn discard = [](plexus::wire_bytes<plexus::shm::shm_slot_owner>) {};
-        reg.channel_for(fqn, ring_direction::request, plexus::node_id{})->drain(discard);
-    }
-
-    registry_type reg;
-    std::string fqn;
-};
-
-// The ring as a reader process maps it, through its own region handles.
-struct ring_view
-{
-    ring_view(broker_type &broker, const std::string &fqn)
-            : control()
-            , slab()
-            , ring()
-    {
-        const std::string name = plexus::testing::region_name(fqn, plexus::node_id{});
-        REQUIRE(broker.attach(name, control) == plexus::shm::region_status::ok);
-        REQUIRE(broker.attach(name + ".s", slab) == plexus::shm::region_status::ok);
-        REQUIRE(plexus::shm::broadcast_ring::attach(control.bytes(), slab.bytes(), plexus::node_id{}, ring) == loan_status::ok);
-    }
-
-    std::uint32_t active(std::uint32_t index)
-    {
-        return ring.header().cursors[index].active.load(std::memory_order_acquire);
-    }
-
-    broker_type::region_handle control;
-    broker_type::region_handle slab;
-    plexus::shm::broadcast_ring ring;
-};
+using plexus::testing::cursor_reclaim::ring_view;
+using plexus::testing::cursor_reclaim::fresh_fqn;
+using plexus::testing::cursor_reclaim::broker_type;
+using plexus::testing::cursor_reclaim::participant;
 
 // A reader that holds cursor 0's slot, claims the cursor at the tail and dies: its descriptors close, which frees the
 // slot, and nothing unregisters the cursor.
