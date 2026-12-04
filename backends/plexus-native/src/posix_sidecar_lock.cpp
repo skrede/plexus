@@ -9,6 +9,7 @@
 #include <cerrno>
 #include <cstdio>
 #include <cstddef>
+#include <cinttypes>
 
 namespace plexus::native::detail {
 
@@ -52,7 +53,8 @@ bool sidecar_names_inode(const sidecar_lock_file &sidecar, const std::string &ca
 void drop_sidecar(sidecar_lock_file &sidecar) noexcept
 {
     ::close(sidecar.fd);
-    sidecar = sidecar_lock_file{};
+    sidecar.fd      = -1;
+    sidecar.created = false;
 }
 
 }
@@ -60,21 +62,24 @@ void drop_sidecar(sidecar_lock_file &sidecar) noexcept
 // The sidecar lives in the per-user cache directory, which only a safe boot clears: $TMPDIR can be redirected, and the
 // confstr man page lets the system remove a temporary-directory file not accessed for three days, which a lock file never
 // is, even while held. A crash-left sidecar of a name no one acquires again stays until that safe boot, and a reboot
-// ends every region it could guard.
+// ends every region it could guard. A file per ring instance, so instances made under one name never share a lock
+// domain.
 bool sidecar_path(const std::string &canonical, std::uint64_t instance, std::array<char, 1024> &path) noexcept
 {
-    (void)instance;
 #if defined(__APPLE__)
+    if(instance == 0)
+        return false;
     const std::size_t counted = ::confstr(_CS_DARWIN_USER_CACHE_DIR, path.data(), path.size());
     if(counted < 2 || counted > path.size())
         return false;
     std::size_t used = counted - 1;
     if(path[used - 1] != '/')
         path[used++] = '/';
-    const int n = std::snprintf(path.data() + used, path.size() - used, "%s.lk", canonical.c_str() + 1);
+    const int n = std::snprintf(path.data() + used, path.size() - used, "%s.%016" PRIx64 ".lk", canonical.c_str() + 1, instance);
     return n >= 0 && static_cast<std::size_t>(n) < path.size() - used;
 #else
     (void)canonical;
+    (void)instance;
     (void)path;
     return false;
 #endif

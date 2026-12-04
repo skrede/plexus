@@ -1,7 +1,6 @@
 #include "plexus/native/shm_error.h"
 #include "plexus/native/posix_shm_region_broker.h"
 
-#include "plexus/native/detail/posix_slot_lock.h"
 #include "plexus/native/detail/posix_shm_status.h"
 
 #include <fcntl.h>
@@ -128,11 +127,8 @@ plexus::shm::region_status posix_shm_region_broker::unlink(std::string_view name
     std::string canonical;
     if(const auto status = detail::sanitize_region_name(name, canonical); status != shm_error::ok)
         return detail::to_status(status);
-    const int removed = ::shm_unlink(canonical.c_str());
-    const int error   = errno;
-    detail::unlink_sidecar(canonical, 0);
-    if(removed != 0)
-        return detail::to_status(detail::map_errno(error));
+    if(::shm_unlink(canonical.c_str()) != 0)
+        return detail::to_status(detail::map_errno(errno));
     return plexus::shm::region_status::ok;
 }
 

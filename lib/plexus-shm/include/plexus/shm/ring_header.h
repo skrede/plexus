@@ -18,10 +18,10 @@ inline constexpr std::size_t k_cache_line = 64;
 // same in every process.
 inline constexpr std::size_t k_max_consumers = 16;
 
-// Magic + version word stamped by the creator into the control header and
-// re-validated by an attacher before it trusts any other header field. A
-// mismatch means the region is foreign or a layout-incompatible build.
-inline constexpr std::uint64_t k_ring_magic = 0x50'4c'58'52'4e'47'37'00ull; // "PLXRNG7\0"
+// Magic + version word stamped by the creator into the control header and re-validated by an attacher before it trusts
+// any other header field. It versions the slot-lock protocol beside the layout: a mismatch means the region is foreign,
+// or a build whose layout or slot locks differ.
+inline constexpr std::uint64_t k_ring_magic = 0x50'4c'58'52'4e'47'38'00ull; // "PLXRNG8\0"
 
 // The retired stamp: the ring's names are being removed, so a joiner must not adopt it.
 inline constexpr std::uint64_t k_ring_retired = 0x50'4c'58'52'45'54'49'52ull; // "PLXRETIR"
@@ -47,8 +47,8 @@ constexpr bool cursor_holds_position(std::uint64_t word) noexcept
 // notify_generation: the generation says WHAT to drain, the park word says WHETHER
 // that cursor's waiter is asleep). The waiter blocks on its own word while it reads
 // PARKED, and a producer wakes it only on a PARKED -> NOTIFIED exchange, so a
-// spinning (EMPTY) waiter costs the producer no wake syscall. EMPTY is the
-// zero-init default so a freshly created header parks nobody without a store.
+// spinning (EMPTY) waiter costs the producer no wake syscall. A created header
+// starts every word EMPTY, so it parks nobody.
 // (Reference: the Rust standard library's futex thread parker, EMPTY/PARKED/NOTIFIED.)
 inline constexpr std::uint32_t k_park_empty    = 0;
 inline constexpr std::uint32_t k_park_parked   = 1;
@@ -73,8 +73,9 @@ struct alignas(k_cache_line) cursor_t
     std::atomic<std::uint32_t> generation;
 };
 
-// Placement-new'd at the front of the control region, which the cells follow. The payload slab is a separate region, so
-// its base is page-aligned and every slot base, at i * slot_capacity, stays 8-aligned for the codec's zero-copy alias.
+// Written in place at the front of the control region, which the cells follow. The payload slab is a separate region,
+// so its base is page-aligned and every slot base, at i * slot_capacity, stays 8-aligned for the codec's zero-copy
+// alias.
 struct control_header_t
 {
     alignas(k_cache_line) std::atomic<std::uint64_t> enqueue_pos;
@@ -90,7 +91,8 @@ struct control_header_t
 
     // The region sizes exactly as the creator's broker mapped them and the publishing node's id, so an attacher
     // checks the regions it mapped and the ring's owner before trusting any size it computes from the header.
-    // identity is the creator's non-zero random stamp, which tells this ring from another created under its name.
+    // identity is the ring's non-zero random stamp, given before its creator's first slot call: it tells this ring from
+    // another created under its name and keys the ring's slot locks.
     std::uint64_t control_bytes;
     std::uint64_t slab_bytes;
     node_id publisher;
@@ -122,7 +124,7 @@ struct control_header_t
 #endif
 
 // A non-lock-free atomic would route through a process-local lock table, so two processes mapping the region would not
-// synchronize. The in-region structs must be standard-layout for placement-new-once at a fixed offset to be
+// synchronize. The in-region structs must be standard-layout for a header written in place at a fixed offset to be
 // well-defined across address spaces.
 static_assert(std::atomic<std::uint64_t>::is_always_lock_free, "ring sequence/position atomics must be always-lock-free across processes");
 static_assert(std::atomic<std::uint32_t>::is_always_lock_free, "ring refcount/flag atomics must be always-lock-free across processes");

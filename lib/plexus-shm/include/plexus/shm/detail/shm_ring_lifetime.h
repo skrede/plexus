@@ -22,9 +22,10 @@
 namespace plexus::shm::detail {
 
 // A producer holds the creator slot before it stamps or adopts a ring. A name is removed only by a holder of a retired
-// ring's creator slot or of every slot, once a fresh attach of the name reads that ring's identity; a holder that
-// retires a ring it never stamped first gives it one. The last local holder retires the ring only once it holds every
-// slot in one step, and a joiner or a returning producer re-reads the magic after taking its own slot.
+// ring's creator slot or of every slot, once a fresh attach of the name reads that ring's identity; a producer gives an
+// unstamped ring its identity before its first slot call, since the identity keys every slot of the ring. The last
+// local holder retires the ring only once it holds every slot in one step, and a joiner or a returning producer
+// re-reads the magic after taking its own slot.
 struct ring_lifetime
 {
     static bool retired(broadcast_ring &ring) noexcept
@@ -99,15 +100,14 @@ struct ring_lifetime
         return same;
     }
 
-    // A ring retired before its stamp is first given an identity, which the release on the retired stamp publishes.
+    // Every caller holds a slot taken through key_slots, so even a ring retired before its stamp has its identity,
+    // which the release on the retired stamp publishes.
     template<typename Entry>
     static bool stamp_retired(Entry &e, std::uint64_t found)
     {
         control_header_t *header = ring_names::header_of(e.control.bytes());
         if(header == nullptr)
             return false;
-        if(found == 0)
-            give_identity(*header);
         return header->magic.compare_exchange_strong(found, k_ring_retired, std::memory_order_release, std::memory_order_relaxed);
     }
 
@@ -121,8 +121,11 @@ struct ring_lifetime
     template<typename Entry>
     static void key_slots(Entry &e) noexcept
     {
-        if(const control_header_t *header = ring_names::header_of(e.control.bytes()); header != nullptr)
-            e.control.bind_instance(header->identity.load(std::memory_order_acquire));
+        control_header_t *header = ring_names::header_of(e.control.bytes());
+        if(header == nullptr)
+            return;
+        give_identity(*header);
+        e.control.bind_instance(header->identity.load(std::memory_order_acquire));
     }
 
     template<typename Entry>

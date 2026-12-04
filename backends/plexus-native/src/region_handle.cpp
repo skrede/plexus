@@ -82,7 +82,7 @@ std::size_t region_handle::size() const noexcept
 
 plexus::shm::slot_hold region_handle::hold_slot(std::uint32_t slot) noexcept
 {
-    if(m_fd < 0)
+    if(m_fd < 0 || m_sidecar.instance == 0)
         return plexus::shm::slot_hold::failed;
     return detail::hold_slot_lock(m_fd, m_sidecar, m_name, slot);
 }
@@ -95,12 +95,12 @@ void region_handle::release_slot(std::uint32_t slot) noexcept
 
 bool region_handle::slot_held_elsewhere(std::uint32_t slot) const noexcept
 {
-    return m_fd < 0 || detail::slot_locked_elsewhere(m_fd, m_sidecar, m_name, slot);
+    return m_fd < 0 || m_sidecar.instance == 0 || detail::slot_locked_elsewhere(m_fd, m_sidecar, m_name, slot);
 }
 
 plexus::shm::slot_hold region_handle::hold_all_slots() noexcept
 {
-    if(m_fd < 0)
+    if(m_fd < 0 || m_sidecar.instance == 0)
         return plexus::shm::slot_hold::failed;
     return detail::hold_all_slot_locks(m_fd, m_sidecar, m_name);
 }
@@ -111,8 +111,12 @@ void region_handle::release_all_slots() noexcept
         detail::release_all_slot_locks(m_fd, m_sidecar);
 }
 
+// Another instance's slots live in another lock domain, so the earlier instance's lock file is closed first.
 void region_handle::bind_instance(std::uint64_t instance) noexcept
 {
+    if(instance == m_sidecar.instance)
+        return;
+    detail::close_sidecar(m_sidecar, m_name);
     m_sidecar.instance = instance;
 }
 

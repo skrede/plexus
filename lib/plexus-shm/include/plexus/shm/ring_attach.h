@@ -30,11 +30,37 @@ inline std::uint64_t draw_ring_identity()
     return identity;
 }
 
-// Every hot counter, config field and cursor slot is initialized; the magic stays unstamped.
+inline void reset_cursors(control_header_t &header) noexcept
+{
+    for(std::size_t i = 0; i < k_max_consumers; ++i)
+    {
+        header.cursors[i].position.store(k_cursor_idle, std::memory_order_relaxed);
+        header.cursors[i].active.store(0, std::memory_order_relaxed);
+        header.cursors[i].waiter_tag.store(0, std::memory_order_relaxed);
+        header.cursors[i].generation.store(0, std::memory_order_relaxed);
+        header.park[i].store(k_park_empty, std::memory_order_relaxed);
+    }
+}
+
+// The creator's slot locks are keyed by the identity, so an unstamped header keeps the one its producer gave it before
+// the creator slot; a header an earlier ring stamped draws a fresh one.
+inline void keep_identity(control_header_t &header, bool stamped) noexcept
+{
+    std::uint64_t none = 0;
+    if(stamped)
+        header.identity.store(draw_ring_identity(), std::memory_order_relaxed);
+    else if(header.identity.load(std::memory_order_relaxed) == 0)
+        header.identity.compare_exchange_strong(none, draw_ring_identity(), std::memory_order_relaxed);
+}
+
+// Written field by field: a value-initialization would write a transient zero identity, which an adopter keying its
+// slots in that window would replace with a second one. The magic stays unstamped.
 inline control_header_t *init_header(std::span<std::byte> control, std::span<std::byte> slab, std::uint64_t cell_count, std::uint64_t slot_capacity, std::uint64_t consumer_capacity,
                                      const node_id &publisher) noexcept
 {
-    auto *header = ::new(control.data()) control_header_t{};
+    auto *header       = std::launder(reinterpret_cast<control_header_t *>(control.data()));
+    const bool stamped = header->magic.load(std::memory_order_acquire) != 0;
+    header->magic.store(0, std::memory_order_relaxed);
     header->enqueue_pos.store(0, std::memory_order_relaxed);
     header->cell_count        = cell_count;
     header->slot_capacity     = slot_capacity;
@@ -43,15 +69,10 @@ inline control_header_t *init_header(std::span<std::byte> control, std::span<std
     header->control_bytes     = control.size();
     header->slab_bytes        = slab.size();
     header->publisher         = publisher;
-    header->identity.store(draw_ring_identity(), std::memory_order_relaxed);
+    keep_identity(*header, stamped);
     header->notify_generation.store(0, std::memory_order_relaxed);
     header->high_water.store(0, std::memory_order_relaxed);
-    for(std::size_t i = 0; i < k_max_consumers; ++i)
-    {
-        header->cursors[i].position.store(k_cursor_idle, std::memory_order_relaxed);
-        header->cursors[i].active.store(0, std::memory_order_relaxed);
-        header->cursors[i].generation.store(0, std::memory_order_relaxed);
-    }
+    reset_cursors(*header);
     return header;
 }
 

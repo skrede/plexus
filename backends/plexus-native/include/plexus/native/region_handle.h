@@ -15,7 +15,8 @@ namespace plexus::native {
 class posix_shm_region_broker;
 
 // A handle never removes its name; unlink_name does, leaving the mapping valid. The base is page-aligned, hence
-// 8-aligned for the ring mapped over it. Slot holds are open-file-description locks on the handle's own descriptor, so
+// 8-aligned for the ring mapped over it. Slot holds are keyed by the bound ring instance: open-file-description locks
+// on the region's descriptor, or on the instance's lock file where shared-memory descriptors take no record lock, so
 // two handles are two holders even in one process.
 class region_handle
 {
