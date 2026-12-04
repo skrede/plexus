@@ -1,3 +1,4 @@
+#include "test_seal_failure_common.h"
 #include "test_datagram_replay_common.h"
 
 #include "plexus/io/locality.h"
@@ -5,64 +6,17 @@
 
 #include "plexus/io/detail/drop_event.h"
 
-#include <openssl/crypto.h>
-
-#include <catch2/catch_session.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <span>
-#include <cstdio>
 #include <vector>
 #include <cstddef>
-#include <cstdint>
-#include <cstdlib>
 
 using namespace datagram_replay_fixture;
+using seal_failure_fixture::refused_allocations;
+using seal_failure_fixture::refused_allocations_scope;
 
 namespace {
-
-bool refusing         = false;
-std::int32_t refusals = 0;
-
-void *refusing_malloc(std::size_t size, const char *, int)
-{
-    if(!refusing)
-        return std::malloc(size);
-    ++refusals;
-    return nullptr;
-}
-
-void *refusing_realloc(void *block, std::size_t size, const char *, int)
-{
-    if(!refusing)
-        return std::realloc(block, size);
-    ++refusals;
-    return nullptr;
-}
-
-void forwarding_free(void *block, const char *, int)
-{
-    std::free(block);
-}
-
-class refused_allocations_scope
-{
-public:
-    refused_allocations_scope()
-    {
-        refusing = true;
-    }
-
-    ~refused_allocations_scope()
-    {
-        refusing = false;
-    }
-};
-
-std::int32_t refused_allocations()
-{
-    return refusals;
-}
 
 struct sealing_sender
 {
@@ -142,15 +96,4 @@ TEST_CASE("crypto.datagram_seal a send whose seal fails raises a local crypto fa
     REQUIRE(sender.events[0].kind == plexus::io::security_kind::local_crypto_failure);
     REQUIRE(sender.events[0].peer == plexus::node_id{});
     REQUIRE(sender.events[0].cause == plexus::io::security_cause::none);
-}
-
-// OpenSSL takes allocator hooks only before its first allocation, so main installs them before any case runs.
-int main(int argc, char **argv)
-{
-    if(CRYPTO_set_mem_functions(refusing_malloc, refusing_realloc, forwarding_free) != 1)
-    {
-        std::fputs("OpenSSL refused the allocator hooks: it allocated before main\n", stderr);
-        return 1;
-    }
-    return Catch::Session().run(argc, argv);
 }
