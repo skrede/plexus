@@ -15,7 +15,6 @@ void send_epoch_crossing(authenticated_channel<wire_lower> &sender, std::vector<
         delivered.clear();
         const auto frame = make_frame(7, "epoch-crossing-" + std::to_string(i));
         sender.send(frame);
-        // Every frame opens, including across the 0xff->0x00 wrap.
         REQUIRE(delivered == frame);
     }
 }
@@ -61,7 +60,6 @@ TEST_CASE("crypto.authenticated_channel round-trips across the 256-epoch boundar
     send_epoch_crossing(sender, delivered, 600);
     REQUIRE_FALSE(closed);
     REQUIRE(sender.send_epoch() > 256);
-    // The recv-side advance does not touch the send epoch.
     REQUIRE(receiver.send_epoch() == 0);
 }
 

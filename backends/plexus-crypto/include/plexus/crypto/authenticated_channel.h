@@ -28,12 +28,9 @@
 
 namespace plexus::crypto {
 
-// A stream byte_channel decorator that seals each header-on frame over a borrowed lower plaintext channel, so the stack
-// above still sees plaintext frames. Wire shape: frame_header(28, payload_len counting the rest) || key_epoch(1) ||
-// ciphertext||tag(16), the plaintext header being the AEAD AAD (RFC 8439). The nonce is the 96-bit epoch||sequence
-// per-direction counter, never random and never the ARQ sequence. A bad tag on an ordered stream has no honest resync,
-// so it routes to on_protocol_close, not on_error. Rekey-before-wrap (RFC 9147): at the threshold the send direction
-// re-derives its key and bumps the epoch byte the receiver follows; an ordered stream needs no previous-epoch window.
+// Seals each header-on frame over a borrowed lower channel, the plaintext header as the AEAD AAD (RFC 8439), and rekeys
+// the send direction before its counter nonce can wrap (RFC 9147). A bad tag on an ordered stream has no honest resync,
+// so it closes the stream through on_protocol_close, not on_error.
 template<typename Lower>
 class authenticated_channel
 {
