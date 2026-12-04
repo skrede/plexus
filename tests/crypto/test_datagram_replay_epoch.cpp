@@ -81,6 +81,17 @@ std::vector<std::vector<std::byte>> send_header_only(datagram_authenticated_chan
     return kept;
 }
 
+void require_two_rekey_events(const std::vector<plexus::io::security_event> &sent)
+{
+    REQUIRE(sent.size() == 2);
+    for(const auto &ev : sent)
+    {
+        REQUIRE(ev.kind == plexus::io::security_kind::rekey);
+        REQUIRE(ev.peer == plexus::node_id{});
+        REQUIRE(ev.cause == plexus::io::security_cause::none);
+    }
+}
+
 }
 
 TEST_CASE("crypto.datagram_replay rekeys its send direction at the usage threshold and the receiver follows", "[crypto][datagram_replay]")
@@ -151,11 +162,5 @@ TEST_CASE("crypto.datagram_replay raises one rekey event per send-side epoch adv
     REQUIRE(delivered == 6);
     REQUIRE(receiver.tamper_dropped_count() == 0);
     REQUIRE(followed.empty());
-    REQUIRE(sent.size() == 2);
-    for(const auto &ev : sent)
-    {
-        REQUIRE(ev.kind == plexus::io::security_kind::rekey);
-        REQUIRE(ev.peer == plexus::node_id{});
-        REQUIRE(ev.cause == plexus::io::security_cause::none);
-    }
+    require_two_rekey_events(sent);
 }

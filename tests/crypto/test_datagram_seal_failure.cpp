@@ -85,6 +85,19 @@ struct sealing_sender
     datagram_authenticated_channel<wire_lower> channel;
 };
 
+void require_recovered_send_opens(const std::vector<std::vector<std::byte>> &frames)
+{
+    wire_lower recv_wire;
+    datagram_authenticated_channel<wire_lower> receiver(recv_wire, aead_cipher_id::chacha20_poly1305, swapped(fixed_keys()));
+    std::vector<std::vector<std::byte>> delivered;
+    receiver.on_data([&](std::span<const std::byte> frame) { delivered.emplace_back(frame.begin(), frame.end()); });
+    for(const auto &frame : frames)
+        recv_wire.feed(std::span<const std::byte>{frame});
+    REQUIRE(delivered.size() == 2);
+    REQUIRE(delivered[1] == make_frame(7, "recovered"));
+    REQUIRE(receiver.tamper_dropped_count() == 0);
+}
+
 }
 
 TEST_CASE("crypto.datagram_seal a send whose seal fails is dropped on the local tier and the next send is sealed", "[crypto][datagram_seal]")
@@ -102,16 +115,7 @@ TEST_CASE("crypto.datagram_seal a send whose seal fails is dropped on the local 
 
     sender.channel.send(make_frame(7, "recovered"));
     REQUIRE(sender.frames.size() == 2);
-
-    wire_lower recv_wire;
-    datagram_authenticated_channel<wire_lower> receiver(recv_wire, aead_cipher_id::chacha20_poly1305, swapped(fixed_keys()));
-    std::vector<std::vector<std::byte>> delivered;
-    receiver.on_data([&](std::span<const std::byte> frame) { delivered.emplace_back(frame.begin(), frame.end()); });
-    for(const auto &frame : sender.frames)
-        recv_wire.feed(std::span<const std::byte>{frame});
-    REQUIRE(delivered.size() == 2);
-    REQUIRE(delivered[1] == make_frame(7, "recovered"));
-    REQUIRE(receiver.tamper_dropped_count() == 0);
+    require_recovered_send_opens(sender.frames);
 
     REQUIRE(sender.drops.size() == 1);
     REQUIRE(sender.drops[0].cause == plexus::io::detail::drop_cause::malformed);

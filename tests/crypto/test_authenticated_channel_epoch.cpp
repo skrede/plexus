@@ -6,6 +6,40 @@
 
 using namespace authenticated_channel_fixture;
 
+namespace {
+
+void send_epoch_crossing(authenticated_channel<wire_lower> &sender, std::vector<std::byte> &delivered, std::uint32_t frames)
+{
+    for(std::uint32_t i = 0; i < frames; ++i)
+    {
+        delivered.clear();
+        const auto frame = make_frame(7, "epoch-crossing-" + std::to_string(i));
+        sender.send(frame);
+        // Every frame opens, including across the 0xff->0x00 wrap.
+        REQUIRE(delivered == frame);
+    }
+}
+
+void send_repeated(authenticated_channel<wire_lower> &sender, std::string_view payload, std::int32_t count)
+{
+    const auto frame = make_frame(7, payload);
+    for(std::int32_t i = 0; i < count; ++i)
+        sender.send(frame);
+}
+
+void require_two_rekey_events(const std::vector<plexus::io::security_event> &sent)
+{
+    REQUIRE(sent.size() == 2);
+    for(const auto &ev : sent)
+    {
+        REQUIRE(ev.kind == plexus::io::security_kind::rekey);
+        REQUIRE(ev.peer == plexus::node_id{});
+        REQUIRE(ev.cause == plexus::io::security_cause::none);
+    }
+}
+
+}
+
 TEST_CASE("crypto.authenticated_channel round-trips across the 256-epoch boundary", "[crypto][authenticated_channel]")
 {
     const auto keys = fixed_keys();
@@ -24,15 +58,7 @@ TEST_CASE("crypto.authenticated_channel round-trips across the 256-epoch boundar
     send_wire.m_sink = [&](std::span<const std::byte> b) { recv_wire.feed(b); };
 
     // Crosses epoch 255 -> 256 -> ... well past the wrap.
-    const std::uint32_t frames = 600;
-    for(std::uint32_t i = 0; i < frames; ++i)
-    {
-        delivered.clear();
-        const auto frame = make_frame(7, "epoch-crossing-" + std::to_string(i));
-        sender.send(frame);
-        // Every frame opens, including across the 0xff->0x00 wrap.
-        REQUIRE(delivered == frame);
-    }
+    send_epoch_crossing(sender, delivered, 600);
     REQUIRE_FALSE(closed);
     REQUIRE(sender.send_epoch() > 256);
     // The recv-side advance does not touch the send epoch.
@@ -74,18 +100,10 @@ TEST_CASE("crypto.authenticated_channel raises one rekey event per send-side epo
     receiver.on_protocol_close([&](plexus::wire::close_cause) { closed = true; });
     send_wire.m_sink = [&](std::span<const std::byte> b) { recv_wire.feed(b); };
 
-    const auto frame = make_frame(7, "rekey-event");
-    for(std::int32_t i = 0; i < 6; ++i)
-        sender.send(frame);
+    send_repeated(sender, "rekey-event", 6);
 
     REQUIRE(delivered == 6);
     REQUIRE_FALSE(closed);
     REQUIRE(followed.empty());
-    REQUIRE(sent.size() == 2);
-    for(const auto &ev : sent)
-    {
-        REQUIRE(ev.kind == plexus::io::security_kind::rekey);
-        REQUIRE(ev.peer == plexus::node_id{});
-        REQUIRE(ev.cause == plexus::io::security_cause::none);
-    }
+    require_two_rekey_events(sent);
 }
