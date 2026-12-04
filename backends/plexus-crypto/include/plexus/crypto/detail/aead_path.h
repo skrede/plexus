@@ -45,6 +45,14 @@ void handle_protocol_close(Ch &c, wire::close_cause cause)
     c.close();
 }
 
+// A sealed stream frame grows by the key-epoch byte and the tag.
+inline constexpr std::size_t k_stream_seal_overhead = 1 + k_aead_tag_len;
+
+inline std::size_t less_seal_overhead(std::size_t bytes) noexcept
+{
+    return bytes > k_stream_seal_overhead ? bytes - k_stream_seal_overhead : 0;
+}
+
 template<typename Ch>
 void stream_aead_send(Ch &c, std::span<const std::byte> data)
 {
@@ -52,7 +60,7 @@ void stream_aead_send(Ch &c, std::span<const std::byte> data)
     if(!header)
         return;
     const auto payload  = data.subspan(wire::header_size);
-    header->payload_len = payload.size() + 1 + k_aead_tag_len;
+    header->payload_len = payload.size() + k_stream_seal_overhead;
     const auto aad      = wire::encode_header(*header);
 
     if(c.m_send_seq >= c.m_rekey_threshold)
@@ -97,7 +105,7 @@ const aead_key *select_recv_key(Ch &c, std::uint8_t epoch_byte)
 template<typename Ch>
 void stream_aead_on_lower_data(Ch &c, std::span<const std::byte> bytes)
 {
-    if(bytes.size() < wire::header_size + 1 + k_aead_tag_len)
+    if(bytes.size() < wire::header_size + k_stream_seal_overhead)
         return handle_protocol_close(c, wire::close_cause::buffer_overflow);
 
     const auto header = wire::decode_header(bytes);

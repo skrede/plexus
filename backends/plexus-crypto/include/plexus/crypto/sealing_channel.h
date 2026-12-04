@@ -122,13 +122,13 @@ public:
     std::size_t write_queue_capacity() const
         requires requires(const Inner &i) { i.write_queue_capacity(); }
     {
-        return less_seal_overhead(m_inner->write_queue_capacity());
+        return detail::less_seal_overhead(m_inner->write_queue_capacity());
     }
 
     std::size_t max_frame_bytes() const
         requires requires(const Inner &i) { i.max_frame_bytes(); }
     {
-        return less_seal_overhead(m_inner->max_frame_bytes());
+        return detail::less_seal_overhead(m_inner->max_frame_bytes());
     }
 
     void on_drop(plexus::detail::move_only_function<void(const io::detail::drop_event &)> cb)
@@ -144,18 +144,11 @@ public:
     }
 
 private:
-    static constexpr std::size_t k_seal_overhead = 1 + k_aead_tag_len;
-
     std::unique_ptr<Inner> m_inner;
     detail::sealing_relay<Inner> m_relay;
     std::optional<authenticated_channel<detail::sealing_relay<Inner>>> m_sealed;
     plexus::detail::move_only_function<void(wire::close_cause)> m_on_protocol_close_cb;
     plexus::detail::move_only_function<void(std::span<const std::byte>)> m_on_data_cb;
-
-    static std::size_t less_seal_overhead(std::size_t bytes) noexcept
-    {
-        return bytes > k_seal_overhead ? bytes - k_seal_overhead : 0;
-    }
 
     // Decided per delivery, so a sealed frame that shares a read with the frame whose handler engaged is opened.
     void wire_inner()
