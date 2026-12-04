@@ -49,6 +49,7 @@ public:
             , m_sealed()
             , m_on_protocol_close_cb()
             , m_on_data_cb()
+            , m_on_drop_cb()
             , m_on_security_cb()
     {
         wire_inner();
@@ -74,6 +75,7 @@ public:
         m_sealed.emplace(m_relay, aead_cipher_id::chacha20_poly1305, derived_keys{.k_send = keys.send, .k_recv = keys.recv});
         m_sealed->on_data([this](std::span<const std::byte> bytes) { call_up(m_on_data_cb, bytes); });
         m_sealed->on_protocol_close([this](wire::close_cause cause) { call_up(m_on_protocol_close_cb, cause); });
+        m_sealed->on_drop([this](const io::detail::drop_event &ev) { call_up(m_on_drop_cb, ev); });
         m_sealed->on_security(std::move(m_on_security_cb));
         return true;
     }
@@ -143,9 +145,8 @@ public:
     }
 
     void on_drop(plexus::detail::move_only_function<void(const io::detail::drop_event &)> cb)
-        requires requires(Inner &i, plexus::detail::move_only_function<void(const io::detail::drop_event &)> c) { i.on_drop(std::move(c)); }
     {
-        m_inner->on_drop(std::move(cb));
+        m_on_drop_cb = std::move(cb);
     }
 
     void on_wire(wire_tap cb)
@@ -160,6 +161,7 @@ private:
     std::optional<authenticated_channel<detail::sealing_relay<Inner>>> m_sealed;
     plexus::detail::move_only_function<void(wire::close_cause)> m_on_protocol_close_cb;
     plexus::detail::move_only_function<void(std::span<const std::byte>)> m_on_data_cb;
+    plexus::detail::move_only_function<void(const io::detail::drop_event &)> m_on_drop_cb;
     plexus::detail::move_only_function<void(const io::security_event &)> m_on_security_cb;
 
     // Decided per delivery, so a sealed frame that shares a read with the frame whose handler engaged is opened.
@@ -174,6 +176,8 @@ private:
                         call_up(m_on_data_cb, bytes);
                 });
         m_inner->on_protocol_close([this](wire::close_cause cause) { call_up(m_on_protocol_close_cb, cause); });
+        if constexpr(requires { m_inner->on_drop([](const io::detail::drop_event &) {}); })
+            m_inner->on_drop([this](const io::detail::drop_event &ev) { call_up(m_on_drop_cb, ev); });
     }
 
     template<typename Cb, typename... Args>
