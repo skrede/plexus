@@ -3,6 +3,7 @@
 
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
+#include "plexus/io/security_event.h"
 
 #include "plexus/io/security/session_keys.h"
 
@@ -33,6 +34,7 @@ public:
             : m_inner(std::move(inner))
             , m_keys()
             , m_engages(0)
+            , m_on_security_cb()
     {
         live().push_back(std::ref(*this));
     }
@@ -109,10 +111,22 @@ public:
         m_inner->on_drop(std::move(cb));
     }
 
+    void on_security(plexus::detail::move_only_function<void(const plexus::io::security_event &)> cb)
+    {
+        m_on_security_cb = std::move(cb);
+    }
+
+    void raise_security(const plexus::io::security_event &ev)
+    {
+        if(m_on_security_cb)
+            m_on_security_cb(ev);
+    }
+
 private:
     std::unique_ptr<Inner> m_inner;
     std::optional<plexus::io::security::session_keys> m_keys;
     std::int32_t m_engages;
+    plexus::detail::move_only_function<void(const plexus::io::security_event &)> m_on_security_cb;
 };
 
 }

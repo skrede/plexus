@@ -1,5 +1,5 @@
 plexus_add_catch_test(test_node_security_plumbing
-    SOURCES test_node_security_plumbing.cpp
+    SOURCES test_node_security_plumbing.cpp test_node_security_events.cpp
     LINKS plexus::plexus plexus::inproc plexus::discovery)
 
 plexus_add_catch_test(test_node_security_refusals
