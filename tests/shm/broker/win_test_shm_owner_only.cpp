@@ -13,12 +13,10 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <windows.h>
-// sddl.h requires windows.h to have been included before it.
-#include <sddl.h>
 
 #include <string>
 #include <cstddef>
-#include <cstdint>
+#include <string_view>
 
 namespace {
 
@@ -38,9 +36,11 @@ BOOL WINAPI refuse_descriptor(LPCWSTR, DWORD, PSECURITY_DESCRIPTOR *, PULONG)
     return FALSE;
 }
 
-// The executable's import address table entry that holds `target`, or null. The library is linked statically, so its
-// every call to an imported function goes through this table (Microsoft PE Format, "Import Address Table").
-void **import_slot(void *target)
+// The executable's import address table entry for the function imported by `name`, or null. The library is linked
+// statically, so its every call to an imported function goes through this table; the entry is matched by the import
+// name table beside it, not by address, since a caller's address of an import may be a stub (Microsoft PE Format,
+// "Import Directory Table").
+void **import_slot(std::string_view name)
 {
     auto *const base    = reinterpret_cast<std::byte *>(::GetModuleHandleW(nullptr));
     const auto *dos     = reinterpret_cast<const IMAGE_DOS_HEADER *>(base);
@@ -48,10 +48,15 @@ void **import_slot(void *target)
     const DWORD imports = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT].VirtualAddress;
     for(auto *module = reinterpret_cast<const IMAGE_IMPORT_DESCRIPTOR *>(base + imports); module->Name != 0; ++module)
     {
-        for(auto *entry = reinterpret_cast<IMAGE_THUNK_DATA *>(base + module->FirstThunk); entry->u1.Function != 0; ++entry)
+        auto *named = reinterpret_cast<const IMAGE_THUNK_DATA *>(base + module->OriginalFirstThunk);
+        auto *bound = reinterpret_cast<IMAGE_THUNK_DATA *>(base + module->FirstThunk);
+        for(; named->u1.AddressOfData != 0; ++named, ++bound)
         {
-            if(entry->u1.Function == reinterpret_cast<std::uintptr_t>(target))
-                return reinterpret_cast<void **>(&entry->u1.Function);
+            if(IMAGE_SNAP_BY_ORDINAL(named->u1.Ordinal))
+                continue;
+            const auto *by_name = reinterpret_cast<const IMAGE_IMPORT_BY_NAME *>(base + named->u1.AddressOfData);
+            if(name == reinterpret_cast<const char *>(by_name->Name))
+                return reinterpret_cast<void **>(&bound->u1.Function);
         }
     }
     return nullptr;
@@ -62,7 +67,7 @@ class refused_descriptor
 {
 public:
     refused_descriptor()
-            : m_slot(import_slot(reinterpret_cast<void *>(&::ConvertStringSecurityDescriptorToSecurityDescriptorW)))
+            : m_slot(import_slot("ConvertStringSecurityDescriptorToSecurityDescriptorW"))
             , m_original(m_slot != nullptr ? *m_slot : nullptr)
     {
         REQUIRE(m_slot != nullptr);
