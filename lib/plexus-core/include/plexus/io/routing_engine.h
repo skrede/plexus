@@ -754,14 +754,14 @@ private:
     void on_dialed(std::unique_ptr<channel_type> channel, const endpoint &dialed)
     {
         detail::wire_channel_drop(*this, *channel);
-        detail::wire_channel_capture(*this, *channel, m_registry.id_for_endpoint(dialed).value_or(node_id{}));
+        detail::wire_channel_peer_sinks(*this, *channel, m_registry.id_for_endpoint(dialed).value_or(node_id{}));
         m_registry.build_session_for_endpoint(dialed, std::move(channel));
     }
 
     void on_accepted(std::unique_ptr<channel_type> channel)
     {
         detail::wire_channel_drop(*this, *channel);
-        m_registry.accept_session(std::move(channel), [this](channel_type &ch, const node_id &peer) { detail::wire_channel_capture(*this, ch, peer); });
+        m_registry.accept_session(std::move(channel), [this](channel_type &ch, const node_id &peer) { detail::wire_channel_peer_sinks(*this, ch, peer); });
     }
 
     std::uint64_t now_for_aging() const

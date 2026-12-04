@@ -6,6 +6,7 @@
 
 #include "plexus/io/observer.h"
 #include "plexus/io/message_info.h"
+#include "plexus/io/security_event.h"
 #include "plexus/io/observation_events.h"
 
 #include "plexus/policy.h"
@@ -38,6 +39,12 @@ auto make_wire_sink(Engine &e, const node_id &peer)
     return [&e, peer](recording::wire_direction dir, std::uint64_t seq, std::span<const std::byte> bytes) { post_wire(e, dir, seq, peer, bytes); };
 }
 
+template<typename Engine>
+auto make_security_sink(Engine &e, const node_id &peer)
+{
+    return [&e, peer](const security_event &ev) { post_security(e, security_event{.kind = ev.kind, .peer = peer, .cause = ev.cause}); };
+}
+
 template<typename Engine, typename Channel>
 void wire_channel_drop(Engine &e, Channel &channel)
 {
@@ -45,11 +52,14 @@ void wire_channel_drop(Engine &e, Channel &channel)
         channel.on_drop(make_drop_sink(e));
 }
 
+// Both sinks stamp the peer bound at the channel-mint point, and both are bound again under the id a relabel learns.
 template<typename Engine, typename Channel>
-void wire_channel_capture(Engine &e, Channel &channel, const node_id &peer)
+void wire_channel_peer_sinks(Engine &e, Channel &channel, const node_id &peer)
 {
     if constexpr(requires { channel.on_wire(make_wire_sink(e, peer)); })
         channel.on_wire(make_wire_sink(e, peer));
+    if constexpr(requires { channel.on_security(make_security_sink(e, peer)); })
+        channel.on_security(make_security_sink(e, peer));
 }
 
 template<typename Engine>
