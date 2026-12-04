@@ -71,11 +71,20 @@ inline std::size_t less_seal_overhead(std::size_t bytes) noexcept
 }
 
 template<typename Ch>
+void write_stream_frame(Ch &c, std::span<const std::byte> header)
+{
+    c.m_send_frame.resize(wire::header_size + 1 + c.m_seal_scratch.size());
+    std::copy(header.begin(), header.end(), c.m_send_frame.begin());
+    c.m_send_frame[wire::header_size] = static_cast<std::byte>(c.m_send_epoch & 0xffu);
+    std::copy(c.m_seal_scratch.begin(), c.m_seal_scratch.end(), c.m_send_frame.begin() + wire::header_size + 1);
+}
+
+template<typename Ch>
 void stream_aead_send(Ch &c, std::span<const std::byte> data)
 {
     auto header = wire::decode_header(data);
     if(!header)
-        return;
+        return drop_unsealed(c);
     const auto payload  = data.subspan(wire::header_size);
     header->payload_len = payload.size() + k_stream_seal_overhead;
     const auto aad      = wire::encode_header(*header);
@@ -83,16 +92,14 @@ void stream_aead_send(Ch &c, std::span<const std::byte> data)
     if(c.m_send_seq >= c.m_rekey_threshold)
         rekey_send(c);
 
-    // Only 8 bits of epoch ride the wire, so seal masks to that domain to match the receiver's
-    // open.
-    const auto nonce = make_nonce(c.m_send_epoch & 0xffu, c.m_send_seq++);
+    // Only 8 bits of epoch ride the wire, so seal masks to that domain to match the receiver's open.
+    const auto nonce = make_nonce(c.m_send_epoch & 0xffu, c.m_send_seq);
+    // The receiver counts the frames it opens, so only a sealed frame consumes a sequence; an unsealed one never reached the wire.
     if(!seal(c.m_cipher, c.m_send_key, nonce, aad, payload, c.m_seal_scratch))
-        return;
+        return drop_unsealed(c);
+    ++c.m_send_seq;
 
-    c.m_send_frame.resize(wire::header_size + 1 + c.m_seal_scratch.size());
-    std::copy(aad.begin(), aad.end(), c.m_send_frame.begin());
-    c.m_send_frame[wire::header_size] = static_cast<std::byte>(c.m_send_epoch & 0xffu);
-    std::copy(c.m_seal_scratch.begin(), c.m_seal_scratch.end(), c.m_send_frame.begin() + wire::header_size + 1);
+    write_stream_frame(c, aad);
     c.m_lower.send(c.m_send_frame);
 }
 

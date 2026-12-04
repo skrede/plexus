@@ -135,6 +135,8 @@ private:
     template<typename C>
     friend void detail::handle_protocol_close(C &, wire::close_cause);
     template<typename C>
+    friend void detail::write_stream_frame(C &, std::span<const std::byte>);
+    template<typename C>
     friend void detail::stream_aead_send(C &, std::span<const std::byte>);
     template<typename C>
     friend const aead_key *detail::select_recv_key(C &, std::uint8_t);
