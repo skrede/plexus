@@ -49,7 +49,7 @@ bool run_within(::asio::io_context &io, std::chrono::steady_clock::duration boun
 TEST_CASE("dial deadline: a node dialing a host that never answers counts a failed attempt within its dial timeout", "[integration][dial_deadline]")
 {
     ::asio::io_context io;
-    full_backlog peer{io};
+    pending_peer peer{io};
     plexus::discovery::static_discovery disc{{}};
     pasio::asio_transport transport{io};
     plexus::node_options opts;
@@ -73,7 +73,7 @@ TEST_CASE("dial deadline: a node dialing a host that never answers counts a fail
 TEST_CASE("dial deadline: a TCP dial that never completes fails with timed_out within the dial timeout", "[integration][dial_deadline]")
 {
     ::asio::io_context io;
-    full_backlog peer{io};
+    pending_peer peer{io};
     outcome<pasio::asio_channel> seen;
     pasio::asio_transport transport{io};
     seen.record(transport);
@@ -127,7 +127,7 @@ TEST_CASE("dial deadline: a TCP dial that completes before the deadline is untou
 TEST_CASE("dial deadline: closing a transport with an armed dial reports one aborted failure, not a timeout", "[integration][dial_deadline]")
 {
     ::asio::io_context io;
-    full_backlog peer{io};
+    pending_peer peer{io};
     outcome<pasio::asio_channel> seen;
     pasio::asio_transport transport{io};
     seen.record(transport);

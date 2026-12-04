@@ -33,7 +33,7 @@ TEST_CASE("dial deadline: a TLS dial whose connect never completes fails with ti
 {
     tls_retire_drain::mutual_credentials creds;
     ::asio::io_context io;
-    full_backlog peer{io};
+    pending_peer peer{io};
     outcome<ptls::tls_channel> seen;
     ptls::tls_transport transport{io, creds.client};
     seen.record(transport);

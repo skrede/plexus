@@ -24,7 +24,7 @@ using namespace transport_dial_cancel;
 TEST_CASE("transport_dial_cancel: a TCP dial still connecting when its transport closes reports one aborted failure and is never dialed", "[integration][transport][dial_cancel]")
 {
     ::asio::io_context io;
-    full_backlog peer{io};
+    pending_peer peer{io};
     outcome<pasio::asio_channel> seen;
     pasio::asio_transport transport{io};
     seen.record(transport);

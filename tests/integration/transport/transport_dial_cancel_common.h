@@ -17,6 +17,7 @@
 #include <string>
 #include <vector>
 #include <cstddef>
+#include <algorithm>
 #include <system_error>
 
 namespace transport_dial_cancel {
@@ -38,8 +39,26 @@ struct outcome
     }
 };
 
+#if defined(__APPLE__)
+// XNU answers a connect over a full accept queue with a SYN cookie, so no loopback listener holds one pending there.
+// RFC 5737 reserves TEST-NET-1 for documentation, so networks drop a SYN to it and the connect stays pending, unless the
+// host has no route for it.
+struct unrouted_peer
+{
+    explicit unrouted_peer(::asio::io_context &)
+    {
+    }
+
+    std::string address() const
+    {
+        return "192.0.2.1:9";
+    }
+};
+
+using pending_peer = unrouted_peer;
+#else
 // listen(0) plus one connection nobody accepts fills the accept queue, so the kernel drops the next SYN and that
-// connect stays pending; a host that refuses instead is reported by hold_pending.
+// connect stays pending.
 struct full_backlog
 {
     ::asio::ip::tcp::acceptor acceptor;
@@ -61,6 +80,9 @@ struct full_backlog
         return "127.0.0.1:" + std::to_string(acceptor.local_endpoint().port());
     }
 };
+
+using pending_peer = full_backlog;
+#endif
 
 // It accepts the dial's connection and never answers the ClientHello, so the dial waits in its client handshake.
 struct silent_tcp_peer
@@ -121,12 +143,18 @@ bool run_until(::asio::io_context &io, Ready ready)
     return ready();
 }
 
+// A dial the host answers within the hold, by connecting (a proxy took it), refusing it or finding no route (which the
+// transports report as unknown), holds no connect pending, so the case skips; any other failure by then, a deadline or
+// an abort among them, fails it.
 template<typename Channel>
 void hold_pending(::asio::io_context &io, const outcome<Channel> &seen)
 {
+    using plexus::io::io_error;
     io.run_for(std::chrono::milliseconds{100});
-    if(!seen.dialed.empty() || !seen.failures.empty())
-        SKIP("this host answered a connect over a full accept queue, so no connect stays pending");
+    const auto answered = [](io_error e) { return e == io_error::connection_refused || e == io_error::unknown; };
+    if(!seen.dialed.empty() || std::ranges::any_of(seen.failures, answered))
+        SKIP("this host answered the dial at once, so no connect stays pending");
+    REQUIRE(seen.failures.empty());
 }
 
 inline void drain(::asio::io_context &io)
