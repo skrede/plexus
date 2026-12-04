@@ -5,6 +5,13 @@ if(NOT WIN32)
         LINKS plexus::shm plexus::native)
 endif()
 
+# The Windows broker's owner-only descriptor, refused through the test executable's own import table.
+if(WIN32)
+    plexus_add_catch_test(win_test_shm_owner_only
+        SOURCES win_test_shm_owner_only.cpp
+        LINKS plexus::shm plexus::native plexus::testing)
+endif()
+
 # Both reach the region through /dev/shm, the tmpfs view of POSIX shm that only Linux has; macOS shm_open objects
 # are not path-visible.
 if(NOT WIN32 AND NOT APPLE)
