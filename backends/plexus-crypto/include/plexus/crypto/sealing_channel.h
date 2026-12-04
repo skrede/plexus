@@ -72,8 +72,8 @@ public:
         if(m_sealed || keys.cipher != wire::cipher_offer_bits::chacha20_poly1305 || !io::sealable_scheme(m_inner->remote_endpoint().scheme))
             return false;
         m_sealed.emplace(m_relay, aead_cipher_id::chacha20_poly1305, derived_keys{.k_send = keys.send, .k_recv = keys.recv});
-        m_sealed->on_data([this](std::span<const std::byte> bytes) { deliver_up(bytes); });
-        m_sealed->on_protocol_close([this](wire::close_cause cause) { protocol_close_up(cause); });
+        m_sealed->on_data([this](std::span<const std::byte> bytes) { call_up(m_on_data_cb, bytes); });
+        m_sealed->on_protocol_close([this](wire::close_cause cause) { call_up(m_on_protocol_close_cb, cause); });
         m_sealed->on_security(std::move(m_on_security_cb));
         return true;
     }
@@ -171,21 +171,16 @@ private:
                     if(m_sealed)
                         m_relay.deliver(bytes);
                     else
-                        deliver_up(bytes);
+                        call_up(m_on_data_cb, bytes);
                 });
-        m_inner->on_protocol_close([this](wire::close_cause cause) { protocol_close_up(cause); });
+        m_inner->on_protocol_close([this](wire::close_cause cause) { call_up(m_on_protocol_close_cb, cause); });
     }
 
-    void deliver_up(std::span<const std::byte> bytes)
+    template<typename Cb, typename... Args>
+    static void call_up(Cb &cb, Args &&...args)
     {
-        if(m_on_data_cb)
-            m_on_data_cb(bytes);
-    }
-
-    void protocol_close_up(wire::close_cause cause)
-    {
-        if(m_on_protocol_close_cb)
-            m_on_protocol_close_cb(cause);
+        if(cb)
+            cb(std::forward<Args>(args)...);
     }
 };
 
