@@ -9,7 +9,10 @@
 #include "plexus/wire/close_cause.h"
 #include "plexus/wire/frame_codec.h"
 
+#include "plexus/io/locality.h"
 #include "plexus/io/security_event.h"
+
+#include "plexus/io/detail/drop_event.h"
 
 #include <span>
 #include <cstddef>
@@ -23,6 +26,20 @@ void emit_security(Ch &c, io::security_kind kind)
 {
     if(c.m_on_security_cb)
         c.m_on_security_cb(io::security_event{.kind = kind, .peer = node_id{}, .cause = io::security_cause::none});
+}
+
+template<typename Ch>
+void emit_drop(Ch &c, io::detail::drop_cause cause, io::locality transport = io::locality::remote)
+{
+    if(c.m_on_drop_cb)
+        c.m_on_drop_cb(io::detail::drop_event{.cause = cause, .transport = transport});
+}
+
+template<typename Ch>
+void drop_unsealed(Ch &c)
+{
+    emit_drop(c, io::detail::drop_cause::malformed, io::locality::local);
+    emit_security(c, io::security_kind::local_crypto_failure);
 }
 
 template<typename Ch>

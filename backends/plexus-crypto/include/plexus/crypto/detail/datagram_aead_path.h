@@ -13,7 +13,6 @@
 #include "plexus/wire/byte_order.h"
 
 #include "plexus/io/locality.h"
-#include "plexus/io/security_event.h"
 
 #include "plexus/io/detail/drop_event.h"
 
@@ -23,20 +22,6 @@
 #include <algorithm>
 
 namespace plexus::crypto::detail {
-
-template<typename Ch>
-void emit_drop(Ch &c, io::detail::drop_cause cause, io::locality transport = io::locality::remote)
-{
-    if(c.m_on_drop_cb)
-        c.m_on_drop_cb(io::detail::drop_event{.cause = cause, .transport = transport});
-}
-
-template<typename Ch>
-void drop_unsealed(Ch &c)
-{
-    emit_drop(c, io::detail::drop_cause::malformed, io::locality::local);
-    emit_security(c, io::security_kind::local_crypto_failure);
-}
 
 template<typename Ch>
 void write_sealed_frame(Ch &c, std::uint64_t seq, std::span<const std::byte> header)

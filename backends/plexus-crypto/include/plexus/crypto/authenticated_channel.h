@@ -12,9 +12,12 @@
 #include "plexus/wire/frame_codec.h"
 
 #include "plexus/io/io_error.h"
+#include "plexus/io/locality.h"
 #include "plexus/io/byte_channel.h"
 #include "plexus/io/security_event.h"
 #include "plexus/io/polymorphic_byte_channel.h"
+
+#include "plexus/io/detail/drop_event.h"
 
 #include "plexus/detail/compat.h"
 
@@ -45,6 +48,7 @@ public:
             , m_rekey_threshold(rekey_threshold)
             , m_send_seq(0)
             , m_recv_seq(0)
+            , m_on_drop_cb()
             , m_on_security_cb()
     {
         wire_lower();
@@ -90,6 +94,11 @@ public:
         m_on_protocol_close_cb = std::move(cb);
     }
 
+    void on_drop(plexus::detail::move_only_function<void(const io::detail::drop_event &)> cb)
+    {
+        m_on_drop_cb = std::move(cb);
+    }
+
     void on_security(plexus::detail::move_only_function<void(const io::security_event &)> cb)
     {
         m_on_security_cb = std::move(cb);
@@ -122,6 +131,8 @@ private:
     template<typename C>
     friend void detail::emit_security(C &, io::security_kind);
     template<typename C>
+    friend void detail::emit_drop(C &, io::detail::drop_cause, io::locality);
+    template<typename C>
     friend void detail::handle_protocol_close(C &, wire::close_cause);
     template<typename C>
     friend void detail::stream_aead_send(C &, std::span<const std::byte>);
@@ -145,6 +156,7 @@ private:
     std::vector<std::byte> m_recv_frame;
     plexus::detail::move_only_function<void(std::span<const std::byte>)> m_on_data_cb;
     plexus::detail::move_only_function<void(wire::close_cause)> m_on_protocol_close_cb;
+    plexus::detail::move_only_function<void(const io::detail::drop_event &)> m_on_drop_cb;
     plexus::detail::move_only_function<void(const io::security_event &)> m_on_security_cb;
 
     void wire_lower()
