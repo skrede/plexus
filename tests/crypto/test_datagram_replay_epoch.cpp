@@ -1,5 +1,9 @@
 #include "test_datagram_replay_common.h"
 
+#include "plexus/io/security_event.h"
+
+#include "plexus/node_id.h"
+
 using namespace datagram_replay_fixture;
 
 TEST_CASE("crypto.datagram_replay round-trips across the 256-epoch boundary", "[crypto][datagram_replay]")
@@ -122,4 +126,36 @@ TEST_CASE("crypto.datagram_replay rekeys every two sends and the receiver follow
         recv_wire.feed(std::span<const std::byte>{datagram});
     REQUIRE(delivered == 6);
     REQUIRE(receiver.tamper_dropped_count() == 0);
+}
+
+TEST_CASE("crypto.datagram_replay raises one rekey event per send-side epoch advance and none on the receiver's follow", "[crypto][datagram_replay]")
+{
+    const auto keys = fixed_keys();
+
+    wire_lower send_wire;
+    wire_lower recv_wire;
+    datagram_authenticated_channel<wire_lower> sender(send_wire, aead_cipher_id::chacha20_poly1305, keys, 0, 2);
+    datagram_authenticated_channel<wire_lower> receiver(recv_wire, aead_cipher_id::chacha20_poly1305, swapped(keys), 0, 2);
+    std::vector<plexus::io::security_event> sent;
+    std::vector<plexus::io::security_event> followed;
+    sender.on_security([&](const plexus::io::security_event &ev) { sent.push_back(ev); });
+    receiver.on_security([&](const plexus::io::security_event &ev) { followed.push_back(ev); });
+    std::int32_t delivered = 0;
+    receiver.on_data([&](std::span<const std::byte>) { ++delivered; });
+    send_wire.m_sink = [&](std::span<const std::byte> b) { recv_wire.feed(b); };
+
+    const auto frame = make_frame(7, "rekey-event");
+    for(std::int32_t i = 0; i < 6; ++i)
+        sender.send(frame);
+
+    REQUIRE(delivered == 6);
+    REQUIRE(receiver.tamper_dropped_count() == 0);
+    REQUIRE(followed.empty());
+    REQUIRE(sent.size() == 2);
+    for(const auto &ev : sent)
+    {
+        REQUIRE(ev.kind == plexus::io::security_kind::rekey);
+        REQUIRE(ev.peer == plexus::node_id{});
+        REQUIRE(ev.cause == plexus::io::security_cause::none);
+    }
 }
