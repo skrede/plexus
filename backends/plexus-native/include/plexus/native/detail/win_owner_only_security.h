@@ -17,8 +17,8 @@ class win_owner_only_security
 public:
     win_owner_only_security()
             : m_error(ERROR_SUCCESS)
-            , m_descriptor(nullptr)
             , m_attributes{}
+            , m_descriptor(nullptr)
     {
         if(!::ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:P(A;;GA;;;OW)", SDDL_REVISION_1, &m_descriptor, nullptr))
         {
@@ -51,8 +51,8 @@ public:
 
 private:
     DWORD m_error;
-    PSECURITY_DESCRIPTOR m_descriptor;
     SECURITY_ATTRIBUTES m_attributes;
+    PSECURITY_DESCRIPTOR m_descriptor;
 };
 
 }
