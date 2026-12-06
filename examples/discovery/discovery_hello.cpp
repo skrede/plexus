@@ -15,10 +15,9 @@
 
 #include <asio/io_context.hpp>
 
-#include <span>
-#include <array>
 #include <chrono>
 #include <string>
+#include <vector>
 #include <cstddef>
 #include <iostream>
 #include <optional>
@@ -45,11 +44,18 @@ plexus::node_options role_options(bool second)
     return opts;
 }
 
+// A truncated sweep may have cut the peer off, so the buffer grows until the sweep fits.
 bool has_noted(const hello_node &node, const plexus::node_id &peer)
 {
-    std::array<plexus::graph::participant_record, 16> records{};
-    const std::span<plexus::graph::participant_record> swept = std::span{records}.first(node.participants(records).count);
-    return std::ranges::find(swept, peer, &plexus::graph::participant_record::id) != swept.end();
+    std::vector<plexus::graph::participant_record> records(16);
+    plexus::graph::snapshot_result swept = node.participants(records);
+    while(swept.truncated)
+    {
+        records.resize(records.size() * 2);
+        swept = node.participants(records);
+    }
+    records.resize(swept.count);
+    return std::ranges::find(records, peer, &plexus::graph::participant_record::id) != records.end();
 }
 
 }
