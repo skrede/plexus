@@ -107,6 +107,18 @@ struct self_node
     void drain() { ex.drain(); }
 };
 
+// The returned address is only compared, never dereferenced: the loan now belongs to the delivery.
+const reading *publish_borrowed(plexus::publisher<reading_codec> &pub, self_node &n)
+{
+    auto loan                = pub.borrow();
+    loan->value              = 42;
+    const reading *published = &*loan;
+    std::cout << "  published object @ " << static_cast<const void *>(published) << '\n';
+    pub.publish(std::move(loan));
+    n.drain();
+    return published;
+}
+
 void typed_fast_path()
 {
     std::cout << "== typed lane: a node delivers its own publish to itself, zero-copy ==\n";
@@ -125,12 +137,7 @@ void typed_fast_path()
     plexus::publisher<reading_codec> pub{n.node(), "telemetry", plexus::typed_publisher_options{}, codec};
     n.drain();
 
-    auto loan                = pub.borrow();
-    loan->value              = 42;
-    const reading *published = &*loan;
-    std::cout << "  published object @ " << static_cast<const void *>(published) << '\n';
-    pub.publish(std::move(loan));
-    n.drain();
+    const reading *published = publish_borrowed(pub, n);
 
     std::cout << "  same-address witness = " << std::boolalpha << (received == published) << '\n';
     std::cout << "  encodes = " << encodes->load() << "  (zero == no serialization)\n";

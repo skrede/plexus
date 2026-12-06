@@ -66,6 +66,18 @@
 
 namespace pasio = plexus::asio;
 
+using node_t = plexus::node<pasio::asio_policy, pasio::shm::shm_member, pasio::unix_transport, pasio::asio_transport>;
+
+// The shm leaf mints its rings on demand (a dial), so a single-node bring-up exercises
+// construction + listen on the same-host AF_UNIX endpoint, not a ring acquire.
+void listen_on_local_socket(node_t &node, ::asio::io_context &io)
+{
+    const std::string sock = "/tmp/plexus-shm-local-node-" + std::to_string(::getpid()) + ".sock";
+    node.listen({"unix", sock});
+    io.poll();
+    std::cout << "node listening on unix:" << sock << "\n";
+}
+
 int main()
 {
     ::asio::io_context io;
@@ -80,13 +92,7 @@ int main()
     auto node = ts.make_node<pasio::asio_policy>(disc, id, plexus::node_options{});
     std::cout << "shm-bearing node minted from a transport_set (shm + unix + tcp leaves)\n";
 
-    // Bring the same-host AF_UNIX listener up: the node stands up a real local endpoint,
-    // proving the composed substrate listens. The shm leaf mints its rings on demand (a
-    // dial), so a single-node bring-up exercises construction + listen, not a ring acquire.
-    const std::string sock = "/tmp/plexus-shm-local-node-" + std::to_string(::getpid()) + ".sock";
-    node.listen({"unix", sock});
-    io.poll();
-    std::cout << "node listening on unix:" << sock << "\n";
+    listen_on_local_socket(node, io);
 
     io.poll();
     std::cout << "shm local node example complete\n";

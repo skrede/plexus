@@ -120,6 +120,18 @@ struct net
     }
 };
 
+// The returned address is only compared, never dereferenced: the loan now belongs to the delivery.
+const reading *publish_borrowed(plexus::publisher<reading_codec> &pub, net &n)
+{
+    auto loan                = pub.borrow();
+    loan->value              = 42;
+    const reading *published = &*loan;
+    std::cout << "  published object @ " << static_cast<const void *>(published) << '\n';
+    pub.publish(std::move(loan));
+    n.ex.drain();
+    return published;
+}
+
 // The fast path: a typed in-process subscriber receives the publisher's borrowed
 // object BY ADDRESS, the codec's encode never invoked.
 void fast_path()
@@ -142,12 +154,7 @@ void fast_path()
                                          codec};
     n.ex.drain();
 
-    auto loan                = pub.borrow();
-    loan->value              = 42;
-    const reading *published = &*loan;
-    std::cout << "  published object @ " << static_cast<const void *>(published) << '\n';
-    pub.publish(std::move(loan));
-    n.ex.drain();
+    const reading *published = publish_borrowed(pub, n);
 
     std::cout << "  same-address witness = " << std::boolalpha << (received == published) << '\n';
     std::cout << "  encodes = " << encodes->load() << "  (zero == no serialization)\n";

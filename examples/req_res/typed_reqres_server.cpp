@@ -62,6 +62,27 @@ struct pair_codec
     }
 };
 
+using node_t           = plexus::node<plexus::asio::asio_policy, plexus::asio::asio_transport>;
+using divide_procedure = plexus::procedure<div_response(div_request), pair_codec>;
+
+plexus::node_options server_options()
+{
+    plexus::node_options opts;
+    opts.name      = "divide-server";
+    opts.reconnect = plexus::io::reconnect_options{
+        std::chrono::milliseconds(200), std::chrono::seconds(5), std::nullopt, std::nullopt};
+    opts.redial_seed = 0xD17DE;
+    return opts;
+}
+
+plexus::expected<div_response, std::error_code> divide_checked(const div_request &req)
+{
+    if(req.denominator == 0)
+        return plexus::expected<div_response, std::error_code>{
+            plexus::unexpect, std::make_error_code(std::errc::invalid_argument)};
+    return div_response{req.numerator / req.denominator};
+}
+
 int main()
 {
     asio::io_context io;
@@ -70,26 +91,11 @@ int main()
     plexus::discovery::multicast_discovery<plexus::asio::udp_multicast_socket, plexus::asio::asio_policy>
         disc{io, mc_socket};
 
-    plexus::node_options opts;
-    opts.name      = "divide-server";
-    opts.reconnect = plexus::io::reconnect_options{
-        std::chrono::milliseconds(200), std::chrono::seconds(5), std::nullopt, std::nullopt};
-    opts.redial_seed = 0xD17DE;
-
-    plexus::node<plexus::asio::asio_policy, plexus::asio::asio_transport> node{
-        io, disc, "divide-server", transport, opts};
+    const plexus::node_options opts = server_options();
+    node_t node{io, disc, "divide-server", transport, opts};
     node.listen({"tcp", "0.0.0.0:5576"});
 
-    using divide_procedure = plexus::procedure<div_response(div_request), pair_codec>;
-    divide_procedure divide{
-        node, "divide",
-        [](const div_request &req) -> plexus::expected<div_response, std::error_code>
-        {
-            if(req.denominator == 0)
-                return plexus::expected<div_response, std::error_code>{
-                    plexus::unexpect, std::make_error_code(std::errc::invalid_argument)};
-            return div_response{req.numerator / req.denominator};
-        }};
+    divide_procedure divide{node, "divide", divide_checked};
 
     io.run();
 }
