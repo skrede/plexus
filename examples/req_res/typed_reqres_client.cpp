@@ -27,9 +27,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <utility>
 #include <iostream>
 #include <optional>
-#include <functional>
 #include <system_error>
 
 struct div_request
@@ -65,6 +65,59 @@ struct pair_codec
     }
 };
 
+using node_t        = plexus::node<plexus::asio::asio_policy, plexus::asio::asio_transport>;
+using divide_caller = plexus::caller<div_response(div_request), pair_codec>;
+
+plexus::node_options client_options()
+{
+    plexus::node_options opts;
+    opts.name         = "divide-client";
+    opts.dial_eagerly = true;
+    opts.reconnect    = plexus::io::reconnect_options{
+        std::chrono::milliseconds(200), std::chrono::seconds(5), std::nullopt, std::nullopt};
+    opts.redial_seed = 0xC11D1;
+    return opts;
+}
+
+void print_quotient(const char *label, plexus::expected<div_response, std::error_code> r)
+{
+    if(r)
+        std::cout << label << ": quotient " << r->quotient << '\n';
+    else
+        std::cout << label << ": error \"" << r.error().message() << "\"\n";
+}
+
+// The divide-by-zero leg fires once the provider is up (its error reply is the
+// visible error path).
+void divide_by_zero(divide_caller &divide, asio::io_context &io)
+{
+    divide.call(div_request{1, 0},
+                [&io](plexus::expected<div_response, std::error_code> r)
+                {
+                    print_quotient("1 / 0", std::move(r));
+                    io.stop();
+                });
+}
+
+// Retry the valid divide until a provider answers (no_provider while discovery converges
+// re-arms); on the first real answer, the session is up, so fire the error leg too.
+void divide_until_answered(divide_caller &divide, asio::steady_timer &retry, asio::io_context &io)
+{
+    divide.call(div_request{42, 7},
+                [&divide, &retry, &io](plexus::expected<div_response, std::error_code> r)
+                {
+                    if(!r && r.error() == plexus::call_errc::no_provider)
+                    {
+                        retry.expires_after(std::chrono::seconds(1));
+                        retry.async_wait([&divide, &retry, &io](auto)
+                                         { divide_until_answered(divide, retry, io); });
+                        return;
+                    }
+                    print_quotient("42 / 7", std::move(r));
+                    divide_by_zero(divide, io);
+                });
+}
+
 int main()
 {
     // Flush each line as it is written so a live viewer sees replies immediately.
@@ -75,60 +128,13 @@ int main()
     plexus::discovery::multicast_discovery<plexus::asio::udp_multicast_socket, plexus::asio::asio_policy>
         disc{io, mc_socket};
 
-    plexus::node_options opts;
-    opts.name         = "divide-client";
-    opts.dial_eagerly = true;
-    opts.reconnect    = plexus::io::reconnect_options{
-        std::chrono::milliseconds(200), std::chrono::seconds(5), std::nullopt, std::nullopt};
-    opts.redial_seed = 0xC11D1;
-
-    plexus::node<plexus::asio::asio_policy, plexus::asio::asio_transport> node{
-        io, disc, "divide-client", transport, opts};
+    const plexus::node_options opts = client_options();
+    node_t node{io, disc, "divide-client", transport, opts};
     node.listen({"tcp", "0.0.0.0:5577"});
 
-    using divide_caller = plexus::caller<div_response(div_request), pair_codec>;
     divide_caller divide{node, "divide"};
-
-    auto print = [](const char *label, plexus::expected<div_response, std::error_code> r)
-    {
-        if(r)
-            std::cout << label << ": quotient " << r->quotient << '\n';
-        else
-            std::cout << label << ": error \"" << r.error().message() << "\"\n";
-    };
-
-    // The divide-by-zero leg fires once the provider is up (its error reply is the
-    // visible error path).
-    auto by_zero = [&]
-    {
-        divide.call(div_request{1, 0},
-                    [&](plexus::expected<div_response, std::error_code> r)
-                    {
-                        print("1 / 0", std::move(r));
-                        io.stop();
-                    });
-    };
-
-    // Retry the valid divide until a provider answers (no_provider while discovery converges
-    // re-arms); on the first real answer, the session is up, so fire the error leg too.
     asio::steady_timer retry{io};
-    std::function<void()> attempt = [&]
-    {
-        divide.call(div_request{42, 7},
-                    [&](plexus::expected<div_response, std::error_code> r)
-                    {
-                        if(!r && r.error() == plexus::call_errc::no_provider)
-                        {
-                            retry.expires_after(std::chrono::seconds(1));
-                            retry.async_wait([&](auto)
-                                             { attempt(); });
-                            return;
-                        }
-                        print("42 / 7", std::move(r));
-                        by_zero();
-                    });
-    };
-    attempt();
+    divide_until_answered(divide, retry, io);
 
     io.run();
 }
