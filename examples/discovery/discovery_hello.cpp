@@ -11,16 +11,23 @@
 #include "plexus/asio/asio_transport.h"
 #include "plexus/asio/default_discovery.h"
 
+#include "plexus/graph/participant_record.h"
+
 #include <asio/io_context.hpp>
 
+#include <span>
+#include <array>
 #include <chrono>
 #include <string>
 #include <cstddef>
 #include <iostream>
 #include <optional>
+#include <algorithm>
 #include <string_view>
 
 namespace {
+
+using hello_node = plexus::node<plexus::asio::asio_policy, plexus::asio::asio_transport>;
 
 plexus::node_id role_id(bool second)
 {
@@ -38,6 +45,13 @@ plexus::node_options role_options(bool second)
     return opts;
 }
 
+bool has_noted(const hello_node &node, const plexus::node_id &peer)
+{
+    std::array<plexus::graph::participant_record, 16> records{};
+    const std::span<plexus::graph::participant_record> swept = std::span{records}.first(node.participants(records).count);
+    return std::ranges::find(swept, peer, &plexus::graph::participant_record::id) != swept.end();
+}
+
 }
 
 int main(int argc, char **argv)
@@ -49,11 +63,11 @@ int main(int argc, char **argv)
     plexus::asio::asio_transport transport{io};
 
     const plexus::node_options opts = role_options(second);
-    plexus::node<plexus::asio::asio_policy, plexus::asio::asio_transport> node{io, discovery.discovery(), role_id(second), transport, opts};
+    hello_node node{io, discovery.discovery(), role_id(second), transport, opts};
     node.listen({"tcp", second ? "0.0.0.0:5581" : "0.0.0.0:5580"});
 
     const plexus::node_id peer = role_id(!second);
-    while(!node.router().known().contains(peer))
+    while(!has_noted(node, peer))
         io.run_for(std::chrono::milliseconds(100));
     std::cout << opts.name << " noted its peer with zero discovery configuration\n";
 
