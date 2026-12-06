@@ -208,6 +208,24 @@ jobs:
           ctest --test-dir build --output-on-failure --no-tests=error
           -R "retire_drain|transport_dial_cancel|unclaimed_retire|node_close|session soak" -E "_NOT_BUILT"
 
+  # The audits prove the MCU floor and the facade compile without exceptions or RTTI. The rest of the test tree
+  # needs exceptions, so the job builds the audit targets by name; they are compile-only and carry no ctest entry.
+  no-exceptions:
+    name: no-exceptions audits
+    runs-on: ubuntu-24.04
+    steps:
+      - name: checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+
+      - name: configure
+        run: |
+          cmake -S . -B build-fnx -G Ninja \
+            -DCMAKE_BUILD_TYPE=Debug -DPLEXUS_BUILD_TESTS=ON \
+            -DCMAKE_CXX_FLAGS="-fno-exceptions -fno-rtti"
+
+      - name: build
+        run: cmake --build build-fnx --target audit_mcu_floor audit_api_facade audit_node_shm_free audit_vocabulary
+
   # Coverage is informational (see codecov.yml) — a single gcc leg is enough signal. Skipped on
   # milestone pushes to keep WIP feedback fast; runs on develop, master, PRs, and dispatch.
   coverage:
