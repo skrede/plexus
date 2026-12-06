@@ -117,21 +117,37 @@ std::vector<std::byte> read_flat(const std::filesystem::path &path)
     return out;
 }
 
-int main()
+void publish_poses(plexus::inproc::inproc_executor<> &ex, node_t &pub_node, node_t &sub_node)
+{
+    plexus::typed_publisher_options pub_opts;
+    pub_opts.capture = plexus::recording_qos{.fidelity = plexus::io::capture_fidelity::payload};
+    plexus::publisher<pose_codec> odom{pub_node, "robot.pose", pub_opts, pose_codec{}};
+    plexus::subscriber<pose_codec> odom_sub{sub_node, "robot.pose", [](const pose_sample &) {}};
+    ex.drain();
+
+    // Space the publishes ~100 ms apart in wall-clock so each capture's mcap log time lands
+    // ~100 ms after the last: Foxglove plays back on log time, so the pose then travels the
+    // ramp over ~0.8 s instead of flickering past at t=0.
+    for(std::uint32_t i = 0; i < 8; ++i)
+    {
+        odom.publish(pose_sample{static_cast<double>(i), 2.0 * i, 0.0, i});
+        ex.drain();
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+    ex.drain();
+}
+
+// Drain the capture straight to disk through the bundled host file_sink — the drop-in the
+// consumer attaches instead of hand-writing a byte_sink.
+void capture_session(const std::filesystem::path &flat_path)
 {
     plexus::inproc::inproc_bus<> bus;
     plexus::inproc::inproc_executor<> ex{bus};
     transport_t ta{ex, bus};
     transport_t tb{ex, bus};
     plexus::discovery::static_discovery disc{{}};
-
-    const std::filesystem::path flat_path = "mcap_basic_foxglove.plxr";
-
-    // Drain the capture straight to disk through the bundled host file_sink — the drop-in the
-    // consumer attaches instead of hand-writing a byte_sink.
     {
         plexus::recording::host::file_sink sink{flat_path};
-
         node_t pub_node{ex, disc, id_of(0x0A), ta, opts(0xA, /*eager=*/false)};
         node_t sub_node{ex, disc, id_of(0x0B), tb, opts(0xB, /*eager=*/true)};
         sub_node.listen({"inproc", "host-b:6000"});
@@ -139,39 +155,20 @@ int main()
         ex.drain();
 
         auto rec = pub_node.record(sink);
-
-        plexus::typed_publisher_options pub_opts;
-        pub_opts.capture = plexus::recording_qos{.fidelity = plexus::io::capture_fidelity::payload};
-
-        {
-            plexus::publisher<pose_codec> odom{pub_node, "robot.pose", pub_opts, pose_codec{}};
-            plexus::subscriber<pose_codec> odom_sub{sub_node, "robot.pose", [](const pose_sample &) {}};
-            ex.drain();
-
-            // Space the publishes ~100 ms apart in wall-clock so each capture's mcap log time lands
-            // ~100 ms after the last: Foxglove plays back on log time, so the pose then travels the
-            // ramp over ~0.8 s instead of flickering past at t=0.
-            for(std::uint32_t i = 0; i < 8; ++i)
-            {
-                odom.publish(pose_sample{static_cast<double>(i), 2.0 * i, 0.0, i});
-                ex.drain();
-                std::this_thread::sleep_for(std::chrono::milliseconds(100));
-            }
-            ex.drain();
-        }
+        publish_poses(ex, pub_node, sub_node);
         ex.drain();
         while(rec.pump())
             ;
         rec.flush();
     }
     ex.drain();
+}
 
-    const std::vector<std::byte> flat = read_flat(flat_path);
-    std::cout << "captured " << flat.size() << " bytes -> " << flat_path.string() << '\n';
-
-    // Decorate the pose channel from the hint the codec carried: the well-known translator maps
-    // the neutral concept to the Foxglove foxglove.PoseInFrame schema (an empty provider — no
-    // override).
+// Decorate the pose channel from the hint the codec carried: the well-known translator maps
+// the neutral concept to the Foxglove foxglove.PoseInFrame schema (an empty provider — no
+// override).
+int transcode_to_mcap(std::span<const std::byte> flat)
+{
     const std::filesystem::path mcap_path = "mcap_basic_foxglove.mcap";
     const auto result                     = plexus::tools::flat_to_mcap(flat, mcap_path, plexus::tools::schema_provider{},
                                                                         plexus::tools::well_known_schema_translator());
@@ -187,4 +184,14 @@ int main()
     std::cout << "open it in Foxglove (https://studio.foxglove.dev), or inspect: mcap info "
               << mcap_path.string() << '\n';
     return 0;
+}
+
+int main()
+{
+    const std::filesystem::path flat_path = "mcap_basic_foxglove.plxr";
+    capture_session(flat_path);
+
+    const std::vector<std::byte> flat = read_flat(flat_path);
+    std::cout << "captured " << flat.size() << " bytes -> " << flat_path.string() << '\n';
+    return transcode_to_mcap(flat);
 }

@@ -15,12 +15,12 @@
 // It writes mcap_opaque_supplied_schema.{plxr,mcap} and prints the transcode summary; the data
 // channel decodes because the SUPPLIED encoding/schema matches the stored bytes.
 
+#include "blob_codec.h"
+
 #include "plexus/node.h"
-#include "plexus/expected.h"
 #include "plexus/recorder.h"
 #include "plexus/publisher.h"
 #include "plexus/subscriber.h"
-#include "plexus/wire_bytes.h"
 #include "plexus/typed_codec.h"
 #include "plexus/node_options.h"
 #include "plexus/recording_qos.h"
@@ -37,7 +37,6 @@
 #include "plexus/discovery/static_discovery.h"
 
 #include <span>
-#include <memory>
 #include <string>
 #include <vector>
 #include <cstddef>
@@ -51,30 +50,6 @@
 using plexus::inproc::inproc_policy;
 using transport_t = plexus::inproc::inproc_transport<>;
 using node_t      = plexus::node<inproc_policy, transport_t>;
-
-struct opaque_blob // a finished byte blob — plexus's store sees only opaque bytes
-{
-    std::vector<std::byte> bytes;
-};
-
-struct blob_codec
-{
-    using value_type = opaque_blob;
-
-    plexus::wire_bytes<> encode(const opaque_blob &b) const
-    {
-        auto owner = std::make_shared<std::vector<std::byte>>(b.bytes);
-        std::span<const std::byte> view{owner->data(), owner->size()};
-        return {view, std::move(owner)};
-    }
-
-    plexus::expected<void, std::error_code> decode(std::span<const std::byte>, opaque_blob &) const
-    {
-        return {};
-    }
-
-    plexus::type_identity type_info() const { return {0x0BACED01u, "opaque_blob"}; }
-};
 
 // The exact encoding the supplied bytes satisfy (the blob built below IS valid JSON for it).
 constexpr std::string_view k_blob_jsonschema =
@@ -120,16 +95,31 @@ plexus::node_id id_of(std::uint8_t seed)
     return id;
 }
 
-int main()
+void publish_blobs(plexus::inproc::inproc_executor<> &ex, node_t &pub_node, node_t &sub_node)
+{
+    plexus::typed_publisher_options pub_opts;
+    pub_opts.capture = plexus::recording_qos{.fidelity = plexus::io::capture_fidelity::payload};
+    plexus::publisher<blob_codec> sensor{pub_node, "telemetry.sensor", pub_opts,
+                                         blob_codec{}};
+    plexus::subscriber<blob_codec> sensor_sub{sub_node, "telemetry.sensor",
+                                              [](const opaque_blob &) {}};
+    ex.drain();
+
+    for(std::uint32_t i = 0; i < 8; ++i)
+    {
+        sensor.publish(make_blob(i, 200 + i));
+        ex.drain();
+    }
+    ex.drain();
+}
+
+void capture_session(buffer_sink &sink)
 {
     plexus::inproc::inproc_bus<> bus;
     plexus::inproc::inproc_executor<> ex{bus};
     transport_t ta{ex, bus};
     transport_t tb{ex, bus};
     plexus::discovery::static_discovery disc{{}};
-
-    buffer_sink sink;
-
     {
         node_t pub_node{ex, disc, id_of(0x0A), ta, opts(0xA, /*eager=*/false)};
         node_t sub_node{ex, disc, id_of(0x0B), tb, opts(0xB, /*eager=*/true)};
@@ -138,49 +128,33 @@ int main()
         ex.drain();
 
         auto rec = pub_node.record(sink);
-
-        plexus::typed_publisher_options pub_opts;
-        pub_opts.capture = plexus::recording_qos{.fidelity = plexus::io::capture_fidelity::payload};
-
-        {
-            plexus::publisher<blob_codec> sensor{pub_node, "telemetry.sensor", pub_opts,
-                                                 blob_codec{}};
-            plexus::subscriber<blob_codec> sensor_sub{sub_node, "telemetry.sensor",
-                                                      [](const opaque_blob &) {}};
-            ex.drain();
-
-            for(std::uint32_t i = 0; i < 8; ++i)
-            {
-                sensor.publish(make_blob(i, 200 + i));
-                ex.drain();
-            }
-            ex.drain();
-        }
+        publish_blobs(ex, pub_node, sub_node);
         ex.drain();
         while(rec.pump())
             ;
         rec.flush();
     }
     ex.drain();
+}
 
-    const std::filesystem::path flat_path = "mcap_opaque_supplied_schema.plxr";
-    {
-        std::ofstream out{flat_path, std::ios::binary};
-        out.write(reinterpret_cast<const char *>(sink.bytes().data()),
-                  static_cast<std::streamsize>(sink.bytes().size()));
-    }
-    std::cout << "captured " << sink.bytes().size() << " bytes -> " << flat_path.string() << '\n';
+void write_flat(const std::filesystem::path &path, std::span<const std::byte> bytes)
+{
+    std::ofstream out{path, std::ios::binary};
+    out.write(reinterpret_cast<const char *>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+}
 
-    // Hand the SUPPLIED schema to the transcode through the escape-hatch provider, keyed on the
-    // codec's own type id (read from type_info(), never restated) — the opaque contrast to the
-    // basic example's hint-derived decoration, with the id still stated exactly once.
+// Hand the SUPPLIED schema to the transcode through the escape-hatch provider, keyed on the
+// codec's own type id (read from type_info(), never restated) — the opaque contrast to the
+// basic example's hint-derived decoration, with the id still stated exactly once.
+int transcode_to_mcap(std::span<const std::byte> flat)
+{
     std::unordered_map<std::uint64_t, plexus::tools::mcap_schema> supplied;
     supplied.emplace(blob_codec{}.type_info().type_id,
                      plexus::tools::mcap_schema{"json", "opaque_blob", "jsonschema", std::string{k_blob_jsonschema}});
 
     const std::filesystem::path mcap_path = "mcap_opaque_supplied_schema.mcap";
     const auto result =
-        plexus::tools::flat_to_mcap(sink.bytes(), mcap_path, plexus::tools::provider_from_map(std::move(supplied)));
+        plexus::tools::flat_to_mcap(flat, mcap_path, plexus::tools::provider_from_map(std::move(supplied)));
     if(!result.ok)
     {
         std::cout << "transcode failed: " << result.error << '\n';
@@ -193,4 +167,15 @@ int main()
     std::cout << "open it in Foxglove (https://studio.foxglove.dev), or inspect: mcap info "
               << mcap_path.string() << '\n';
     return 0;
+}
+
+int main()
+{
+    buffer_sink sink;
+    capture_session(sink);
+
+    const std::filesystem::path flat_path = "mcap_opaque_supplied_schema.plxr";
+    write_flat(flat_path, sink.bytes());
+    std::cout << "captured " << sink.bytes().size() << " bytes -> " << flat_path.string() << '\n';
+    return transcode_to_mcap(sink.bytes());
 }

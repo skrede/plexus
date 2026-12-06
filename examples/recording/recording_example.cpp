@@ -76,19 +76,40 @@ plexus::node_id id_of(std::uint8_t seed)
     return id;
 }
 
+void publish_burst(plexus::inproc::inproc_executor<> &ex, node_t &pub_node, node_t &sub_node)
+{
+    plexus::publisher<reading_codec> temp{pub_node, "telemetry.temperature",
+                                          plexus::typed_publisher_options{},
+                                          reading_codec{}};
+    plexus::publisher<reading_codec> press{pub_node, "telemetry.pressure",
+                                           plexus::typed_publisher_options{},
+                                           reading_codec{}};
+    plexus::subscriber<reading_codec> temp_sub{sub_node, "telemetry.temperature",
+                                               [](const reading &) {}};
+    plexus::subscriber<reading_codec> press_sub{sub_node, "telemetry.pressure",
+                                                [](const reading &) {}};
+    ex.drain();
+
+    for(std::uint32_t i = 0; i < 8; ++i)
+    {
+        temp.publish(reading{1, 200 + i});
+        press.publish(reading{2, 1000 + i});
+        ex.drain();
+    }
+    ex.drain();
+}
+
 // Run a two-node inproc session publishing a short telemetry burst on two topics with the
 // recorder attached, draining into `sink` (payload fidelity, keep-all).
 void capture_session(buffer_sink &sink)
 {
-    plexus::recording_qos capture{};
-    capture.fidelity = plexus::io::capture_fidelity::payload;
+    const plexus::recording_qos capture{.fidelity = plexus::io::capture_fidelity::payload};
 
     plexus::inproc::inproc_bus<> bus;
     plexus::inproc::inproc_executor<> ex{bus};
     transport_t ta{ex, bus};
     transport_t tb{ex, bus};
     plexus::discovery::static_discovery disc{{}};
-
     {
         node_t pub_node{ex, disc, id_of(0x0A), ta, opts(0xA, /*eager=*/false, capture)};
         node_t sub_node{ex, disc, id_of(0x0B), tb, opts(0xB, /*eager=*/true, capture)};
@@ -97,61 +118,47 @@ void capture_session(buffer_sink &sink)
         ex.drain();
 
         auto rec = pub_node.record(sink);
-
-        {
-            plexus::publisher<reading_codec> temp{pub_node, "telemetry.temperature",
-                                                  plexus::typed_publisher_options{},
-                                                  reading_codec{}};
-            plexus::publisher<reading_codec> press{pub_node, "telemetry.pressure",
-                                                   plexus::typed_publisher_options{},
-                                                   reading_codec{}};
-            plexus::subscriber<reading_codec> temp_sub{sub_node, "telemetry.temperature",
-                                                       [](const reading &) {}};
-            plexus::subscriber<reading_codec> press_sub{sub_node, "telemetry.pressure",
-                                                        [](const reading &) {}};
-            ex.drain();
-
-            for(std::uint32_t i = 0; i < 8; ++i)
-            {
-                temp.publish(reading{1, 200 + i});
-                press.publish(reading{2, 1000 + i});
-                ex.drain();
-            }
-            ex.drain();
-        }
+        publish_burst(ex, pub_node, sub_node);
         ex.drain();
         rec.flush();
     }
     ex.drain();
 }
 
-int main()
+void write_flat(const std::filesystem::path &path, std::span<const std::byte> bytes)
 {
-    buffer_sink sink;
-    capture_session(sink);
-
-    std::cout << "captured " << sink.bytes().size() << " bytes of flat record stream\n";
-
-    const std::filesystem::path flat_path = "recording_example_capture.plxr";
-    {
-        std::ofstream out{flat_path, std::ios::binary};
-        out.write(reinterpret_cast<const char *>(sink.bytes().data()),
-                  static_cast<std::streamsize>(sink.bytes().size()));
-    }
-    std::cout << "wrote the flat stream to " << flat_path.string() << '\n';
+    std::ofstream out{path, std::ios::binary};
+    out.write(reinterpret_cast<const char *>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+}
 
 #ifdef PLEXUS_WITH_MCAP_TRANSCODE
+void transcode_to_mcap(std::span<const std::byte> flat, const std::filesystem::path &)
+{
     const std::filesystem::path mcap_path = "recording_example_capture.mcap";
-    const auto result                     = plexus::tools::flat_to_mcap(sink.bytes(), mcap_path);
+    const auto result                     = plexus::tools::flat_to_mcap(flat, mcap_path);
     if(result.ok)
         std::cout << "transcoded to " << mcap_path.string() << ": " << result.channels
                   << " channels, " << result.messages << " messages (open in Foxglove)\n";
     else
         std::cout << "transcode failed: " << result.error << '\n';
+}
 #else
+void transcode_to_mcap(std::span<const std::byte>, const std::filesystem::path &flat_path)
+{
     std::cout << "build with -DPLEXUS_BUILD_MCAP_TRANSCODE=ON to convert " << flat_path.string()
               << " to MCAP, or run: mcap_transcode " << flat_path.string() << " out.mcap\n";
+}
 #endif
 
+int main()
+{
+    buffer_sink sink;
+    capture_session(sink);
+    std::cout << "captured " << sink.bytes().size() << " bytes of flat record stream\n";
+
+    const std::filesystem::path flat_path = "recording_example_capture.plxr";
+    write_flat(flat_path, sink.bytes());
+    std::cout << "wrote the flat stream to " << flat_path.string() << '\n';
+    transcode_to_mcap(sink.bytes(), flat_path);
     return 0;
 }
