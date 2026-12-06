@@ -56,21 +56,18 @@ std::string listen_address(int argc, char **argv)
     return "0.0.0.0:" + std::string{port};
 }
 
-}
+using bench_node = plexus::node<pasio::asio_policy, pasio::asio_transport>;
 
-int main(int argc, char **argv)
+plexus::node_options host_options()
 {
-    ::asio::io_context io;
-    pasio::asio_transport transport{io};
-
-    plexus::discovery::static_discovery disc{{}};
-
     plexus::node_options opts;
     opts.name      = "lwip-bench-host";
     opts.reconnect = plexus::io::reconnect_options{200ms, 5s, std::nullopt, std::nullopt};
+    return opts;
+}
 
-    plexus::node<pasio::asio_policy, pasio::asio_transport> node{io, disc, "lwip-bench-host", transport, opts};
-
+void serve_echo(bench_node &node, ::asio::io_context &io, const std::string &address)
+{
     plexus::publisher<void> reply{node, k_reply_topic};
     plexus::subscriber<void> request{node, k_request_topic,
                                      [&](std::span<const std::byte> bytes, const plexus::io::message_info &)
@@ -84,9 +81,24 @@ int main(int argc, char **argv)
     ::asio::steady_timer report{io};
     example::schedule_report(report, meter);
 
-    node.listen({"tcp", listen_address(argc, argv)});
+    node.listen({"tcp", address});
 
-    std::cout << "bench host echoing " << k_request_topic << " -> " << k_reply_topic << " on " << listen_address(argc, argv) << std::endl;
+    std::cout << "bench host echoing " << k_request_topic << " -> " << k_reply_topic << " on " << address << std::endl;
     io.run();
+}
+
+}
+
+int main(int argc, char **argv)
+{
+    ::asio::io_context io;
+    pasio::asio_transport transport{io};
+
+    plexus::discovery::static_discovery disc{{}};
+
+    const plexus::node_options opts = host_options();
+    bench_node node{io, disc, "lwip-bench-host", transport, opts};
+
+    serve_echo(node, io, listen_address(argc, argv));
     return 0;
 }

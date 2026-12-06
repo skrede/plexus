@@ -107,6 +107,52 @@ void report(const verdict &v)
                                                 : "GATE_FAIL topic-with-type did not propagate both ways\n");
 }
 
+using gate_node = plexus::node<pasio::serial_policy, pasio::serial_transport>;
+
+plexus::node_options gate_options()
+{
+    plexus::node_options opts;
+    opts.name              = "topic-gate-host";
+    opts.handshake_timeout = k_handshake_window;
+    opts.handshake_retry   = k_handshake_retry;
+    opts.reconnect         = plexus::io::reconnect_options{200ms, 5s, std::nullopt, std::nullopt};
+    opts.redial_seed       = 0x6A7E5;
+    return opts;
+}
+
+// The device's report arrives on the executor, which is where the host's own sweep must run
+// too (the query surface is executor-affine) — so both halves of the verdict are read here.
+void record_device_report(verdict &seen, const gate_node &node, std::span<const std::byte> device_report)
+{
+    std::array<plexus::graph::topic_record, k_edge_scratch> edges{};
+    const auto declared = example::declared_type_of(node, example::k_device_topic, plexus::graph::topic_role::publisher,
+                                                    std::span<plexus::graph::topic_record>{edges});
+    seen.host_saw_device_type.assign(declared);
+    seen.device_saw_host_type.assign(reinterpret_cast<const char *>(device_report.data()), device_report.size());
+    seen.reported = true;
+}
+
+verdict run_gate(gate_node &node, ::asio::io_context &io, const std::string &endpoint)
+{
+    verdict seen;
+    plexus::publisher<example::command_codec> commands{node, example::k_host_topic};
+    plexus::subscriber<> device_report{node, example::k_report_topic,
+                                       [&](std::span<const std::byte> bytes, const plexus::io::message_info &)
+                                       {
+                                           record_device_report(seen, node, bytes);
+                                           io.stop();
+                                       }};
+
+    node.dial({"serial", endpoint});
+
+    ::asio::steady_timer deadline{io, k_timeout};
+    deadline.async_wait([&](std::error_code)
+                        { io.stop(); });
+
+    io.run();
+    return seen;
+}
+
 }
 
 int main(int argc, char **argv)
@@ -121,41 +167,10 @@ int main(int argc, char **argv)
     plexus::discovery::static_discovery disc{{}};
     reset_board_into_run(device_of(endpoint));
 
-    plexus::node_options opts;
-    opts.name              = "topic-gate-host";
-    opts.handshake_timeout = k_handshake_window;
-    opts.handshake_retry   = k_handshake_retry;
-    opts.reconnect         = plexus::io::reconnect_options{200ms, 5s, std::nullopt, std::nullopt};
-    opts.redial_seed       = 0x6A7E5;
+    const plexus::node_options opts = gate_options();
+    gate_node node{io, disc, "topic-gate-host", transport, opts};
 
-    plexus::node<pasio::serial_policy, pasio::serial_transport> node{io, disc, "topic-gate-host", transport, opts};
-
-    verdict seen;
-    plexus::publisher<example::command_codec> commands{node, example::k_host_topic};
-
-    // The device's report arrives on the executor, which is where the host's own sweep must run
-    // too (the query surface is executor-affine) — so both halves of the verdict are read here.
-    plexus::subscriber<> device_report{
-        node, example::k_report_topic,
-        [&](std::span<const std::byte> bytes, const plexus::io::message_info &)
-        {
-            std::array<plexus::graph::topic_record, k_edge_scratch> edges{};
-            const auto declared = example::declared_type_of(node, example::k_device_topic, plexus::graph::topic_role::publisher,
-                                                            std::span<plexus::graph::topic_record>{edges});
-            seen.host_saw_device_type.assign(declared);
-            seen.device_saw_host_type.assign(reinterpret_cast<const char *>(bytes.data()), bytes.size());
-            seen.reported = true;
-            io.stop();
-        }};
-
-    node.dial({"serial", endpoint});
-
-    ::asio::steady_timer deadline{io, k_timeout};
-    deadline.async_wait([&](std::error_code)
-                        { io.stop(); });
-
-    io.run();
-
+    const verdict seen = run_gate(node, io, endpoint);
     report(seen);
     return both_directions_propagated(seen) ? 0 : 1;
 }

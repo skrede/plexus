@@ -101,6 +101,64 @@ private:
     resolved_callback m_on_peer_cb;
 };
 
+using dial_node = plexus::node<pasio::asio_policy, pasio::asio_transport>;
+
+plexus::node_options host_options()
+{
+    plexus::node_options opts;
+    opts.name      = "lwip-discovery-dial-host";
+    opts.reconnect = plexus::io::reconnect_options{200ms, 5s, std::nullopt, std::nullopt};
+    return opts;
+}
+
+// A discovered peer's service_info.name is the hex node_id; our own announcement loops back over
+// multicast, so compare against this node's own id to skip self and dial only the device.
+void report_device_dial(dial_tee &disc, std::string self_id)
+{
+    disc.set_on_peer(
+        [self_id = std::move(self_id), dialed = false](const plexus::discovery::service_info &peer) mutable
+        {
+            if(dialed || peer.name == self_id)
+                return;
+            dialed = true;
+            // The node's own card handling dials the advertised endpoint under the peer's real id,
+            // which the telemetry demand then binds to; an explicit dial here would mint a second
+            // provisional-id slot that claims the endpoint and never carries the subscription.
+            std::cout << "GATE_DIAL device=" << peer.endpoint.address << '\n'
+                      << std::flush;
+        });
+}
+
+std::optional<std::uint8_t> first_telemetry_byte(dial_node &node, ::asio::io_context &io)
+{
+    std::optional<std::uint8_t> received;
+    plexus::subscriber<> telemetry{node, k_topic,
+                                   [&](std::span<const std::byte> bytes, const plexus::io::message_info &)
+                                   {
+                                       if(!bytes.empty())
+                                           received = static_cast<std::uint8_t>(bytes[0]);
+                                       io.stop();
+                                   }};
+
+    ::asio::steady_timer deadline{io, k_timeout};
+    deadline.async_wait([&](std::error_code)
+                        { io.stop(); });
+
+    io.run();
+    return received;
+}
+
+int report(std::optional<std::uint8_t> received)
+{
+    if(received.has_value())
+    {
+        std::cout << "GATE_PASS value=" << static_cast<std::uint32_t>(*received) << '\n';
+        return 0;
+    }
+    std::cout << "GATE_FAIL no message within " << k_timeout.count() << "s\n";
+    return 1;
+}
+
 }
 
 int main()
@@ -113,49 +171,9 @@ int main()
 
     pasio::asio_transport transport{io};
 
-    plexus::node_options opts;
-    opts.name      = "lwip-discovery-dial-host";
-    opts.reconnect = plexus::io::reconnect_options{200ms, 5s, std::nullopt, std::nullopt};
+    const plexus::node_options opts = host_options();
+    dial_node node{io, disc, "lwip-discovery-dial-host", transport, opts};
 
-    plexus::node<pasio::asio_policy, pasio::asio_transport> node{io, disc, "lwip-discovery-dial-host", transport, opts};
-
-    std::optional<std::uint8_t> received;
-    plexus::subscriber<> telemetry{node, k_topic,
-                                   [&](std::span<const std::byte> bytes, const plexus::io::message_info &)
-                                   {
-                                       if(!bytes.empty())
-                                           received = static_cast<std::uint8_t>(bytes[0]);
-                                       io.stop();
-                                   }};
-
-    // A discovered peer's service_info.name is the hex node_id; our own announcement loops back over
-    // multicast, so compare against this node's own id to skip self and dial only the device.
-    const std::string self_id = plexus::discovery::detail::hex_encode(node.id());
-    bool dialed               = false;
-    disc.set_on_peer(
-        [&](const plexus::discovery::service_info &peer)
-        {
-            if(dialed || peer.name == self_id)
-                return;
-            dialed = true;
-            // The node's own card handling dials the advertised endpoint under the peer's real id,
-            // which the telemetry demand then binds to; an explicit dial here would mint a second
-            // provisional-id slot that claims the endpoint and never carries the subscription.
-            std::cout << "GATE_DIAL device=" << peer.endpoint.address << '\n'
-                      << std::flush;
-        });
-
-    ::asio::steady_timer deadline{io, k_timeout};
-    deadline.async_wait([&](std::error_code)
-                        { io.stop(); });
-
-    io.run();
-
-    if(received.has_value())
-    {
-        std::cout << "GATE_PASS value=" << static_cast<std::uint32_t>(*received) << '\n';
-        return 0;
-    }
-    std::cout << "GATE_FAIL no message within " << k_timeout.count() << "s\n";
-    return 1;
+    report_device_dial(disc, plexus::discovery::detail::hex_encode(node.id()));
+    return report(first_telemetry_byte(node, io));
 }

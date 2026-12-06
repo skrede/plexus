@@ -84,28 +84,21 @@ std::string_view device_of(std::string_view endpoint_address)
     return at == std::string_view::npos ? endpoint_address : endpoint_address.substr(0, at);
 }
 
-}
+using gate_node = plexus::node<pasio::serial_policy, pasio::serial_transport>;
 
-int main()
+plexus::node_options gate_options()
 {
-    ::asio::io_context io;
-    pasio::serial_transport transport{io, {.max_payload = example::k_gate_link_max_payload}};
-
-    // Point-at-port discovery: the serial link is the only peer, so the table is empty (no IP
-    // discovery). The board boots fresh on the reset pulse; the bounded handshake retry then absorbs
-    // the boot race, so the reset rides just ahead of the dial.
-    plexus::discovery::static_discovery disc{{}};
-    reset_board_into_run(device_of(k_device_endpoint));
-
     plexus::node_options opts;
     opts.name              = "serial-gate-host";
     opts.handshake_timeout = k_handshake_window;
     opts.handshake_retry   = k_handshake_retry;
     opts.reconnect         = plexus::io::reconnect_options{200ms, 5s, std::nullopt, std::nullopt};
     opts.redial_seed       = 0x6A7E5;
+    return opts;
+}
 
-    plexus::node<pasio::serial_policy, pasio::serial_transport> node{io, disc, "serial-gate-host", transport, opts};
-
+std::optional<std::uint8_t> first_telemetry_byte(gate_node &node, ::asio::io_context &io)
+{
     std::optional<std::uint8_t> received;
     plexus::subscriber<> telemetry{node, k_topic,
                                    [&](std::span<const std::byte> bytes, const plexus::io::message_info &)
@@ -122,7 +115,11 @@ int main()
                         { io.stop(); });
 
     io.run();
+    return received;
+}
 
+int report(std::optional<std::uint8_t> received)
+{
     if(received.has_value())
     {
         std::cout << "GATE_PASS value=" << static_cast<unsigned>(*received) << '\n';
@@ -130,4 +127,22 @@ int main()
     }
     std::cout << "GATE_FAIL no message within " << k_timeout.count() << "s\n";
     return 1;
+}
+
+}
+
+int main()
+{
+    ::asio::io_context io;
+    pasio::serial_transport transport{io, {.max_payload = example::k_gate_link_max_payload}};
+
+    // Point-at-port discovery: the serial link is the only peer, so the table is empty (no IP
+    // discovery). The board boots fresh on the reset pulse; the bounded handshake retry then absorbs
+    // the boot race, so the reset rides just ahead of the dial.
+    plexus::discovery::static_discovery disc{{}};
+    reset_board_into_run(device_of(k_device_endpoint));
+
+    const plexus::node_options opts = gate_options();
+    gate_node node{io, disc, "serial-gate-host", transport, opts};
+    return report(first_telemetry_byte(node, io));
 }

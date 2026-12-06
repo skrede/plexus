@@ -62,22 +62,19 @@ std::string link_endpoint(int argc, char **argv)
     return std::string{device} + "@" + std::string{baud};
 }
 
-}
+using bench_node = plexus::node<pasio::serial_policy, pasio::serial_transport>;
 
-int main(int argc, char **argv)
+plexus::node_options host_options()
 {
-    ::asio::io_context io;
-    pasio::serial_transport transport{io, {.max_payload = example::k_bench_link_max_payload}};
-
-    plexus::discovery::static_discovery disc{{}};
-
     plexus::node_options opts;
     opts.name              = "serial-bench-host";
     opts.max_message_bytes = example::k_bench_link_max_payload;
     opts.reconnect         = plexus::io::reconnect_options{200ms, 5s, std::nullopt, std::nullopt};
+    return opts;
+}
 
-    plexus::node<pasio::serial_policy, pasio::serial_transport> node{io, disc, "serial-bench-host", transport, opts};
-
+void serve_echo(bench_node &node, ::asio::io_context &io, const std::string &endpoint)
+{
     plexus::publisher<void> reply{node, k_reply_topic};
     plexus::subscriber<void> request{node, k_request_topic,
                                      [&](std::span<const std::byte> bytes, const plexus::io::message_info &)
@@ -91,10 +88,24 @@ int main(int argc, char **argv)
     ::asio::steady_timer report{io};
     example::schedule_report(report, meter);
 
-    const std::string endpoint = link_endpoint(argc, argv);
     node.listen({"serial", endpoint});
 
     std::cout << "serial bench host echoing " << k_request_topic << " -> " << k_reply_topic << " on " << endpoint << '\n';
     io.run();
+}
+
+}
+
+int main(int argc, char **argv)
+{
+    ::asio::io_context io;
+    pasio::serial_transport transport{io, {.max_payload = example::k_bench_link_max_payload}};
+
+    plexus::discovery::static_discovery disc{{}};
+
+    const plexus::node_options opts = host_options();
+    bench_node node{io, disc, "serial-bench-host", transport, opts};
+
+    serve_echo(node, io, link_endpoint(argc, argv));
     return 0;
 }
