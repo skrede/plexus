@@ -19,3 +19,6 @@ target_link_libraries(audit_api_facade PRIVATE plexus::plexus plexus::inproc ple
 
 add_executable(audit_node_shm_free audit_node_shm_free.cpp)
 target_link_libraries(audit_node_shm_free PRIVATE plexus::plexus plexus::inproc plexus::discovery)
+
+add_executable(audit_vocabulary audit_vocabulary.cpp)
+target_link_libraries(audit_vocabulary PRIVATE plexus::core)

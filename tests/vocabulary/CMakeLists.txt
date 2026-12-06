@@ -25,3 +25,12 @@ plexus_add_catch_test(test_vocabulary_layout
 add_executable(vocabulary_include_order_probe include_order_probe.cpp)
 set_target_properties(vocabulary_include_order_probe PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
 target_link_libraries(vocabulary_include_order_probe PRIVATE plexus::core)
+
+# The crypto objects compile as C++20, so this C++23 consumer is the mixed case a downstream project builds. The crypto
+# backend exists only where it is enabled.
+if(TARGET plexus::crypto)
+    plexus_add_catch_test(test_vocabulary_crypto_consumer
+        SOURCES test_vocabulary_crypto_consumer.cpp $<TARGET_OBJECTS:plexus-crypto>
+        LINKS plexus::crypto)
+    set_target_properties(test_vocabulary_crypto_consumer PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
+endif()
