@@ -588,12 +588,9 @@ TEST_CASE("steady-state udp best-effort 72 B send on the idle fast-path is zero-
 // buffer recycling is proven by the count being identical for a 72 B and an 8 KiB payload: were
 // the node buffers reallocated per datagram, the larger payload's churn would diverge; the
 // recycled pool reuses the spilled capacity, so neither size allocates a buffer. The residual,
-// payload-independent floor is the per-drain completion callable: send_queue::drive() constructs
-// a fresh move_only_function completion every drain turn, and at the project's C++20 floor the
-// fallback move_only_function heap-allocates on construction (std::move_only_function with its SBO
-// is C++23). That completion allocation is orthogonal to buffer recycling and pre-exists this
-// change; a delta == 0 queued path needs the drive-completion made allocation-free (a send-sink
-// contract change), which is out of this change's scope. The latency-critical path stays the idle
+// payload-independent floor is the backlog deque's own block churn (the sliding window allocates a
+// block each time it crosses a block boundary), not the per-drain completion: that captures only
+// `this` and sits inline in move_only_function's 136-byte buffer. The latency-critical path stays the idle
 // fast-path above (genuinely 0-alloc); this queued path is the burst/backpressure regime.
 TEST_CASE("steady-state udp send_queue pooled queued path recycles buffers (alloc is payload-size "
           "independent)",

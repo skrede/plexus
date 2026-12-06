@@ -114,10 +114,9 @@ private:
     std::array<std::byte, 16> m_prev{};
     std::chrono::steady_clock::time_point m_last_rotate{};
 
-    // The injected functors are invoked from the const query paths (mint/validate). The
-    // fallback move_only_function (the C++20 floor without std::move_only_function) has a
-    // non-const call operator, so the seam holds them mutable: invoking the MAC/RAND seam
-    // is an implementation detail of a logically-const cookie query, not observable state.
+    // The injected functors are invoked from the const query paths (mint/validate), and
+    // move_only_function's call operator is non-const, so the seam holds them mutable: invoking
+    // the MAC/RAND seam is an implementation detail of a logically-const cookie query.
     mutable hmac_fn m_hmac;
     mutable rand_fn m_rand;
 

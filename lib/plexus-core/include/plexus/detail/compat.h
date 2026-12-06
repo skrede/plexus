@@ -2,6 +2,7 @@
 #define HPP_GUARD_PLEXUS_DETAIL_COMPAT_H
 
 #include <new>
+#include <tuple>
 #include <cstddef>
 #include <utility>
 #include <type_traits>
@@ -34,6 +35,16 @@ class move_only_function<R(Args...)>
         void (*destroy)(std::byte *buf) noexcept;
     };
 
+    template<typename T>
+    struct is_move_only_function_specialization : std::false_type
+    {
+    };
+
+    template<typename S>
+    struct is_move_only_function_specialization<move_only_function<S>> : std::true_type
+    {
+    };
+
 public:
     move_only_function() noexcept
             : m_ops(nullptr)
@@ -45,11 +56,14 @@ public:
     {
     }
 
+    // [func.wrap.move.ctor] (cppreference: std::move_only_function constructor): a null function pointer, a null
+    // pointer to member or an empty move_only_function of any signature constructs an empty object.
     template<typename F, std::enable_if_t<!std::is_same_v<std::remove_cvref_t<F>, move_only_function> && std::is_invocable_r_v<R, F &, Args...>, int> = 0>
     move_only_function(F f)
             : m_ops(nullptr)
     {
-        emplace<std::decay_t<F>>(std::move(f));
+        if(!is_null_target(f))
+            emplace<std::decay_t<F>>(std::move(f));
     }
 
     move_only_function(move_only_function &&o) noexcept
@@ -85,18 +99,6 @@ public:
     {
         return !f;
     }
-    friend bool operator==(std::nullptr_t, const move_only_function &f) noexcept
-    {
-        return !f;
-    }
-    friend bool operator!=(const move_only_function &f, std::nullptr_t) noexcept
-    {
-        return !!f;
-    }
-    friend bool operator!=(std::nullptr_t, const move_only_function &f) noexcept
-    {
-        return !!f;
-    }
 
     R operator()(Args... args)
     {
@@ -118,9 +120,30 @@ private:
     }
 
     template<typename F>
+    static bool is_null_target(const F &f) noexcept
+    {
+        if constexpr(std::is_pointer_v<F> || std::is_member_pointer_v<F>)
+            return f == nullptr;
+        else if constexpr(is_move_only_function_specialization<F>::value)
+            return !f;
+        else
+            return false;
+    }
+
+    // std::apply performs INVOKE, so a pointer to member is callable without pulling <functional> into every includer.
+    template<typename F>
+    static R call(std::byte *buf, Args... args)
+    {
+        if constexpr(std::is_void_v<R>)
+            std::apply(*as<F>(buf), std::forward_as_tuple(std::forward<Args>(args)...));
+        else
+            return std::apply(*as<F>(buf), std::forward_as_tuple(std::forward<Args>(args)...));
+    }
+
+    template<typename F>
     static const ops_t *ops_for() noexcept
     {
-        static constexpr ops_t ops{[](std::byte *buf, Args... a) -> R { return (*as<F>(buf))(std::forward<Args>(a)...); },
+        static constexpr ops_t ops{&call<F>,
                                    [](std::byte *dst, std::byte *src) noexcept
                                    {
                                        if constexpr(fits_inline<F>)

@@ -143,8 +143,8 @@ public:
 private:
     keyed_psk m_key;
 
-    // Invoked from the const prove() path; the C++20 fallback move_only_function has a
-    // non-const call operator, so the seam holds the MAC mutable (mirroring cookie_secret).
+    // Invoked from the const prove() path; move_only_function has a non-const call
+    // operator, so the seam holds the MAC mutable (mirroring cookie_secret).
     mutable hmac_fn m_hmac;
     bool m_engaged{false};
 };

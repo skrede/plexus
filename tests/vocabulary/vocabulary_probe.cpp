@@ -14,6 +14,15 @@ using int_fn  = plexus::detail::move_only_function<std::int32_t(std::int32_t)>;
 
 namespace {
 
+struct accumulator
+{
+    std::int32_t total;
+    std::int32_t add(std::int32_t x)
+    {
+        return total += x;
+    }
+};
+
 int_fn &as_int_fn(std::span<std::byte> storage)
 {
     return *std::launder(reinterpret_cast<int_fn *>(storage.data()));
@@ -48,11 +57,17 @@ void destroy(std::span<std::byte> storage)
 
 std::int32_t engaged_null_targets()
 {
-    std::int32_t (*null_fn)(std::int32_t) = nullptr;
+    std::int32_t (*null_fn)(std::int32_t)                     = nullptr;
+    std::int32_t (accumulator::*null_member_fn)(std::int32_t) = nullptr;
     int_fn empty_other;
+    int_fn empty_for_void;
 
-    const std::array engaged{static_cast<bool>(int_fn{}), static_cast<bool>(int_fn{nullptr}), static_cast<bool>(int_fn{null_fn}),
-                             static_cast<bool>(plexus::detail::move_only_function<std::int64_t(std::int32_t)>{std::move(empty_other)})};
+    const std::array engaged{static_cast<bool>(int_fn{}),
+                             static_cast<bool>(int_fn{nullptr}),
+                             static_cast<bool>(int_fn{null_fn}),
+                             static_cast<bool>(plexus::detail::move_only_function<std::int32_t(accumulator &, std::int32_t)>{null_member_fn}),
+                             static_cast<bool>(plexus::detail::move_only_function<std::int64_t(std::int32_t)>{std::move(empty_other)}),
+                             static_cast<bool>(plexus::detail::move_only_function<void(std::int32_t)>{std::move(empty_for_void)})};
     return static_cast<std::int32_t>(std::ranges::count(engaged, true));
 }
 

@@ -43,9 +43,9 @@ enum class install_result : std::uint8_t
 struct security_seam
 {
     // Fold the negotiation (cipher offer/chosen, protocol version, both nonces) into a
-    // 32-byte digest. Empty = no security posture engaged. Held mutable: the C++20
-    // fallback move_only_function has a non-const call operator, and the seam is borrowed
-    // const by every session (mirroring cookie_secret's mutable hmac seam).
+    // 32-byte digest. Empty = no security posture engaged. Held mutable: move_only_function
+    // has a non-const call operator, and the seam is borrowed const by every session
+    // (mirroring cookie_secret's mutable hmac seam).
     mutable plexus::detail::move_only_function<bool(std::span<const std::byte> transcript, std::span<std::byte, 32> out)> transcript;
 
     bool engaged() const noexcept

@@ -134,6 +134,22 @@ TEST_CASE("move_only_function from a null function pointer is empty", "[io][move
     REQUIRE(fn == nullptr);
 }
 
+TEST_CASE("move_only_function invokes a pointer to member and is empty from a null one", "[io][move_only_function]")
+{
+    int (small_adder::*null_call)(int) const = nullptr;
+    int small_adder::*null_base              = nullptr;
+    move_only_function<int(small_adder &, int)> call{&small_adder::operator()};
+    move_only_function<void(small_adder &, int)> discard{&small_adder::operator()};
+    move_only_function<int(small_adder &)> base{&small_adder::base};
+    small_adder adder{.base = 3};
+
+    discard(adder, 1);
+    REQUIRE(call(adder, 4) == 7);
+    REQUIRE(base(adder) == 3);
+    REQUIRE_FALSE(static_cast<bool>(move_only_function<int(small_adder &, int)>{null_call}));
+    REQUIRE_FALSE(static_cast<bool>(move_only_function<int(small_adder &)>{null_base}));
+}
+
 TEST_CASE("move_only_function from an empty one of another signature is empty", "[io][move_only_function]")
 {
     move_only_function<std::int32_t(std::int32_t)> empty_other;

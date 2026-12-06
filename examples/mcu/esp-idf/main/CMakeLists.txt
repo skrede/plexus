@@ -13,6 +13,5 @@ target_include_directories(${COMPONENT_LIB} PRIVATE
     "${PLEXUS_ROOT}/lib/plexus-api/include"
     "${PLEXUS_ROOT}/backends/plexus-freertos/include")
 
-# Overrides IDF's C++17 default. gnu++20 leaves __cpp_lib_move_only_function undefined, which selects the compat.h SBO
-# fallback.
+# Overrides IDF's C++17 default.
 target_compile_options(${COMPONENT_LIB} PRIVATE -std=gnu++20 -fno-exceptions -fno-rtti)
