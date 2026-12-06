@@ -65,10 +65,12 @@ file is still a real file and obeys these same rules.
 
 Enforcement: the size gate **fails the build** on any code file over the file ceiling, and the
 function-size gate (clang-tidy's size and cognitive-complexity checks, a function counted as it sits
-on screen) fails it on a function in `lib/` or `backends/` over the function ceiling or the
-cognitive-complexity limit. Everywhere else — C++ in tests, examples, tools and benchmarks, and
-all CMake, shell, Python and Lua — the function ceiling holds by review. A change is not done
-until it is within budget or its overage is a registered exception.
+on screen) fails it on a function over the function ceiling or the cognitive-complexity limit in
+`lib/`, `backends/`, `tools/`, `examples/` or `benchmarks/` (the last in a build with benchmarks
+enabled), for the sources the Linux host's compile database holds. Everywhere else — C++ in tests
+and in the ESP-IDF projects' sources, and all CMake, shell, Python and Lua — the function ceiling
+holds by review. A change is not done until it is within budget or its overage is a registered
+exception.
 
 ### Exceptions
 
@@ -274,7 +276,8 @@ initialization-order constraint in **Construction**.
   onto one line (the author decides), and includes left unsorted so the hand-ordering below holds.
   Run it.
 - `.clang-tidy` is the linter. The function-size gate runs clang-tidy's size and complexity checks
-  over `lib/` and `backends/` with its own configuration, and fails the build.
+  over `lib/`, `backends/`, `tools/`, `examples/` and `benchmarks/` with its own configuration, and
+  fails the build.
 - Apply both across the whole tree. A change is not done until both are clean — or its overage is a
   registered exception.
 

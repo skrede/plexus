@@ -97,19 +97,19 @@ edit. There are no silent exceptions.
 
 ## Function exceptions
 
-Every function in `lib/` or `backends/` over the 25-line ceiling has a row here, whatever its file,
-and the function-size gate reads these rows; there is no in-code marker. A row names the function as
-clang-tidy quotes it (a constructor by its class's name, a class template's with its template
-parameter list), then its file, the most lines it sanctions as it sits on screen, and why. The gate
-matches a row by file and name, never by line, so a row does not move with its function. It fails
-an unlisted overage, a function grown past its row's ceiling, a stale row (its function at or under
-the ceiling, or not found in its file), a second row for one file and name, a row whose file cell is
-not a source path or whose ceiling is not above 25, and a row whose name two functions of its file
-over the ceiling share: one row sanctions one function, so it covers neither. No row sanctions a
-cognitive-complexity overage. The first column is never a path, so the file-size gate never reads
-these rows as file rows. A function earns a row only when it is one cohesive whole that splitting
-into one-shot helpers would HARM (the artificial-purity layer the conventions forbid); a flat
-0-cognitive sequential body is the canonical case.
+Every function in `lib/`, `backends/`, `tools/`, `examples/` or `benchmarks/` over the 25-line
+ceiling has a row here, whatever its file, and the function-size gate reads these rows; there is no
+in-code marker. A row names the function as clang-tidy quotes it (a constructor by its class's name,
+a class template's with its template parameter list), then its file, the most lines it sanctions as
+it sits on screen, and why. The gate matches a row by file and name, never by line, so a row does
+not move with its function. It fails an unlisted overage, a function grown past its row's ceiling, a
+stale row (its function at or under the ceiling, or not found in its file), a second row for one
+file and name, a row whose file cell is not a source path or whose ceiling is not above 25, and a
+row whose name two functions of its file over the ceiling share: one row sanctions one function, so
+it covers neither. No row sanctions a cognitive-complexity overage. The first column is never a
+path, so the file-size gate never reads these rows as file rows. A function earns a row only when it
+is one cohesive whole that splitting into one-shot helpers would HARM (the artificial-purity layer
+the conventions forbid); a flat 0-cognitive sequential body is the canonical case.
 
 | Function | File | Ceiling | Justification |
 | -------- | ---- | ------- | ------------- |

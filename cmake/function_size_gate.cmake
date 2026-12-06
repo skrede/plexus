@@ -7,7 +7,7 @@
 # -warnings-as-errors keys on the check, not its location, and -header-filter cannot suppress a TU's own main file.
 # Included from the build, the file registers an ALL target that re-runs it through -P with FUNC_GATE_FATAL=ON; a bare
 # -P run stays advisory.
-set(FUNC_GATE_DIRS "(lib|backends)/plexus|(tools|benchmarks)/")
+set(FUNC_GATE_DIRS "(lib|backends)/plexus|(tools|benchmarks|examples)/")
 set(FUNC_GATE_CEILING 25)
 
 # A bare -P run sets no policy, and the line lists need CMP0007's empty elements.
