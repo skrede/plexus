@@ -75,6 +75,7 @@ public:
     explicit message_forwarder(log::logger &logger, std::size_t global_default = io::global_default_max_message_bytes)
             : m_logger(logger)
             , m_global_default(global_default)
+            , m_consume_relayed(true)
     {
     }
 
@@ -609,7 +610,7 @@ private:
     log::logger &m_logger;
     std::size_t m_global_default;
     forward_ctx m_forward_ctx;
-    bool m_consume_relayed{true};
+    bool m_consume_relayed;
     std::set<node_id> m_relayed_suppressed;
     detail::forward_dedup_table m_forward_dedup;
     endpoint_type m_endpoint;

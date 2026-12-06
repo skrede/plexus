@@ -101,6 +101,7 @@ public:
             , m_unsolicited()
             , m_malformed_warning(detail::k_malformed_warning_interval)
             , m_rpc_peer{m_channel, ctx.node_name}
+            , m_declines_relay(false)
     {
     }
 
@@ -281,7 +282,7 @@ private:
     io::detail::unsolicited_resend<clock_type> m_unsolicited;
     io::detail::rate_limited_warning<clock_type> m_malformed_warning;
     typename procedure_forwarder<Policy>::peer m_rpc_peer;
-    bool m_declines_relay = false;
+    bool m_declines_relay;
 
     template<typename S>
     friend void detail::register_session_consumers(S &);

@@ -148,6 +148,12 @@ public:
             , m_ops()
             , m_registry(transport, m_build)
             , m_announced()
+            , m_report_dropped(0)
+            , m_forward_rpc_dropped(0)
+            , m_forward_rpc_seq(0)
+            , m_graph_generation(0)
+            , m_graph_wakeup_pending(false)
+            , m_graph_subscribers(0)
             , m_monitor(m_executor)
             , m_peer_liveliness(m_liveliness)
             , m_coordinator(m_registry)
@@ -531,13 +537,13 @@ private:
     std::set<node_id> m_reported;
     std::map<node_id, std::size_t> m_reporter_load;
     detail::peer_announcements m_announced;
-    std::size_t m_report_dropped{0};
-    std::size_t m_forward_rpc_dropped{0};
-    std::uint16_t m_forward_rpc_seq{0};
+    std::size_t m_report_dropped;
+    std::size_t m_forward_rpc_dropped;
+    std::uint16_t m_forward_rpc_seq;
     std::vector<std::byte> m_forward_rpc_scratch;
-    std::uint64_t m_graph_generation{0};
-    bool m_graph_wakeup_pending{false};
-    std::size_t m_graph_subscribers{0};
+    std::uint64_t m_graph_generation;
+    bool m_graph_wakeup_pending;
+    std::size_t m_graph_subscribers;
     GraphChangeLog m_graph_log;
     PeerReportEmitter m_emitter;
     liveliness_monitor<Policy, Clock, typename LivelinessStorage::monitor> m_monitor;

@@ -110,6 +110,7 @@ public:
             , m_mode(ctx.ownership)
             , m_scope_all(ctx.scope_all)
             , m_scope(ctx.scope)
+            , m_seq(0)
     {
     }
 
@@ -161,7 +162,7 @@ private:
     splice_ownership m_mode;
     bool m_scope_all;
     std::optional<match::key_pattern> m_scope;
-    std::uint16_t m_seq{0};
+    std::uint16_t m_seq;
 
     // Gate the encoded envelope against the slot capacity BEFORE encoding: an envelope too large for a
     // slot drops-with-count (splice_oversize) rather than overrunning it; an exhausted pool drops-with-count

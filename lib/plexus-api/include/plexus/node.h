@@ -224,6 +224,7 @@ public:
             , m_executor(executor)
             , m_disc(disc)
             , m_logger(resolve_logger(opts))
+            , m_relay_posture_warned(false)
             , m_service_name(opts.name.empty() ? io::node_name_of(id) : opts.name)
             , m_max_message_bytes(opts.max_message_bytes)
             , m_wire_crypto_position(opts.wire.position)
@@ -234,7 +235,10 @@ public:
             // ctor — that would invalidate the subsequent engine_leaf / resolve_hook reads.
             , m_glue(transports..., io::transport_selector{}, detail::resolve_hook(transports...))
             , m_leaf(engine_leaf(transports...))
+            , m_peer_watch(*this)
+            , m_object_dispatch_mismatch()
             , m_self_channel(executor, m_service_name)
+            , m_self_route(detail::make_self_route<self_route_holder>(m_self_channel))
             , m_security(detail::checked_security<engine_channel, Transports...>(opts))
             , m_engine(m_leaf, executor, make_fsm_cfg(id, opts, m_security.gate()), opts.handshake_timeout, detail::checked_reconnect(opts), detail::resolved_redial_seed(id, opts),
                        resolve_logger(opts), opts.dial_eagerly, opts.max_message_bytes, opts.liveliness, opts.routes, opts.report, io::forward_options{}, opts.subscribe_retry)
@@ -546,7 +550,7 @@ private:
     // either reference in the init list when no logger is supplied.
     log::null_logger m_default_logger;
     log::logger &m_logger;
-    mutable bool m_relay_posture_warned{false};
+    mutable bool m_relay_posture_warned;
     std::string m_service_name;
     std::string m_host;
     std::vector<discovery::listening_transport> m_listens;
@@ -563,11 +567,11 @@ private:
 
     // Declared BEFORE the engine (which captures &m_peer_watch and a `this`-bound route) so the
     // engine is destroyed FIRST, leaving no dangling observer/route reference during teardown.
-    peer_watch m_peer_watch{*this};
+    peer_watch m_peer_watch;
     detail::subscription_table m_subscriptions;
 
     std::vector<std::string> m_served_fqns;
-    std::size_t m_object_dispatch_mismatch{};
+    std::size_t m_object_dispatch_mismatch;
 
     // The node-owned self-route, attached to its OWN forwarder so a publish reaches a same-node
     // subscriber. Declared BEFORE m_engine so it outlives the registry references that hold it.
@@ -578,7 +582,7 @@ private:
     // concrete self-channel is erased through a non-owning reference adapter (the node keeps owning
     // m_self_channel). [[no_unique_address]] on the single-transport monostate keeps it zero-size.
     using self_route_holder = std::conditional_t<k_self_route_erased, io::polymorphic_byte_channel, detail::no_self_route_wrapper>;
-    [[no_unique_address]] self_route_holder m_self_route{detail::make_self_route<self_route_holder>(m_self_channel)};
+    [[no_unique_address]] self_route_holder m_self_route;
 
     // Live local-publisher count per fqn. It settles two questions: the node's own publisher edge
     // retires on the last handle rather than the first, and the shm self-ring mints only when a
