@@ -1,4 +1,4 @@
-# A source compiled by a lib/ or backends/ target but absent from the compile database would go unchecked by the
+# A source compiled by a gated directory's target but absent from the compile database would go unchecked by the
 # function-size gate, so the gate fails on one. The configure half lists every such source; the script half finds each
 # in the database.
 
@@ -35,18 +35,20 @@ function(function_size_gate_directory_sources dir out)
     set(${out} "${_found}" PARENT_SCOPE)
 endfunction()
 
-# The directory walk, not a target list, so a compiled backend added later is covered without editing the gate.
-function(function_size_gate_library_sources out)
+# The directory walk, not a target list, so a compiled backend added later is covered without editing the gate. A
+# directory is gated when its path under the source root, with a trailing slash, starts with a gated pattern.
+function(function_size_gate_write_sources dirs file)
     set(_found "")
     get_property(_subdirs DIRECTORY "${PROJECT_SOURCE_DIR}" PROPERTY SUBDIRECTORIES)
     foreach(_subdir IN LISTS _subdirs)
         file(RELATIVE_PATH _relative "${PROJECT_SOURCE_DIR}" "${_subdir}")
-        if(_relative MATCHES "^(lib|backends)/")
+        if("${_relative}/" MATCHES "^(${dirs})")
             function_size_gate_directory_sources("${_subdir}" _subdir_sources)
             list(APPEND _found ${_subdir_sources})
         endif()
     endforeach()
-    set(${out} "${_found}" PARENT_SCOPE)
+    list(JOIN _found "\n" _found)
+    file(WRITE "${file}" "${_found}\n")
 endfunction()
 
 # One regex over the whole database, because a per-entry string(JSON ... GET) re-parses the file on every call.
@@ -72,14 +74,14 @@ function(function_size_gate_check_coverage)
     foreach(_source IN LISTS _sources)
         list(FIND _files "${_source}" _at)
         if(_at EQUAL -1)
-            string(APPEND _report "\n  function size gate: ${_source} is compiled by a library target but missing from the compile database")
+            string(APPEND _report "\n  function size gate: ${_source} is compiled by a gated target but missing from the compile database")
         endif()
     endforeach()
     if(_report STREQUAL "")
         return()
     endif()
     if(FUNC_GATE_FATAL)
-        message(FATAL_ERROR "function size gate: the compile database misses a library source:${_report}")
+        message(FATAL_ERROR "function size gate: the compile database misses a gated source:${_report}")
     endif()
-    message(WARNING "function size gate: the compile database misses a library source:${_report}")
+    message(WARNING "function size gate: the compile database misses a gated source:${_report}")
 endfunction()

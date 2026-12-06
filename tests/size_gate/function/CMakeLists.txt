@@ -12,8 +12,17 @@ add_test(NAME function_size_gate.library_overage_rejected
             -DFUNC_GATE_TIDY_LOG=${CMAKE_CURRENT_SOURCE_DIR}/library_overage.txt
             -P ${PROJECT_SOURCE_DIR}/cmake/function_size_gate.cmake)
 set_tests_properties(function_size_gate.library_overage_rejected PROPERTIES
-    PASS_REGULAR_EXPRESSION "1 unsuppressed library function overage\\(s\\):[^/]*- /src/backends/plexus-asio/include/plexus/asio/long_body\\.h:20:5: warning: function 'long_body' exceeds"
+    PASS_REGULAR_EXPRESSION "1 unsuppressed function overage\\(s\\):[^/]*- /src/backends/plexus-asio/include/plexus/asio/long_body\\.h:20:5: warning: function 'long_body' exceeds"
     FAIL_REGULAR_EXPRESSION "dummyFunction1")
+
+# A tools/ overage fails the gate; a test fixture directory named tools/ stays out of the scope anchored at the root.
+add_test(NAME function_size_gate.tool_overage_rejected
+    COMMAND ${CMAKE_COMMAND} -DFUNC_GATE_SCAN=ON -DFUNC_GATE_FATAL=ON -DFUNC_GATE_ROOT=/src
+            -DFUNC_GATE_TIDY_LOG=${CMAKE_CURRENT_SOURCE_DIR}/tool_overage.txt
+            -P ${PROJECT_SOURCE_DIR}/cmake/function_size_gate.cmake)
+set_tests_properties(function_size_gate.tool_overage_rejected PROPERTIES
+    PASS_REGULAR_EXPRESSION "1 unsuppressed function overage\\(s\\):[^/]*- /src/tools/demo_transcode/src/main\\.cpp:31:5: warning: function 'main' exceeds"
+    FAIL_REGULAR_EXPRESSION "fixture_transcode")
 
 # The function gate's compile-database coverage: a library source the database lacks is named, and a database
 # holding every one passes.
@@ -24,7 +33,7 @@ add_test(NAME function_size_gate.coverage_missing_tu_rejected
             -DFUNC_GATE_SOURCES_FILE=${CMAKE_CURRENT_SOURCE_DIR}/database/sources_missing.txt
             -P ${PROJECT_SOURCE_DIR}/cmake/function_size_gate.cmake)
 set_tests_properties(function_size_gate.coverage_missing_tu_rejected PROPERTIES
-    PASS_REGULAR_EXPRESSION "function size gate: /src/backends/plexus-demo/src/c\\.cpp is compiled by a library target but missing from the compile database"
+    PASS_REGULAR_EXPRESSION "function size gate: /src/backends/plexus-demo/src/c\\.cpp is compiled by a gated target but missing from the compile database"
     FAIL_REGULAR_EXPRESSION "src/(a|b)\\.cpp is compiled")
 
 add_test(NAME function_size_gate.coverage_complete_accepted
@@ -44,7 +53,7 @@ add_test(NAME function_size_gate.screen_count_overage_rejected
             -DFUNC_GATE_TIDY_LOG=${CMAKE_CURRENT_BINARY_DIR}/screen_tidy.txt
             -P ${PROJECT_SOURCE_DIR}/cmake/function_size_gate.cmake)
 set_tests_properties(function_size_gate.screen_count_overage_rejected PROPERTIES
-    PASS_REGULAR_EXPRESSION "1 unsuppressed library function overage\\(s\\):[^/]*- [^ ]*/screen_fixture\\.h:9:3: warning: function 'over_on_screen' exceeds [^\n]* -- 26 lines on screen"
+    PASS_REGULAR_EXPRESSION "1 unsuppressed function overage\\(s\\):[^/]*- [^ ]*/screen_fixture\\.h:9:3: warning: function 'over_on_screen' exceeds [^\n]* -- 26 lines on screen"
     FAIL_REGULAR_EXPRESSION "within_on_screen")
 
 # A constructor's member init list counts on screen though clang-tidy measures only its body; the second constructor
@@ -55,7 +64,7 @@ add_test(NAME function_size_gate.init_list_overage_rejected
             -DFUNC_GATE_TIDY_LOG=${CMAKE_CURRENT_BINARY_DIR}/init_list_tidy.txt
             -P ${PROJECT_SOURCE_DIR}/cmake/function_size_gate.cmake)
 set_tests_properties(function_size_gate.init_list_overage_rejected PROPERTIES
-    PASS_REGULAR_EXPRESSION "1 unsuppressed library function overage\\(s\\):[^/]*- [^ ]*/init_list_fixture\\.h:11:14: warning: function 'init_list_fixture' exceeds [^\n]* -- 26 lines on screen"
+    PASS_REGULAR_EXPRESSION "1 unsuppressed function overage\\(s\\):[^/]*- [^ ]*/init_list_fixture\\.h:11:14: warning: function 'init_list_fixture' exceeds [^\n]* -- 26 lines on screen"
     FAIL_REGULAR_EXPRESSION "init_list_fixture\\.h:38:")
 
 configure_file(screen/unmeasurable_tidy.txt.in ${CMAKE_CURRENT_BINARY_DIR}/unmeasurable_tidy.txt @ONLY)
@@ -64,7 +73,7 @@ add_test(NAME function_size_gate.unmeasurable_rejected
             -DFUNC_GATE_TIDY_LOG=${CMAKE_CURRENT_BINARY_DIR}/unmeasurable_tidy.txt
             -P ${PROJECT_SOURCE_DIR}/cmake/function_size_gate.cmake)
 set_tests_properties(function_size_gate.unmeasurable_rejected PROPERTIES
-    PASS_REGULAR_EXPRESSION "1 unsuppressed library function overage\\(s\\):[^/]*- [^ ]*/unmeasurable_fixture\\.h:9:22: warning: function 'brace_on_signature_line' exceeds [^\n]* -- not measurable from the source")
+    PASS_REGULAR_EXPRESSION "1 unsuppressed function overage\\(s\\):[^/]*- [^ ]*/unmeasurable_fixture\\.h:9:22: warning: function 'brace_on_signature_line' exceeds [^\n]* -- not measurable from the source")
 
 # An overage passes only through the EXCEPTIONS.md function row naming its file and function, up to the row's ceiling.
 # A row whose function outgrew it, fits, is absent from its file, or is listed twice fails, and so does a row whose name
@@ -139,7 +148,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND RUN_CLANG_TIDY)
     set(_crash_sources clean overage twice)
     set(_crash_modes once once always)
     set(_crash_verdicts "${_reran}crash_clean\\.cpp.*function size gate: clean"
-        "${_reran}crash_overage\\.cpp.*function size gate: 1 unsuppressed library function overage\\(s\\):[^/]*- [^ ]*/crash_overage\\.cpp:5:15: warning: function 'crash_overage' exceeds [^\n]* -- 26 lines on screen"
+        "${_reran}crash_overage\\.cpp.*function size gate: 1 unsuppressed function overage\\(s\\):[^/]*- [^ ]*/crash_overage\\.cpp:5:15: warning: function 'crash_overage' exceeds [^\n]* -- 26 lines on screen"
         "function size gate: clang-tidy did not finish a source:[^/]*[^ ]*/crash_twice\\.cpp: terminated by signal [0-9]+")
     add_test(NAME function_size_gate.crash_stamps_cleared
         COMMAND ${CMAKE_COMMAND} -E rm -f ${_crash_dir}/clean.stamp ${_crash_dir}/overage.stamp ${_crash_dir}/twice.stamp)

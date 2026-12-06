@@ -1,12 +1,13 @@
-# No library function may exceed the cognitive-complexity ceiling, nor the function ceiling (25 lines as it sits on
+# No gated function may exceed the cognitive-complexity ceiling, nor the function ceiling (25 lines as it sits on
 # screen, from its signature's first line to its closing brace, comments and blanks included) unless an EXCEPTIONS.md
-# function row names its file and function, up to the row's ceiling. clang-tidy checks a header's bodies through any
-# TU that includes it, and lib/ is header-only, so the run visits the whole compile database, test TUs included, and
-# -header-filter scopes diagnostics back to the library. clang-tidy runs advisory and the gate fails itself on a
-# surviving library diagnostic, because -warnings-as-errors keys on the check, not its location, and -header-filter
-# cannot suppress a TU's own main file. Included from the build, the file registers an ALL target that re-runs it
-# through -P with FUNC_GATE_FATAL=ON; a bare -P run stays advisory.
-set(FUNC_GATE_SCOPE "/(lib|backends)/plexus")
+# function row names its file and function, up to the row's ceiling. FUNC_GATE_DIRS names the gated directories under
+# the source root. clang-tidy checks a header's bodies through any TU that includes it, and lib/ is header-only, so the
+# run visits the whole compile database, test TUs included, and -header-filter scopes diagnostics back to the gated
+# directories. clang-tidy runs advisory and the gate fails itself on a surviving gated diagnostic, because
+# -warnings-as-errors keys on the check, not its location, and -header-filter cannot suppress a TU's own main file.
+# Included from the build, the file registers an ALL target that re-runs it through -P with FUNC_GATE_FATAL=ON; a bare
+# -P run stays advisory.
+set(FUNC_GATE_DIRS "(lib|backends)/plexus|tools/")
 set(FUNC_GATE_CEILING 25)
 
 # A bare -P run sets no policy, and the line lists need CMP0007's empty elements.
@@ -18,19 +19,21 @@ if(NOT FUNC_GATE_SCAN)
     if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
         return()
     endif()
-    function_size_gate_library_sources(_library_sources)
-    list(JOIN _library_sources "\n" _library_sources)
-    file(WRITE ${PROJECT_BINARY_DIR}/function_size_gate_sources.txt "${_library_sources}\n")
+    # The gated directories are added after tests/, so the source list is written once the top directory is done.
+    # EVAL expands the pattern now: a deferred call expands its arguments in the top directory, where it is unset.
+    set(_sources_file ${PROJECT_BINARY_DIR}/function_size_gate_sources.txt)
+    cmake_language(EVAL CODE "cmake_language(DEFER DIRECTORY [[${PROJECT_SOURCE_DIR}]]
+        CALL function_size_gate_write_sources [[${FUNC_GATE_DIRS}]] [[${_sources_file}]])")
     add_custom_target(function_size_gate ALL
         COMMAND ${CMAKE_COMMAND}
                 -DFUNC_GATE_SCAN=ON
                 -DFUNC_GATE_FATAL=ON
                 -DFUNC_GATE_BUILD_DIR=${PROJECT_BINARY_DIR}
-                -DFUNC_GATE_SOURCES_FILE=${PROJECT_BINARY_DIR}/function_size_gate_sources.txt
+                -DFUNC_GATE_SOURCES_FILE=${_sources_file}
                 -DFUNC_GATE_ROOT=${PROJECT_SOURCE_DIR}
                 -DFUNC_GATE_EXCEPTIONS=${PROJECT_SOURCE_DIR}/EXCEPTIONS.md
                 -P ${CMAKE_CURRENT_LIST_FILE}
-        COMMENT "Asserting library functions stay within the size + cognitive-complexity ceilings"
+        COMMENT "Asserting the gated functions stay within the size + cognitive-complexity ceilings"
         VERBATIM)
     return()
 endif()
@@ -38,6 +41,11 @@ endif()
 include(${CMAKE_CURRENT_LIST_DIR}/function_size_gate_lines.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/function_size_gate_run.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/function_size_gate_exceptions.cmake)
+
+# Anchored to the source root, so a test fixture directory named like a gated one stays out; a replay given no root
+# matches the gated directories anywhere in a path.
+string(REGEX REPLACE "([][+.*()^$?|\\\\])" "\\\\\\1" _gate_root "${FUNC_GATE_ROOT}")
+set(FUNC_GATE_SCOPE "${_gate_root}/(${FUNC_GATE_DIRS})")
 
 function(function_size_gate_report_section title items report)
     if(NOT ${report} STREQUAL "")
@@ -98,13 +106,13 @@ list(LENGTH _violations _nviol)
 list(LENGTH _row_violations _nrows)
 
 if(_nviol EQUAL 0 AND _nrows EQUAL 0)
-    message(STATUS "function size gate: clean (no unsuppressed library function overage)")
+    message(STATUS "function size gate: clean (no unsuppressed function overage)")
     return()
 endif()
 
 set(_report "")
 if(_nviol GREATER 0)
-    function_size_gate_report_section("${_nviol} unsuppressed library function overage(s)" _violations _report)
+    function_size_gate_report_section("${_nviol} unsuppressed function overage(s)" _violations _report)
 endif()
 if(_nrows GREATER 0)
     function_size_gate_report_section("${_nrows} function exception row violation(s)" _row_violations _report)

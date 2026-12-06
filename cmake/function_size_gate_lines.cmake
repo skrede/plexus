@@ -1,6 +1,6 @@
-# Counts a library function as it sits on screen, from its signature's first line to its closing brace, out of the
-# line of its name and the body length clang-tidy reports. The count relies on the clang-format layout: a function's
-# opening and closing braces sit on lines of their own, indented like the signature's first line.
+# Counts a function as it sits on screen, from its signature's first line to its closing brace, out of the line of its
+# name and the body length clang-tidy reports. The count relies on the clang-format layout: a function's opening and
+# closing braces sit on lines of their own, indented like the signature's first line.
 
 # The source becomes a list of lines; the characters that would split or nest a CMake list are replaced first, so an
 # element is always one line (a ';' becomes the byte 0x01).

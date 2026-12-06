@@ -1,6 +1,6 @@
 # clang-tidy exits nonzero on a TU that fails to compile, as the compile-fail tests' TUs do by design, and
 # run-clang-tidy before LLVM 19 writes clang-tidy's per-TU summary lines to its own error output. A run is broken when
-# a clang-tidy dies on a source and again on its one rerun, or a library TU cannot be processed, as either output says,
+# a clang-tidy dies on a source and again on its one rerun, or a gated TU cannot be processed, as either output says,
 # when it exits nonzero with error output beyond those summary lines, or when it measured no function.
 function(function_size_gate_check_run log rc err)
     set(_failure_regex "terminated by signal|^Error while processing .*${FUNC_GATE_SCOPE}")
@@ -44,7 +44,7 @@ function(function_size_gate_tidy name rc_out)
                 -quiet
                 -checks=-*,readability-function-size,readability-function-cognitive-complexity
                 "-config=${_tidy_config}"
-                "-header-filter=.*/(lib|backends)/plexus.*"
+                "-header-filter=${FUNC_GATE_SCOPE}"
                 ${ARGN}
         COMMAND ${CMAKE_COMMAND} -E env LC_ALL=C grep -a -E "${_diagnostic_regex}|terminated by signal|^Error while processing "
         COMMAND ${CMAKE_COMMAND} -E env LC_ALL=C awk "!seen[$0]++"

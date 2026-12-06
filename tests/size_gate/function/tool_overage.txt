@@ -1,0 +1,4 @@
+/src/tools/demo_transcode/src/main.cpp:31:5: warning: function 'main' exceeds recommended size/complexity thresholds [readability-function-size]
+   31 | int main(int argc, char **argv)
+      |     ^
+/src/tests/header_guard_gate/conforming/tools/demo_transcode/src/main.cpp:12:5: warning: function 'fixture_transcode' exceeds recommended size/complexity thresholds [readability-function-size]
