@@ -122,7 +122,7 @@ int report(std::optional<std::uint8_t> received)
 {
     if(received.has_value())
     {
-        std::cout << "GATE_PASS value=" << static_cast<unsigned>(*received) << '\n';
+        std::cout << "GATE_PASS value=" << static_cast<std::uint32_t>(*received) << '\n';
         return 0;
     }
     std::cout << "GATE_FAIL no message within " << k_timeout.count() << "s\n";
