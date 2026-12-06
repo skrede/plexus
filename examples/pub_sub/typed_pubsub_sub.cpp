@@ -69,6 +69,19 @@ struct reading_codec
     plexus::type_identity type_info() const { return {0x5E4501u, "reading"}; }
 };
 
+using node_t = plexus::node<plexus::asio::asio_policy, plexus::asio::asio_transport>;
+
+plexus::node_options subscriber_options()
+{
+    plexus::node_options opts;
+    opts.name         = "telemetry-subscriber";
+    opts.dial_eagerly = true;
+    opts.reconnect    = plexus::io::reconnect_options{
+        std::chrono::milliseconds(200), std::chrono::seconds(5), std::nullopt, std::nullopt};
+    opts.redial_seed = 0x5BB5C;
+    return opts;
+}
+
 int main()
 {
     // Flush each line as it is written so a live viewer sees arrivals immediately.
@@ -79,15 +92,8 @@ int main()
     plexus::discovery::multicast_discovery<plexus::asio::udp_multicast_socket, plexus::asio::asio_policy>
         disc{io, mc_socket};
 
-    plexus::node_options opts;
-    opts.name         = "telemetry-subscriber";
-    opts.dial_eagerly = true;
-    opts.reconnect    = plexus::io::reconnect_options{
-        std::chrono::milliseconds(200), std::chrono::seconds(5), std::nullopt, std::nullopt};
-    opts.redial_seed = 0x5BB5C;
-
-    plexus::node<plexus::asio::asio_policy, plexus::asio::asio_transport> node{
-        io, disc, "telemetry-subscriber", transport, opts};
+    const plexus::node_options opts = subscriber_options();
+    node_t node{io, disc, "telemetry-subscriber", transport, opts};
     node.listen({"tcp", "0.0.0.0:5575"});
 
     plexus::subscriber<reading_codec> topic{

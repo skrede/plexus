@@ -23,7 +23,28 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
-#include <functional>
+
+using node_t = plexus::node<plexus::asio::asio_policy, plexus::asio::asio_transport>;
+
+plexus::node_options publisher_options()
+{
+    plexus::node_options opts;
+    opts.name      = "demo-publisher";
+    opts.reconnect = plexus::io::reconnect_options{
+        std::chrono::milliseconds(200), std::chrono::seconds(5), std::nullopt, std::nullopt};
+    opts.redial_seed = 0xB17E5;
+    return opts;
+}
+
+void publish_every_second(plexus::publisher<> &topic, asio::steady_timer &tick, int n)
+{
+    const std::string line = "tick-" + std::to_string(n);
+    topic.publish(std::span<const std::byte>{reinterpret_cast<const std::byte *>(line.data()),
+                                             line.size()});
+    tick.expires_after(std::chrono::seconds(1));
+    tick.async_wait([&topic, &tick, n](auto)
+                    { publish_every_second(topic, tick, n + 1); });
+}
 
 int main()
 {
@@ -33,30 +54,13 @@ int main()
     plexus::discovery::multicast_discovery<plexus::asio::udp_multicast_socket, plexus::asio::asio_policy>
         disc{io, mc_socket};
 
-    plexus::node_options opts;
-    opts.name      = "demo-publisher";
-    opts.reconnect = plexus::io::reconnect_options{
-        std::chrono::milliseconds(200), std::chrono::seconds(5), std::nullopt, std::nullopt};
-    opts.redial_seed = 0xB17E5;
-
-    plexus::node<plexus::asio::asio_policy, plexus::asio::asio_transport> node{
-        io, disc, "demo-publisher", transport, opts};
+    const plexus::node_options opts = publisher_options();
+    node_t node{io, disc, "demo-publisher", transport, opts};
     node.listen({"tcp", "0.0.0.0:5570"});
 
     plexus::publisher<> topic{node, "demo", plexus::topic_qos{}, /*emit_source_identity=*/true};
-
-    int n = 0;
     asio::steady_timer tick{io};
-    std::function<void()> publish = [&]
-    {
-        const std::string line = "tick-" + std::to_string(n++);
-        topic.publish(std::span<const std::byte>{reinterpret_cast<const std::byte *>(line.data()),
-                                                 line.size()});
-        tick.expires_after(std::chrono::seconds(1));
-        tick.async_wait([&](auto)
-                        { publish(); });
-    };
-    publish();
+    publish_every_second(topic, tick, 0);
 
     io.run();
 }

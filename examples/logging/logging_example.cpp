@@ -143,6 +143,21 @@ struct net
     }
 };
 
+// Publish a few samples; each is decoded + projected to a CSV row on stdout. The header
+// row (publication_sequence + the projection columns) is written once on the first row.
+void publish_samples(net &n)
+{
+    plexus::publisher<reading_codec> pub{n.pub_node, "telemetry", plexus::typed_publisher_options{},
+                                         reading_codec{}};
+    n.ex.drain();
+
+    for(std::uint32_t i = 0; i < 5; ++i)
+    {
+        pub.publish(reading{/*sensor=*/7, /*value=*/100 + i});
+        n.ex.drain();
+    }
+}
+
 int main()
 {
     net n;
@@ -154,18 +169,7 @@ int main()
         "telemetry",
         plexus::value_logger_options{.out = std::cout, .format = plexus::log_format::csv},
         reading_codec{}, reading_projection{});
-
-    plexus::publisher<reading_codec> pub{n.pub_node, "telemetry", plexus::typed_publisher_options{},
-                                         reading_codec{}};
-    n.ex.drain();
-
-    // Publish a few samples; each is decoded + projected to a CSV row on stdout. The header
-    // row (publication_sequence + the projection columns) is written once on the first row.
-    for(std::uint32_t i = 0; i < 5; ++i)
-    {
-        pub.publish(reading{/*sensor=*/7, /*value=*/100 + i});
-        n.ex.drain();
-    }
+    publish_samples(n);
 
     return 0;
 }

@@ -26,7 +26,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
-#include <functional>
 #include <system_error>
 
 // A two-field reading and a codec that serializes it fixed-width little-endian. The
@@ -72,6 +71,26 @@ struct reading_codec
     plexus::type_identity type_info() const { return {0x5E4501u, "reading"}; }
 };
 
+using node_t = plexus::node<plexus::asio::asio_policy, plexus::asio::asio_transport>;
+
+plexus::node_options publisher_options()
+{
+    plexus::node_options opts;
+    opts.name      = "telemetry-publisher";
+    opts.reconnect = plexus::io::reconnect_options{
+        std::chrono::milliseconds(200), std::chrono::seconds(5), std::nullopt, std::nullopt};
+    opts.redial_seed = 0x7E1E1;
+    return opts;
+}
+
+void publish_every_second(plexus::publisher<reading_codec> &topic, asio::steady_timer &tick, std::uint32_t value)
+{
+    topic.publish(reading{1, value});
+    tick.expires_after(std::chrono::seconds(1));
+    tick.async_wait([&topic, &tick, value](auto)
+                    { publish_every_second(topic, tick, value + 1); });
+}
+
 int main()
 {
     asio::io_context io;
@@ -80,28 +99,13 @@ int main()
     plexus::discovery::multicast_discovery<plexus::asio::udp_multicast_socket, plexus::asio::asio_policy>
         disc{io, mc_socket};
 
-    plexus::node_options opts;
-    opts.name      = "telemetry-publisher";
-    opts.reconnect = plexus::io::reconnect_options{
-        std::chrono::milliseconds(200), std::chrono::seconds(5), std::nullopt, std::nullopt};
-    opts.redial_seed = 0x7E1E1;
-
-    plexus::node<plexus::asio::asio_policy, plexus::asio::asio_transport> node{
-        io, disc, "telemetry-publisher", transport, opts};
+    const plexus::node_options opts = publisher_options();
+    node_t node{io, disc, "telemetry-publisher", transport, opts};
     node.listen({"tcp", "0.0.0.0:5574"});
 
     plexus::publisher<reading_codec> topic{node, "telemetry"};
-
-    std::uint32_t value = 100;
     asio::steady_timer tick{io};
-    std::function<void()> publish = [&]
-    {
-        topic.publish(reading{1, value++});
-        tick.expires_after(std::chrono::seconds(1));
-        tick.async_wait([&](auto)
-                        { publish(); });
-    };
-    publish();
+    publish_every_second(topic, tick, 100);
 
     io.run();
 }

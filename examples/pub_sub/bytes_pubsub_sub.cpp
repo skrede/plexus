@@ -27,6 +27,29 @@
 #include <iostream>
 #include <optional>
 
+using node_t = plexus::node<plexus::asio::asio_policy, plexus::asio::asio_transport>;
+
+plexus::node_options subscriber_options()
+{
+    plexus::node_options opts;
+    opts.name         = "demo-subscriber";
+    opts.dial_eagerly = true;
+    opts.reconnect    = plexus::io::reconnect_options{
+        std::chrono::milliseconds(200), std::chrono::seconds(5), std::nullopt, std::nullopt};
+    opts.redial_seed = 0x5DB5C;
+    return opts;
+}
+
+void print_line(std::span<const std::byte> bytes, const plexus::io::message_info &info)
+{
+    std::string line{reinterpret_cast<const char *>(bytes.data()), bytes.size()};
+    std::cout << "received: " << line;
+    if(info.source_identity)
+        std::cout << "  (from "
+                  << plexus::io::node_name_of(info.source_identity->node_id()) << ")";
+    std::cout << '\n';
+}
+
 int main()
 {
     // Flush each line as it is written so a live viewer sees arrivals immediately.
@@ -37,27 +60,11 @@ int main()
     plexus::discovery::multicast_discovery<plexus::asio::udp_multicast_socket, plexus::asio::asio_policy>
         disc{io, mc_socket};
 
-    plexus::node_options opts;
-    opts.name         = "demo-subscriber";
-    opts.dial_eagerly = true;
-    opts.reconnect    = plexus::io::reconnect_options{
-        std::chrono::milliseconds(200), std::chrono::seconds(5), std::nullopt, std::nullopt};
-    opts.redial_seed = 0x5DB5C;
-
-    plexus::node<plexus::asio::asio_policy, plexus::asio::asio_transport> node{
-        io, disc, "demo-subscriber", transport, opts};
+    const plexus::node_options opts = subscriber_options();
+    node_t node{io, disc, "demo-subscriber", transport, opts};
     node.listen({"tcp", "0.0.0.0:5571"});
 
-    plexus::subscriber<> topic{
-        node, "demo", [](std::span<const std::byte> bytes, const plexus::io::message_info &info)
-        {
-            std::string line{reinterpret_cast<const char *>(bytes.data()), bytes.size()};
-            std::cout << "received: " << line;
-            if(info.source_identity)
-                std::cout << "  (from "
-                          << plexus::io::node_name_of(info.source_identity->node_id()) << ")";
-            std::cout << '\n';
-        }};
+    plexus::subscriber<> topic{node, "demo", print_line};
 
     io.run();
 }
