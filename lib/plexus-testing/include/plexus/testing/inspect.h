@@ -3,7 +3,6 @@
 
 #include "plexus/detail/inspection_key.h"
 
-#include <functional>
 #include <type_traits>
 
 namespace plexus::testing {
@@ -29,11 +28,11 @@ public:
 
     engine_type &engine() const noexcept
     {
-        return m_node.get().engine(inspection_access::key());
+        return m_node.engine(inspection_access::key());
     }
 
 private:
-    std::reference_wrapper<Node> m_node;
+    Node &m_node;
 };
 
 template<typename Node>
