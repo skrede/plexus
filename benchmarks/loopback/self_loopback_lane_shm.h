@@ -63,6 +63,20 @@ void pump_until(::asio::io_context &io, Pred done, std::chrono::milliseconds bud
     }
 }
 
+inline double publish_pumped(::asio::io_context &io, plexus::publisher<> &pub, const std::vector<double> &samples, std::size_t payload, std::uint64_t messages)
+{
+    std::vector<std::byte> frame(std::max<std::size_t>(payload, sizeof(std::uint64_t)));
+    const auto t0 = clock_type::now();
+    for(std::uint64_t i = 0; i < messages; ++i)
+    {
+        const auto target = samples.size() + 1;
+        write_stamp(frame, now_count());
+        pub.publish(std::span<const std::byte>{frame});
+        pump_until(io, [&] { return samples.size() >= target; });
+    }
+    return std::chrono::duration<double>(clock_type::now() - t0).count();
+}
+
 inline cell shm_bytes_point(std::size_t payload, std::uint64_t messages)
 {
     ::asio::io_context io;
@@ -78,16 +92,8 @@ inline cell shm_bytes_point(std::size_t payload, std::uint64_t messages)
     plexus::publisher<> pub{node, "bench/shm"};
     pump_until(io, [] { return false; }, std::chrono::milliseconds{50});
 
-    std::vector<std::byte> frame(std::max<std::size_t>(payload, sizeof(std::uint64_t)));
-    const auto t0 = clock_type::now();
-    for(std::uint64_t i = 0; i < messages; ++i)
-    {
-        const auto target = samples.size() + 1;
-        write_stamp(frame, now_count());
-        pub.publish(std::span<const std::byte>{frame});
-        pump_until(io, [&] { return samples.size() >= target; });
-    }
-    return reduce(samples, std::chrono::duration<double>(clock_type::now() - t0).count());
+    const double secs = publish_pumped(io, pub, samples, payload, messages);
+    return reduce(samples, secs);
 }
 
 }

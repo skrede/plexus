@@ -53,7 +53,7 @@ inline cell reduce(const std::vector<sample> &runs, std::uint64_t messages)
     return c;
 }
 
-inline void emit(std::ostream &out, const std::vector<cell> &direct, const std::vector<cell> &relayed)
+inline void emit_header(std::ostream &out)
 {
     out << "plexus relay forwarding — in-process (inproc) delivery cost, direct vs relayed\n";
     out << "single process, real steady_clock, one publish+drain per message; the relayed column adds\n";
@@ -62,6 +62,24 @@ inline void emit(std::ostream &out, const std::vector<cell> &direct, const std::
     out << "  payload   direct p50   relayed p50   hop overhead   overhead   direct thru   relayed thru\n";
     out << "   bytes         ns/msg        ns/msg         ns/msg          %          msg/s          msg/s\n";
     out << "  -------   ----------   -----------   ------------   --------   -----------   ------------\n";
+}
+
+inline void emit_delivery_warnings(std::ostream &out, const std::vector<cell> &direct, const std::vector<cell> &relayed)
+{
+    char line[256];
+    for(std::size_t i = 0; i < g_payloads.size(); ++i)
+        if(direct[i].delivered != direct[i].expected || relayed[i].delivered != relayed[i].expected)
+        {
+            std::snprintf(line, sizeof line, "  WARNING payload %zu: delivered direct %llu/%llu relayed %llu/%llu\n", g_payloads[i],
+                          static_cast<unsigned long long>(direct[i].delivered), static_cast<unsigned long long>(direct[i].expected),
+                          static_cast<unsigned long long>(relayed[i].delivered), static_cast<unsigned long long>(relayed[i].expected));
+            out << line;
+        }
+}
+
+inline void emit(std::ostream &out, const std::vector<cell> &direct, const std::vector<cell> &relayed)
+{
+    emit_header(out);
     char line[256];
     for(std::size_t i = 0; i < g_payloads.size(); ++i)
     {
@@ -74,16 +92,8 @@ inline void emit(std::ostream &out, const std::vector<cell> &direct, const std::
         out << line;
     }
     out << "\n";
-    for(std::size_t i = 0; i < g_payloads.size(); ++i)
-        if(direct[i].delivered != direct[i].expected || relayed[i].delivered != relayed[i].expected)
-        {
-            std::snprintf(line, sizeof line, "  WARNING payload %zu: delivered direct %llu/%llu relayed %llu/%llu\n", g_payloads[i],
-                          static_cast<unsigned long long>(direct[i].delivered), static_cast<unsigned long long>(direct[i].expected),
-                          static_cast<unsigned long long>(relayed[i].delivered), static_cast<unsigned long long>(relayed[i].expected));
-            out << line;
-        }
+    emit_delivery_warnings(out, direct, relayed);
 }
-
 }
 
 #endif

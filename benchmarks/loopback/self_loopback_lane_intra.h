@@ -84,6 +84,28 @@ inline plexus::node_id intra_id()
     return id;
 }
 
+inline double publish_loaned(plexus::publisher<stamped_codec> &pub, plexus::inproc::inproc_executor<> &ex, std::uint64_t messages)
+{
+    const auto t0 = clock_type::now();
+    for(std::uint64_t i = 0; i < messages; ++i)
+    {
+        auto loan = pub.borrow();
+        loan->at  = now_count();
+        pub.publish(std::move(loan));
+        ex.drain();
+    }
+    return std::chrono::duration<double>(clock_type::now() - t0).count();
+}
+
+inline void require_no_encode(const std::atomic<int> &encodes)
+{
+    if(encodes.load() != 0)
+    {
+        std::cerr << "FATAL: intra-node typed lane encoded " << encodes.load() << " times (expected 0)\n";
+        std::abort();
+    }
+}
+
 // Drive the typed zero-copy point: borrow → stamp → publish the object, drain, capture the
 // one-way delta. The codec's encode MUST stay at zero (the witnessed zero-copy proof).
 inline cell intra_typed_point(std::size_t payload, std::uint64_t messages)
@@ -101,21 +123,8 @@ inline cell intra_typed_point(std::size_t payload, std::uint64_t messages)
     plexus::publisher<stamped_codec> pub{host.node(), "bench/typed", plexus::typed_publisher_options{}, codec};
     ex.drain();
 
-    const auto t0 = clock_type::now();
-    for(std::uint64_t i = 0; i < messages; ++i)
-    {
-        auto loan = pub.borrow();
-        loan->at  = now_count();
-        pub.publish(std::move(loan));
-        ex.drain();
-    }
-    const double secs = std::chrono::duration<double>(clock_type::now() - t0).count();
-
-    if(encodes->load() != 0)
-    {
-        std::cerr << "FATAL: intra-node typed lane encoded " << encodes->load() << " times (expected 0)\n";
-        std::abort();
-    }
+    const double secs = publish_loaned(pub, ex, messages);
+    require_no_encode(*encodes);
     (void)payload;
     return reduce(samples, secs);
 }
