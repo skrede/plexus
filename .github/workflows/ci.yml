@@ -226,6 +226,46 @@ jobs:
       - name: build
         run: cmake --build build-fnx --target audit_mcu_floor audit_api_facade audit_node_shm_free audit_vocabulary
 
+  # The on-device examples cross-build for esp32 on the release path, beside the macOS and Windows legs. The runner
+  # starts the container without its entrypoint, so the build step sources the toolchain environment itself. The
+  # Wi-Fi examples build against their tracked placeholder credentials.
+  esp-idf:
+    name: esp-idf (${{ matrix.project }})
+    runs-on: ubuntu-24.04
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && github.base_ref == 'master') ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/master')
+    container: espressif/idf@sha256:0d8c9773d48a327233f9c1d7c654ff0bcf133ae24503ea2e97a57cfe02b8cb67 # v6.0.2
+    strategy:
+      fail-fast: false
+      matrix:
+        project:
+          - esp-idf
+          - esp-idf-eth
+          - esp-idf-liveliness-bench
+          - esp-idf-lwip
+          - esp-idf-lwip-bench
+          - esp-idf-lwip-discovery
+          - esp-idf-onboard
+          - esp-idf-onboard-bench
+          - esp-idf-topic-graph
+    env:
+      PROJECT: examples/mcu/${{ matrix.project }}
+    steps:
+      - name: checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+
+      - name: placeholder Wi-Fi credentials
+        if: contains(fromJSON('["esp-idf-lwip", "esp-idf-lwip-bench", "esp-idf-lwip-discovery"]'), matrix.project)
+        run: cp "$PROJECT/main/wifi_credentials.h.example" "$PROJECT/main/wifi_credentials.h"
+
+      - name: build
+        shell: bash
+        run: |
+          . "$IDF_PATH/export.sh"
+          idf.py -C "$PROJECT" -B build-idf -DIDF_TARGET=esp32 build
+
   # Coverage is informational (see codecov.yml) — a single gcc leg is enough signal. Skipped on
   # milestone pushes to keep WIP feedback fast; runs on develop, master, PRs, and dispatch.
   coverage:
