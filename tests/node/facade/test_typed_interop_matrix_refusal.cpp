@@ -1,5 +1,7 @@
 #include "test_typed_interop_matrix_common.h"
 
+#include "plexus/testing/inspect.h"
+
 using namespace typed_interop_fixture;
 
 TEST_CASE("typed interop: a declared type mismatch is refused, no delivery, session stays up", "[node][typed][interop]")
@@ -24,7 +26,7 @@ TEST_CASE("typed interop: a declared type mismatch is refused, no delivery, sess
     n.drive();
 
     REQUIRE(got.empty());                       // the mismatch was refused at attach
-    REQUIRE(n.a.router().is_connected(n.id_b)); // the session is not torn down
+    REQUIRE(plexus::testing::inspect(n.a).engine().is_connected(n.id_b)); // the session is not torn down
 }
 
 TEST_CASE("typed interop: a typed inproc publisher to a bytes subscriber takes the byte path", "[node][typed][interop]")
@@ -39,7 +41,7 @@ TEST_CASE("typed interop: a typed inproc publisher to a bytes subscriber takes t
     sub_node.listen({"inproc", "host-b:6000"});
     pub_node.listen({"inproc", "host-a:5000"});
     ex.drain();
-    REQUIRE(sub_node.router().is_connected(pub_node.id()));
+    REQUIRE(plexus::testing::inspect(sub_node).engine().is_connected(pub_node.id()));
 
     std::vector<std::vector<std::byte>> got;
     bytes_subscriber s{sub_node, "topic", [&](std::span<const std::byte> b) { got.emplace_back(b.begin(), b.end()); }};
@@ -78,7 +80,7 @@ TEST_CASE("typed interop: a strict typed subscriber refuses an undeclared produc
     n.drive();
 
     REQUIRE(got.empty());                       // strict refused the undeclared producer
-    REQUIRE(n.a.router().is_connected(n.id_b)); // refusal is per-topic, never a teardown
+    REQUIRE(plexus::testing::inspect(n.a).engine().is_connected(n.id_b)); // refusal is per-topic, never a teardown
 }
 
 TEST_CASE("typed interop: a tag-equal carrier of a different C++ type is a counted drop, "
@@ -134,5 +136,5 @@ TEST_CASE("typed interop: a tag-equal carrier of a different C++ type is a count
 
     REQUIRE(sample_calls == 0);                   // the typed callback never ran
     REQUIRE(n.a.object_dispatch_mismatch() == 1); // the demux counted the misconfig
-    REQUIRE(n.a.router().is_connected(n.id_b));   // no crash, no teardown
+    REQUIRE(plexus::testing::inspect(n.a).engine().is_connected(n.id_b));   // no crash, no teardown
 }

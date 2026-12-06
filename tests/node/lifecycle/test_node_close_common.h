@@ -19,6 +19,8 @@
 #include "plexus/discovery/discovery.h"
 #include "plexus/discovery/static_discovery.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <chrono>
@@ -133,14 +135,14 @@ struct close_net
     {
         a.dial(ep_b);
         ex.drain();
-        REQUIRE(a.router().is_connected(dialed_slot));
+        REQUIRE(plexus::testing::inspect(a).engine().is_connected(dialed_slot));
         REQUIRE(b_sessions() == 1);
     }
 
     std::size_t b_sessions()
     {
         std::size_t n = 0;
-        b.router().registry().for_each_connected([&n](const plexus::node_id &, auto &) { ++n; });
+        plexus::testing::inspect(b).engine().registry().for_each_connected([&n](const plexus::node_id &, auto &) { ++n; });
         return n;
     }
 

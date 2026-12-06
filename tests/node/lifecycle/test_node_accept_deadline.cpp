@@ -17,6 +17,8 @@
 
 #include "plexus/discovery/static_discovery.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <chrono>
@@ -125,7 +127,7 @@ TEST_CASE("accept deadline: an accepted connection that sends no attach request 
     const endpoint ep_a{"inproc", "host-a:5000"};
     edge_log edges;
     listener_node a{ex, disc_a, make_id(0x0A), ta, make_opts()};
-    a.router().add_observer(edges);
+    plexus::testing::inspect(a).engine().add_observer(edges);
     a.listen(ep_a);
 
     silent_dialer silent{ex, bus};
@@ -144,6 +146,6 @@ TEST_CASE("accept deadline: an accepted connection that sends no attach request 
 
     listener_node b{ex, disc_b, make_id(0x0B), tb, make_opts()};
     b.dial(ep_a);
-    REQUIRE(step_until(ex, [&] { return b.router().is_connected(plexus::io::endpoint_id(ep_a)); }, clock_type::now() + k_margin));
+    REQUIRE(step_until(ex, [&] { return plexus::testing::inspect(b).engine().is_connected(plexus::io::endpoint_id(ep_a)); }, clock_type::now() + k_margin));
     CHECK(edges.connected == 1);
 }

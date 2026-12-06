@@ -3,6 +3,8 @@
 #include "plexus/publisher.h"
 #include "plexus/subscriber.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <span>
@@ -20,7 +22,7 @@ TEST_CASE("known peers: a peer that dialed in with no card still receives a late
     plexus::publisher<> p{b, "pruning/dialed"};
     b.dial({"inproc", "host-a:5000"});
     REQUIRE(run_until(h.ex, [&] { return h.a_sees_b(); }, 2s));
-    REQUIRE_FALSE(h.a.router().known().contains(h.id_b));
+    REQUIRE_FALSE(plexus::testing::inspect(h.a).engine().known().contains(h.id_b));
 
     std::size_t delivered = 0;
     plexus::subscriber<> s{h.a, "pruning/dialed", [&](std::span<const std::byte>) { ++delivered; }};

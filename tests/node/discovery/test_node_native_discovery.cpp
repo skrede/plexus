@@ -6,6 +6,8 @@
 
 #include "plexus/discovery/contact_card.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <asio/io_context.hpp>
@@ -57,23 +59,23 @@ TEST_CASE("node_native_discovery: two nodes discover each other over the wired d
     a.listen({"tcp", "127.0.1.1:18801"});
     b.listen({"tcp", "127.0.1.2:18802"});
 
-    plexus::testing::pump_until(io, [&] { return a.router().known().contains(id_b) && b.router().known().contains(id_a); }, k_pump_bound);
+    plexus::testing::pump_until(io, [&] { return plexus::testing::inspect(a).engine().known().contains(id_b) && plexus::testing::inspect(b).engine().known().contains(id_a); }, k_pump_bound);
 
-    REQUIRE(a.router().known().contains(id_b));
-    REQUIRE(b.router().known().contains(id_a));
+    REQUIRE(plexus::testing::inspect(a).engine().known().contains(id_b));
+    REQUIRE(plexus::testing::inspect(b).engine().known().contains(id_a));
 
-    const auto ep_b = a.router().known().lookup(id_b);
+    const auto ep_b = plexus::testing::inspect(a).engine().known().lookup(id_b);
     REQUIRE(ep_b.has_value());
     REQUIRE(ep_b->scheme == "tcp");
     REQUIRE(ep_b->address == "127.0.1.2:18802");
 
-    const auto ep_a = b.router().known().lookup(id_a);
+    const auto ep_a = plexus::testing::inspect(b).engine().known().lookup(id_a);
     REQUIRE(ep_a.has_value());
     REQUIRE(ep_a->address == "127.0.1.1:18801");
 
     // Discovery records awareness only; it never dials. A noted peer carries no live session.
-    REQUIRE(a.router().session_for(id_b) == nullptr);
-    REQUIRE(b.router().session_for(id_a) == nullptr);
+    REQUIRE(plexus::testing::inspect(a).engine().session_for(id_b) == nullptr);
+    REQUIRE(plexus::testing::inspect(b).engine().session_for(id_a) == nullptr);
 }
 
 // A goodbye flushes awareness immediately: after both nodes discover each other, node A's
@@ -103,17 +105,17 @@ TEST_CASE("node_native_discovery: a goodbye flushes the leaver from a peer's awa
     a.listen({"tcp", "127.0.1.1:18821"});
     b.listen({"tcp", "127.0.1.2:18822"});
 
-    plexus::testing::pump_until(io, [&] { return b.router().known().contains(id_a); }, k_pump_bound);
-    REQUIRE(b.router().known().contains(id_a));
-    REQUIRE(b.router().session_for(id_a) == nullptr);
+    plexus::testing::pump_until(io, [&] { return plexus::testing::inspect(b).engine().known().contains(id_a); }, k_pump_bound);
+    REQUIRE(plexus::testing::inspect(b).engine().known().contains(id_a));
+    REQUIRE(plexus::testing::inspect(b).engine().session_for(id_a) == nullptr);
 
     disc_a.stop();
 
-    plexus::testing::pump_until(io, [&] { return !b.router().known().contains(id_a); }, k_pump_bound);
-    REQUIRE_FALSE(b.router().known().contains(id_a));
+    plexus::testing::pump_until(io, [&] { return !plexus::testing::inspect(b).engine().known().contains(id_a); }, k_pump_bound);
+    REQUIRE_FALSE(plexus::testing::inspect(b).engine().known().contains(id_a));
     // B's own identity is untouched, and no session was ever torn down (none existed).
-    REQUIRE(b.router().known().contains(id_b) == false);
-    REQUIRE(b.router().session_for(id_a) == nullptr);
+    REQUIRE(plexus::testing::inspect(b).engine().known().contains(id_b) == false);
+    REQUIRE(plexus::testing::inspect(b).engine().session_for(id_a) == nullptr);
 }
 
 // The live multicast test over the real udp_multicast_socket. Hidden behind [.multicast]: same-host
@@ -150,13 +152,13 @@ TEST_CASE("node_native_discovery: two nodes discover each other over real multic
     a.listen({"tcp", "127.0.0.1:18811"});
     b.listen({"tcp", "127.0.0.1:18812"});
 
-    plexus::testing::pump_until(io, [&] { return a.router().known().contains(id_b) && b.router().known().contains(id_a); }, k_pump_bound);
+    plexus::testing::pump_until(io, [&] { return plexus::testing::inspect(a).engine().known().contains(id_b) && plexus::testing::inspect(b).engine().known().contains(id_a); }, k_pump_bound);
 
-    REQUIRE(a.router().known().contains(id_b));
-    REQUIRE(b.router().known().contains(id_a));
+    REQUIRE(plexus::testing::inspect(a).engine().known().contains(id_b));
+    REQUIRE(plexus::testing::inspect(b).engine().known().contains(id_a));
     // The host comes from the datagram's kernel source IP (unspoofable, not a wire field), so only
     // the advertised port key is fixed; the address ends with the listened port.
-    const auto ep_a = b.router().known().lookup(id_a);
+    const auto ep_a = plexus::testing::inspect(b).engine().known().lookup(id_a);
     REQUIRE(ep_a.has_value());
     REQUIRE(ep_a->scheme == "tcp");
     REQUIRE(ep_a->address.ends_with(":18811"));

@@ -1,5 +1,7 @@
 #include "test_graph_node_common.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <array>
@@ -32,8 +34,8 @@ TEST_CASE("participants enumerates known peers keyed by node_id as direct-only r
     const auto id_c = make_id(0x0C);
     const auto ep_b = make_ep("host-b:6000");
     const auto ep_c = make_ep("host-c:7000");
-    node.router().note_peer(id_b, ep_b);
-    node.router().note_peer(id_c, ep_c);
+    plexus::testing::inspect(node).engine().note_peer(id_b, ep_b);
+    plexus::testing::inspect(node).engine().note_peer(id_c, ep_c);
 
     std::array<plexus::graph::participant_record, 8> buffer{};
     const auto result = node.participants(buffer);

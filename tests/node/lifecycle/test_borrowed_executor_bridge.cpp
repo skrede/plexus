@@ -29,6 +29,7 @@
 #include "plexus/wire/rpc_status.h"
 
 #include "plexus/testing/pump.h"
+#include "plexus/testing/inspect.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -133,7 +134,7 @@ struct host_bridge
         a.listen({"inproc", "host-a:5000"});
         b.listen({"inproc", "host-b:6000"});
         pump();
-        REQUIRE(a.router().is_connected(id_b));
+        REQUIRE(plexus::testing::inspect(a).engine().is_connected(id_b));
     }
 };
 

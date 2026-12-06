@@ -1,5 +1,7 @@
 #include "test_bytes_pubsub_common.h"
 
+#include "plexus/testing/inspect.h"
+
 using namespace bytes_pubsub_fixture;
 
 TEST_CASE("bytes pub/sub: the 2-arg path is unchanged when a source-identity topic publishes", "[node][pubsub]")
@@ -40,7 +42,7 @@ TEST_CASE("bytes pub/sub: the standing fan reaches a peer discovered AFTER the s
         // with no further user action; B's publisher then reaches A's callback.
         n.b.listen({"inproc", "host-b:6000"});
         n.drive();
-        REQUIRE(n.a.router().is_connected(n.id_b));
+        REQUIRE(plexus::testing::inspect(n.a).engine().is_connected(n.id_b));
 
         inproc_publisher p{n.b, "topic"};
         n.drive();

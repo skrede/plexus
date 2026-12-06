@@ -11,6 +11,7 @@
 #include "plexus/discovery/static_discovery.h"
 
 #include "plexus/testing/pump.h"
+#include "plexus/testing/inspect.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -63,7 +64,7 @@ inline void subscribe(const run_setup &run, int fd)
     sub_qos.dispatch = plexus::io::dispatch_hint::frequent;
     plexus::subscriber<> sub{node, run.fqn, sub_qos, [&](std::span<const std::byte> b) { tag_arrival(fd, run, b); }};
     node.listen({"tcp", "127.0.0.1:" + std::to_string(run.ends.sub_port)});
-    plexus::testing::pump_until(io, [&] { return node.router().is_connected(run.ends.pub_id); }, std::chrono::seconds(10));
+    plexus::testing::pump_until(io, [&] { return plexus::testing::inspect(node).engine().is_connected(run.ends.pub_id); }, std::chrono::seconds(10));
     if(run.same_host)
         observe_ring(io, run, fd);
     drain_wire(io);
@@ -119,7 +120,7 @@ inline void publish(const run_setup &run, int fd, medium_result &result, bool &e
     pasio::same_host_transports ts{io};
     same_host_node node = ts.make_node(disc, run.ends.pub_id, run.same_host ? dial_opts(false) : distinct_fingerprint_opts(false, 0xB2B2B2B2u));
     if(run.same_host)
-        REQUIRE_FALSE(node.router().local_fingerprint().is_null());
+        REQUIRE_FALSE(plexus::testing::inspect(node).engine().local_fingerprint().is_null());
     node.listen({"tcp", "127.0.0.1:" + std::to_string(run.ends.pub_port)});
     const plexus::io::same_host_geometry geometry = companion_geometry();
     plexus::publisher<> companion_pub{node, run.fqn, companion_qos(), /*emit_source_identity=*/false, geometry};

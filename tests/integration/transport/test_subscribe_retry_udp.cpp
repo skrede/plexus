@@ -19,6 +19,7 @@
 #include "plexus/discovery/static_discovery.h"
 
 #include "plexus/testing/pump.h"
+#include "plexus/testing/inspect.h"
 
 #include <asio/io_context.hpp>
 
@@ -98,7 +99,7 @@ public:
             , m_sub_c(m_c, k_to_c, [this](std::span<const std::byte>) { ++m_at_c; })
             , m_relay()
     {
-        m_c.router().add_observer(m_drops);
+        plexus::testing::inspect(m_c).engine().add_observer(m_drops);
         m_s.listen({"udp", "127.0.0.1:0"});
         plexus::testing::pump_until(m_io, [this] { return m_ts.port() != 0; }, 2s);
         m_relay.emplace(m_io, m_ts.port(), front, back);

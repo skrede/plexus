@@ -15,6 +15,8 @@
 
 #include "plexus/wire/handshake.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <catch2/matchers/catch_matchers.hpp>
@@ -88,7 +90,7 @@ struct security_pair
 
     bool connected()
     {
-        return run_until([this] { return a.router().is_connected(make_id(0x0b)); });
+        return run_until([this] { return plexus::testing::inspect(a).engine().is_connected(make_id(0x0b)); });
     }
 };
 
@@ -157,14 +159,14 @@ TEST_CASE("security plumbing: credentials set on an engine that already holds a 
     security_pair p;
     REQUIRE(p.connected());
 
-    REQUIRE_THROWS_WITH(p.a.router().set_security(p.creds_a), "routing_engine: security credentials must be set before the first peer slot");
+    REQUIRE_THROWS_WITH(plexus::testing::inspect(p.a).engine().set_security(p.creds_a), "routing_engine: security credentials must be set before the first peer slot");
 }
 
 TEST_CASE("security plumbing: a custom attach policy refusing the peer stops an attach the credentials admit", "[node][security]")
 {
     const refuse_all refuse;
     security_pair refused{&refuse};
-    REQUIRE_FALSE(refused.run_until([&] { return refused.a.router().is_connected(make_id(0x0b)); }, 500ms));
+    REQUIRE_FALSE(refused.run_until([&] { return plexus::testing::inspect(refused.a).engine().is_connected(make_id(0x0b)); }, 500ms));
     REQUIRE(refused.creds_b.tally().derives == 0);
 
     const plexus::io::security::accept_any admit;

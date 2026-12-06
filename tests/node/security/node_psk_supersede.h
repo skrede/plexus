@@ -23,6 +23,8 @@
 
 #include "plexus/discovery/static_discovery.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <chrono>
 #include <memory>
 #include <vector>
@@ -51,8 +53,8 @@ struct attached_rig
             , lm(tm)
             , dm({})
     {
-        rig.link.a.router().add_observer(log_a);
-        rig.link.b.router().add_observer(log_b);
+        plexus::testing::inspect(rig.link.a).engine().add_observer(log_a);
+        plexus::testing::inspect(rig.link.b).engine().add_observer(log_b);
     }
 
     bool attached()

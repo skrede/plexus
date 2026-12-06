@@ -19,6 +19,8 @@
 
 #include "plexus/wire/rpc_status.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <span>
@@ -137,7 +139,7 @@ TEST_CASE("caller errc: a provider that never replies resolves timeout through t
     a.listen({"inproc", "host-a:5000"});
     b.listen({"inproc", "host-b:6000"});
     ex.drain();
-    REQUIRE(a.router().is_connected(id_b));
+    REQUIRE(plexus::testing::inspect(a).engine().is_connected(id_b));
 
     // A provider that DROPS every request: it never invokes reply, so only the per-call
     // deadline resolves the call (rpc_status::timeout -> call_errc::timeout).

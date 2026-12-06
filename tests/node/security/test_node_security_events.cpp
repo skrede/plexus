@@ -11,6 +11,8 @@
 
 #include "plexus/node_id.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <chrono>
@@ -72,7 +74,7 @@ struct events_pair
             , a(ex, disc, make_id(0x0a), sa, secured_opts(creds_a, true, nullptr))
             , b(ex, disc, make_id(0x0b), sb, secured_opts(creds_b, false, nullptr))
     {
-        a.router().add_observer(seen);
+        plexus::testing::inspect(a).engine().add_observer(seen);
         a.listen({"inproc", "host-a:5000"});
         b.listen({"inproc", "host-b:6000"});
     }
@@ -107,7 +109,7 @@ seal_channel &channel_keyed_by(const fake_credentials &creds)
 TEST_CASE("security events: a rekey a session's channel reports reaches the node's observer naming the peer", "[node][security]")
 {
     events_pair p;
-    REQUIRE(p.run_until([&] { return p.a.router().is_connected(make_id(0x0b)); }));
+    REQUIRE(p.run_until([&] { return plexus::testing::inspect(p.a).engine().is_connected(make_id(0x0b)); }));
 
     channel_keyed_by(p.creds_a).raise_security(security_event{.kind = security_kind::rekey, .peer = plexus::node_id{}, .cause = security_cause::none});
     p.run_until([&] { return !p.rekeys().empty(); });

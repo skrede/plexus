@@ -23,6 +23,8 @@
 
 #include "plexus/discovery/static_discovery.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <span>
@@ -151,7 +153,7 @@ struct net
         a.listen({"inproc", "host-a:5000"});
         b.listen({"inproc", "host-b:6000"});
         drive();
-        REQUIRE(a.router().is_connected(id_b));
+        REQUIRE(plexus::testing::inspect(a).engine().is_connected(id_b));
     }
 };
 

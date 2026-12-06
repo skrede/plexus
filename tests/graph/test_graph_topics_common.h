@@ -12,6 +12,8 @@
 
 #include "plexus/graph/topic_record.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <span>
@@ -84,7 +86,7 @@ struct edge_view
 inline std::vector<edge_view> edges_of(const inproc_node &node)
 {
     std::vector<edge_view> out;
-    node.router().topic_table().for_each(
+    plexus::testing::inspect(node).engine().topic_table().for_each(
             [&](const topic_record &rec)
             {
                 edge_view e{rec.node, std::string{rec.fqn}, {}, rec.role};
@@ -105,7 +107,7 @@ inline const edge_view *find_edge(const std::vector<edge_view> &edges, std::stri
 inline bool holds_id(const inproc_node &node, const plexus::node_id &id)
 {
     bool found = false;
-    node.router().known().for_each([&](const plexus::node_id &known, const plexus::io::endpoint &) { found = found || known == id; });
+    plexus::testing::inspect(node).engine().known().for_each([&](const plexus::node_id &known, const plexus::io::endpoint &) { found = found || known == id; });
     return found;
 }
 
@@ -138,22 +140,22 @@ struct net
         a.listen({"inproc", "host-a:5000"});
         b.listen({"inproc", "host-b:6000"});
         drive();
-        REQUIRE(a.router().is_connected(id_b));
+        REQUIRE(plexus::testing::inspect(a).engine().is_connected(id_b));
     }
 
     // A real drop of the dialed session, driven from A's side; B's accepted end follows through
     // the channel close, so both peers observe the teardown the transport would deliver.
     void tear_down()
     {
-        a.router().session_for(id_b)->tear_down();
+        plexus::testing::inspect(a).engine().session_for(id_b)->tear_down();
         drive();
     }
 
     void reconnect()
     {
-        a.router().reach(id_b);
+        plexus::testing::inspect(a).engine().reach(id_b);
         drive();
-        REQUIRE(a.router().is_connected(id_b));
+        REQUIRE(plexus::testing::inspect(a).engine().is_connected(id_b));
     }
 };
 

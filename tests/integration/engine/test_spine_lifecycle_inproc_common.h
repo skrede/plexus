@@ -32,6 +32,8 @@
 
 #include "recording_observer.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <span>
@@ -121,7 +123,7 @@ struct pair_fixture
         b.listen({"inproc", "host-b:6000"});
         drive();
         // Both dial eagerly; the higher id keeps the session it dialed, so b holds the pair under a's id.
-        REQUIRE(b.router().is_connected(id_a));
+        REQUIRE(plexus::testing::inspect(b).engine().is_connected(id_a));
     }
 };
 

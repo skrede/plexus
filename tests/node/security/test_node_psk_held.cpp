@@ -14,6 +14,8 @@
 
 #include "plexus/discovery/static_discovery.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <chrono>
@@ -59,8 +61,8 @@ struct listening_pair
             , r(ex, dr, make_id(0x0a), lr.outer, opts_r)
             , x(ex, dx, make_id(0x0b), lx.outer, opts_x)
     {
-        r.router().add_observer(log_r);
-        x.router().add_observer(log_x);
+        plexus::testing::inspect(r).engine().add_observer(log_r);
+        plexus::testing::inspect(x).engine().add_observer(log_x);
         r.listen(k_host_r);
         x.listen(k_host_x);
     }

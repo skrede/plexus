@@ -2,6 +2,8 @@
 
 #include "support/alloc_counter.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <array>
@@ -14,7 +16,7 @@ namespace {
 std::size_t known_count(const inproc_node &node)
 {
     std::size_t seen = 0;
-    node.router().known().for_each([&](const plexus::node_id &, const plexus::io::endpoint &) { ++seen; });
+    plexus::testing::inspect(node).engine().known().for_each([&](const plexus::node_id &, const plexus::io::endpoint &) { ++seen; });
     return seen;
 }
 
@@ -28,7 +30,7 @@ TEST_CASE("participants reject-and-counts at the span boundary without eviction 
     host h;
     inproc_node node{h.ex, h.disc, make_id(0x01), h.transport, make_opts()};
     for(std::uint8_t i = 0; i < k_peers; ++i)
-        node.router().note_peer(make_id(0x10 + i), make_ep("p:" + std::to_string(i)));
+        plexus::testing::inspect(node).engine().note_peer(make_id(0x10 + i), make_ep("p:" + std::to_string(i)));
 
     std::array<plexus::graph::participant_record, k_capacity> buffer{};
 

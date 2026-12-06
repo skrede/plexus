@@ -8,6 +8,8 @@
 
 #include "plexus/discovery/static_discovery.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <asio/io_context.hpp>
@@ -36,7 +38,7 @@ TEST_CASE("shm.same_host_fingerprint_node make_node default-fills the real machi
     id[0]     = std::byte{0x3C};
     auto node = ts.make_node(disc, id, plexus::node_options{});
 
-    const plexus::io::host_fingerprint effective = node.router().local_fingerprint();
+    const plexus::io::host_fingerprint effective = plexus::testing::inspect(node).engine().local_fingerprint();
     REQUIRE_FALSE(effective.is_null());
     REQUIRE(effective == plexus::native::read_machine_fingerprint());
 }
@@ -58,5 +60,5 @@ TEST_CASE("shm.same_host_fingerprint_node make_node preserves an explicit finger
 
     auto node = ts.make_node(disc, id, opts);
 
-    REQUIRE(node.router().local_fingerprint() == forced);
+    REQUIRE(plexus::testing::inspect(node).engine().local_fingerprint() == forced);
 }

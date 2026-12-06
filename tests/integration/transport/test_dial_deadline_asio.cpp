@@ -14,6 +14,8 @@
 
 #include "plexus/discovery/static_discovery.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <asio/io_context.hpp>
@@ -60,7 +62,7 @@ TEST_CASE("dial deadline: a node dialing a host that never answers counts a fail
 
     const auto start = std::chrono::steady_clock::now();
     node.dial(ep);
-    const bool counted = run_within(io, 8s, [&] { return node.router().attempt_count(pio::endpoint_id(ep)) >= 1; });
+    const bool counted = run_within(io, 8s, [&] { return plexus::testing::inspect(node).engine().attempt_count(pio::endpoint_id(ep)) >= 1; });
     const auto elapsed = std::chrono::steady_clock::now() - start;
     node.close();
     drain(io);

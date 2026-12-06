@@ -9,6 +9,8 @@
 
 #include "plexus/discovery/static_discovery.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <catch2/matchers/catch_matchers.hpp>
@@ -114,8 +116,8 @@ struct emptied_pair
             , a(ex, disc, make_id(0x0a), sa, secured_opts(creds, true, nullptr))
             , b(ex, disc, make_id(0x0b), sb, secured_opts(creds, false, nullptr))
     {
-        a.router().add_observer(failures);
-        b.router().add_observer(failures);
+        plexus::testing::inspect(a).engine().add_observer(failures);
+        plexus::testing::inspect(b).engine().add_observer(failures);
         a.listen({"inproc", "host-a:5000"});
         b.listen({"inproc", "host-b:6000"});
     }
@@ -163,8 +165,8 @@ TEST_CASE("security refusal: nodes whose bundle hands out empty entropy or an em
     {
         emptied_pair p{which};
         p.run_for(500ms);
-        CHECK_FALSE(p.a.router().is_connected(make_id(0x0b)));
-        CHECK_FALSE(p.b.router().is_connected(make_id(0x0a)));
+        CHECK_FALSE(plexus::testing::inspect(p.a).engine().is_connected(make_id(0x0b)));
+        CHECK_FALSE(plexus::testing::inspect(p.b).engine().is_connected(make_id(0x0a)));
         CHECK(p.failures.count > 0);
         for(const auto &channel : seal_channel::live())
             CHECK(channel.get().engages() == 0);

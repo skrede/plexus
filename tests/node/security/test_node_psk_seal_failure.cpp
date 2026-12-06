@@ -12,6 +12,8 @@
 
 #include "plexus/io/detail/drop_event.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <span>
@@ -65,7 +67,7 @@ TEST_CASE("psk node seal failure: a frame whose seal fails reaches the node's dr
     const psk_credentials creds = make_credentials(0x51);
     inproc_rig<sealed_inproc> rig{psk_opts(&creds), psk_opts(&creds)};
     drop_log dropped;
-    rig.link.a.router().add_observer(dropped);
+    plexus::testing::inspect(rig.link.a).engine().add_observer(dropped);
     std::vector<std::byte> got;
     plexus::subscriber<> sub{rig.link.b, "psk/refused", [&got](std::span<const std::byte> bytes) { got.assign(bytes.begin(), bytes.end()); }};
     plexus::publisher<> pub{rig.link.a, "psk/refused"};

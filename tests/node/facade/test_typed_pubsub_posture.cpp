@@ -1,5 +1,7 @@
 #include "test_typed_pubsub_common.h"
 
+#include "plexus/testing/inspect.h"
+
 using namespace typed_pubsub_fixture;
 
 TEST_CASE("typed pub/sub: a decode failure is dropped and counted by default, escaped on opt-in", "[node][typed][pubsub]")
@@ -20,7 +22,7 @@ TEST_CASE("typed pub/sub: a decode failure is dropped and counted by default, es
 
         REQUIRE(got.empty());
         REQUIRE(s.decode_failed() == 1);
-        REQUIRE(n.a.router().is_connected(n.id_b)); // never a teardown
+        REQUIRE(plexus::testing::inspect(n.a).engine().is_connected(n.id_b)); // never a teardown
     }
 
     SECTION("opt-in escape callback receives the raw bytes + errc")

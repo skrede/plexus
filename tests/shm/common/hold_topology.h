@@ -13,6 +13,8 @@
 #include "plexus/topic_qos.h"
 #include "plexus/subscriber.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <span>
 #include <chrono>
 #include <string>
@@ -61,7 +63,7 @@ struct hold_topology
         pub.emplace(publisher.node, fqn, reliable_hinted_topic());
         reader_sub.emplace(reader.node, fqn, hinted_subscriber(), [this](std::span<const std::byte> bytes) { reader_tally.on_delivery(bytes); });
         newcomer_sub.emplace(newcomer.node, fqn, hinted_subscriber(), [this](std::span<const std::byte> bytes) { newcomer_tally.on_delivery(bytes); });
-        publisher.node.router().add_observer(drops);
+        plexus::testing::inspect(publisher.node).engine().add_observer(drops);
         publisher.node.listen({"tcp", "127.0.0.1:0"});
     }
 
@@ -80,7 +82,7 @@ struct hold_topology
     std::size_t newcomer_backlog()
     {
         std::size_t backlog = 0;
-        publisher.node.router().registry().for_each_connected(
+        plexus::testing::inspect(publisher.node).engine().registry().for_each_connected(
                 [&](const plexus::node_id &, auto &session)
                 {
                     if(session.peer_identity() == newcomer.node.id())

@@ -6,6 +6,8 @@
 #include "plexus/publisher.h"
 #include "plexus/subscriber.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <span>
@@ -31,7 +33,7 @@ template<typename Node>
 std::int32_t live_sessions(Node &node)
 {
     std::int32_t live = 0;
-    node.router().registry().for_each_connected([&live](const plexus::node_id &, auto &) { ++live; });
+    plexus::testing::inspect(node).engine().registry().for_each_connected([&live](const plexus::node_id &, auto &) { ++live; });
     return live;
 }
 

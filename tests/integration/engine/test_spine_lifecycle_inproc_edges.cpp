@@ -1,5 +1,7 @@
 #include "test_spine_lifecycle_inproc_common.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 using namespace spine_fixture;
@@ -10,9 +12,9 @@ TEST_CASE("integration.spine the wire unsubscribe (refcount 1->0) surfaces on_qo
 {
     pair_fixture fx;
     recording_observer rec;
-    fx.b.router().add_observer(rec); // the subscriber node owns the demand-side wire edge
+    plexus::testing::inspect(fx.b).engine().add_observer(rec); // the subscriber node owns the demand-side wire edge
     fx.connect();
-    REQUIRE(fx.b.router().is_connected(fx.id_a));
+    REQUIRE(plexus::testing::inspect(fx.b).engine().is_connected(fx.id_a));
 
     {
         // The subscriber lives on B; its demand emits a wire subscribe toward A (the

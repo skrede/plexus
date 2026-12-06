@@ -9,6 +9,8 @@
 
 #include "plexus/wire/rpc_status.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <span>
@@ -24,7 +26,7 @@ TEST_CASE("node_close a closed node fires on_closed once, after every edge it po
 {
     edge_log log;
     close_net net;
-    net.a.router().add_observer(log);
+    plexus::testing::inspect(net.a).engine().add_observer(log);
     net.connect();
     std::optional<plexus::subscriber<>> sub;
     sub.emplace(net.a, "topic", [](std::span<const std::byte>) {});
@@ -54,7 +56,7 @@ TEST_CASE("node_close a call pending at close completes once with a failure befo
     net.ex.drain();
     call.call(std::span<const std::byte>{}, plexus::call_options{.deadline = 10s}, [&](const auto &result) { log.entries.emplace_back(result ? "reply" : "failed"); });
     net.ex.drain();
-    REQUIRE(net.a.router().procedures().outstanding() == 1);
+    REQUIRE(plexus::testing::inspect(net.a).engine().procedures().outstanding() == 1);
 
     on_closed_or_fail(net.a, [&] { log.entries.emplace_back("closed"); });
     close_or_fail(net.a);
@@ -114,13 +116,13 @@ TEST_CASE("node_close a closed node's on_closed waits for its liveliness tick an
     net.connect();
     const plexus::node_id stale = make_id(0x5A);
     auto record = [&](plexus::wire::rpc_status status, std::span<const std::byte>) { log.entries.emplace_back(status == plexus::wire::rpc_status::canceled ? "canceled" : "expired"); };
-    net.a.router().call(make_id(0x5B), "proc", {}, record, 100ms);
+    plexus::testing::inspect(net.a).engine().call(make_id(0x5B), "proc", {}, record, 100ms);
     arm_upgrade_retry(net.a);
     net.ex.drain();
-    REQUIRE(net.a.router().procedures().outstanding() == 1);
+    REQUIRE(plexus::testing::inspect(net.a).engine().procedures().outstanding() == 1);
 
     on_closed_or_fail(net.a, [&] { log.entries.emplace_back("closed"); });
-    net.a.router().note_peer(stale, endpoint{"inproc", "host-s:7000"}, 0);
+    plexus::testing::inspect(net.a).engine().note_peer(stale, endpoint{"inproc", "host-s:7000"}, 0);
     const std::uint64_t declines = transient_declines(net.a);
     REQUIRE(declines > 0);
     close_or_fail(net.a);
@@ -131,7 +133,7 @@ TEST_CASE("node_close a closed node's on_closed waits for its liveliness tick an
     net.run_for(300ms);
     REQUIRE(log.count("closed") == 1);
     REQUIRE(log.ends_with("closed"));
-    REQUIRE(net.a.router().known().lookup(stale).has_value());
+    REQUIRE(plexus::testing::inspect(net.a).engine().known().lookup(stale).has_value());
     REQUIRE(transient_declines(net.a) == declines);
 }
 
@@ -168,6 +170,6 @@ TEST_CASE("node_close a node destroyed inside its on_closed leaves its peer runn
         net.ex.step();
     }
     std::size_t sessions = 0;
-    net.b.router().registry().for_each_connected([&sessions](const plexus::node_id &, auto &) { ++sessions; });
+    plexus::testing::inspect(net.b).engine().registry().for_each_connected([&sessions](const plexus::node_id &, auto &) { ++sessions; });
     REQUIRE(sessions == 0);
 }

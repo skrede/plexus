@@ -16,6 +16,7 @@
 #include "plexus/discovery/static_discovery.h"
 
 #include "plexus/testing/pump.h"
+#include "plexus/testing/inspect.h"
 
 #include <asio/io_context.hpp>
 
@@ -48,7 +49,7 @@ template<typename Node>
 std::size_t sessions_of(Node &node)
 {
     std::size_t n = 0;
-    node.router().registry().for_each_connected([&n](const plexus::node_id &, auto &) { ++n; });
+    plexus::testing::inspect(node).engine().registry().for_each_connected([&n](const plexus::node_id &, auto &) { ++n; });
     return n;
 }
 
@@ -79,7 +80,7 @@ TEST_CASE("node_close a TCP node destroyed inside its on_closed while its peer k
     const endpoint ep_a{"tcp", "127.0.0.1:" + std::to_string(ta.port())};
     const plexus::node_id slot = plexus::io::endpoint_id(ep_a);
     b.dial(ep_a);
-    REQUIRE(plexus::testing::pump_until(io, [&] { return b.router().is_connected(slot) && sessions_of(*a) == 1; }));
+    REQUIRE(plexus::testing::pump_until(io, [&] { return plexus::testing::inspect(b).engine().is_connected(slot) && sessions_of(*a) == 1; }));
 
     std::int32_t delivered = 0;
     std::int32_t completed = 0;
@@ -111,6 +112,6 @@ TEST_CASE("node_close a TCP node destroyed inside its on_closed while its peer k
     REQUIRE(completed == 1);
 
     poll_for(io, 300ms, pub);
-    REQUIRE_FALSE(b.router().is_connected(slot));
-    REQUIRE(b.router().attempt_count(slot) >= 1);
+    REQUIRE_FALSE(plexus::testing::inspect(b).engine().is_connected(slot));
+    REQUIRE(plexus::testing::inspect(b).engine().attempt_count(slot) >= 1);
 }

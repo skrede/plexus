@@ -8,6 +8,8 @@
 
 #include "plexus/wire/topic_hash.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <span>
@@ -52,21 +54,21 @@ struct hint_pair
 
     dispatch_hint hint()
     {
-        return plexus::io::detail::upgrade_hints::hint_for(fx.a.router().coordinator(), k_topic);
+        return plexus::io::detail::upgrade_hints::hint_for(plexus::testing::inspect(fx.a).engine().coordinator(), k_topic);
     }
 
     // A peer this node never subscribed back to, so the local subscriber holds no receive lane toward it.
     void unreciprocated_peer_comes_and_goes()
     {
-        fx.a.router().coordinator().on_edge(k_peer, k_topic, demand_transition::up, demand_role::publisher);
+        plexus::testing::inspect(fx.a).engine().coordinator().on_edge(k_peer, k_topic, demand_transition::up, demand_role::publisher);
         pub.reset();
         fx.drive();
-        fx.a.router().coordinator().on_edge(k_peer, k_topic, demand_transition::down, demand_role::publisher);
+        plexus::testing::inspect(fx.a).engine().coordinator().on_edge(k_peer, k_topic, demand_transition::down, demand_role::publisher);
     }
 
     bool a_holds_b()
     {
-        return fx.a.router().messages().has_remote_demand(plexus::wire::fqn_topic_hash(k_topic), nullptr);
+        return plexus::testing::inspect(fx.a).engine().messages().has_remote_demand(plexus::wire::fqn_topic_hash(k_topic), nullptr);
     }
 };
 

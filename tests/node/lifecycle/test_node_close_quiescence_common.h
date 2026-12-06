@@ -15,6 +15,8 @@
 
 #include "plexus/detail/compat.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <span>
@@ -82,7 +84,7 @@ template<typename Node>
 void arm_upgrade_retry(Node &node)
 {
     using channel     = typename Node::engine_channel;
-    auto &coordinator = node.router().coordinator();
+    auto &coordinator = plexus::testing::inspect(node).engine().coordinator();
     coordinator.on_policy([](bool, plexus::io::dispatch_hint) { return true; });
     coordinator.on_gate([](std::string_view) { return plexus::io::upgrade_mint<channel>{plexus::io::fallback_reason::transient}; });
     coordinator.on_local_publisher("lane", true);
@@ -118,7 +120,7 @@ struct owned_net
         b.listen(ep_b);
         a->dial(ep_b);
         ex.drain();
-        REQUIRE(a->router().is_connected(plexus::io::endpoint_id(ep_b)));
+        REQUIRE(plexus::testing::inspect(*a).engine().is_connected(plexus::io::endpoint_id(ep_b)));
     }
 };
 

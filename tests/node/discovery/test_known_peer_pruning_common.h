@@ -14,6 +14,8 @@
 #include "plexus/discovery/discovery.h"
 #include "plexus/discovery/contact_card.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <chrono>
 #include <string>
 #include <thread>
@@ -106,7 +108,7 @@ bool run_until(inproc_executor<> &ex, Pred pred, std::chrono::milliseconds bound
 
 inline bool remembers(inproc_node &n, const plexus::node_id &peer, std::string_view fqn)
 {
-    return std::ranges::any_of(n.router().messages().remembered_topics(plexus::io::node_name_of(peer)), [&](const auto &d) { return d.fqn == fqn; });
+    return std::ranges::any_of(plexus::testing::inspect(n).engine().messages().remembered_topics(plexus::io::node_name_of(peer)), [&](const auto &d) { return d.fqn == fqn; });
 }
 
 struct host
@@ -123,7 +125,7 @@ struct host
 
     bool a_sees_b() const
     {
-        return a.router().is_connected(id_b);
+        return plexus::testing::inspect(a).engine().is_connected(id_b);
     }
 };
 

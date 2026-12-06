@@ -13,6 +13,7 @@
 #include "plexus/discovery/static_discovery.h"
 
 #include "plexus/testing/pump.h"
+#include "plexus/testing/inspect.h"
 
 #include <asio/io_context.hpp>
 
@@ -109,7 +110,7 @@ public:
             , m_b(std::in_place, m_io, m_disc_b, policy)
             , m_ep_b{std::string{scheme}, ""}
     {
-        m_a.router().add_observer(m_recorder);
+        plexus::testing::inspect(m_a).engine().add_observer(m_recorder);
         m_b->node.listen({std::string{scheme}, "127.0.0.1:0"});
         pump_until([this] { return m_b->transport.port() != 0; }, 2s);
         m_ep_b.address = "127.0.0.1:" + std::to_string(m_b->transport.port());

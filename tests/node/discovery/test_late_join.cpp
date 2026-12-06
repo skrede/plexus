@@ -18,6 +18,7 @@
 #include "plexus/discovery/static_discovery.h"
 
 #include "plexus/testing/pump.h"
+#include "plexus/testing/inspect.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -110,13 +111,13 @@ TEST_CASE("late join: a publisher that joins after the subscriber's standing dem
         ex.drain();
 
         // No peer is known yet — the demand is standing, with nothing to fan to.
-        REQUIRE_FALSE(a.router().is_connected(id_b));
+        REQUIRE_FALSE(plexus::testing::inspect(a).engine().is_connected(id_b));
 
         // B joins LATE: it advertises into the live discovery record A already browses; A
         // re-dials it and the standing demand re-fans with zero user action on join timing.
         inproc_node b{ex, disc, id_b, tb, make_opts(/*eager=*/false)};
         b.listen({"inproc", "host-b:6000"});
-        REQUIRE(plexus::testing::pump_steps_until(ex, [&] { return a.router().is_connected(id_b); }, k_step_budget));
+        REQUIRE(plexus::testing::pump_steps_until(ex, [&] { return plexus::testing::inspect(a).engine().is_connected(id_b); }, k_step_budget));
 
         inproc_publisher p{b, "topic"};
         ex.drain();
@@ -165,7 +166,7 @@ TEST_CASE("late join: a subscriber that joins after the publisher is already pre
         std::vector<std::string> got;
         inproc_subscriber s{a, "topic", [&](std::span<const std::byte> b) { got.push_back(to_string(b)); }};
         a.listen({"inproc", "host-a:5000"});
-        REQUIRE(plexus::testing::pump_steps_until(ex, [&] { return a.router().is_connected(id_b); }, k_step_budget));
+        REQUIRE(plexus::testing::pump_steps_until(ex, [&] { return plexus::testing::inspect(a).engine().is_connected(id_b); }, k_step_budget));
         // Let A's standing subscribe demand round-trip to B and register the fanout before
         // the publish — the connection being up precedes the wire-subscribe arriving.
         ex.drain();

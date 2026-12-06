@@ -1,5 +1,7 @@
 #include "test_spine_lifecycle_inproc_common.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 using namespace spine_fixture;
@@ -12,7 +14,7 @@ TEST_CASE("integration.spine a custom observer reconstructs the ordered node/end
 
     {
         inproc_node n{fx.ex, fx.disc, id, fx.ta, make_opts()};
-        n.router().add_observer(rec);
+        plexus::testing::inspect(n).engine().add_observer(rec);
 
         // The create edge is posted from the ctor — but the observer registered after the
         // ctor returned, so this run witnesses create via the same pump as the rest.
@@ -47,7 +49,7 @@ TEST_CASE("integration.spine a moved-from publisher handle fires no drop edge", 
     const plexus::node_id id = make_id(0x0B);
 
     inproc_node n{fx.ex, fx.disc, id, fx.ta, make_opts()};
-    n.router().add_observer(rec);
+    plexus::testing::inspect(n).engine().add_observer(rec);
 
     {
         plexus::publisher<> live{n, "moved"};

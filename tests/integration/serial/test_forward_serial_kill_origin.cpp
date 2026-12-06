@@ -3,6 +3,8 @@
 
 #include "test_forward_serial_e2e_common.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <chrono>
@@ -23,14 +25,14 @@ void run_killed_origin_line_never_redialed()
     cold_cluster cluster;
     cluster.bring_up_serial();
     cluster.bring_up_tcp();
-    const std::optional<node_id> slot = cluster.relay->router().registry().id_for_endpoint(cluster.serial_line);
+    const std::optional<node_id> slot = plexus::testing::inspect(*cluster.relay).engine().registry().id_for_endpoint(cluster.serial_line);
     REQUIRE(slot.has_value());
-    const std::uint32_t attempts = cluster.relay->router().attempt_count(*slot);
+    const std::uint32_t attempts = plexus::testing::inspect(*cluster.relay).engine().attempt_count(*slot);
 
     cluster.kill_origin();
     cluster.pump([&] { return !connected(*cluster.relay, cluster.origin_id); });
     serial_fixture::settle(cluster.io, k_past_first_backoff);
-    REQUIRE(cluster.relay->router().attempt_count(*slot) == attempts);
+    REQUIRE(plexus::testing::inspect(*cluster.relay).engine().attempt_count(*slot) == attempts);
 }
 
 }

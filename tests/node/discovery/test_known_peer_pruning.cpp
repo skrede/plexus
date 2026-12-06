@@ -2,6 +2,8 @@
 
 #include "plexus/subscriber.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <span>
@@ -13,8 +15,8 @@ TEST_CASE("known peers: a peer whose awareness aged out gets no demand from a la
 {
     host h;
     h.da.announce(card_of(h.id_b));
-    REQUIRE(h.a.router().known().contains(h.id_b));
-    REQUIRE(run_until(h.ex, [&] { return !h.a.router().known().contains(h.id_b); }, 5s));
+    REQUIRE(plexus::testing::inspect(h.a).engine().known().contains(h.id_b));
+    REQUIRE(run_until(h.ex, [&] { return !plexus::testing::inspect(h.a).engine().known().contains(h.id_b); }, 5s));
 
     plexus::subscriber<> s{h.a, "pruning/aged", [](std::span<const std::byte>) {}};
     h.ex.drain();
@@ -27,7 +29,7 @@ TEST_CASE("known peers: a goodbye removes the peer from the demand targets", "[n
     host h;
     h.da.announce(card_of(h.id_b));
     h.da.goodbye(card_of(h.id_b));
-    REQUIRE_FALSE(h.a.router().known().contains(h.id_b));
+    REQUIRE_FALSE(plexus::testing::inspect(h.a).engine().known().contains(h.id_b));
 
     plexus::subscriber<> s{h.a, "pruning/goodbye", [](std::span<const std::byte>) {}};
     h.ex.drain();

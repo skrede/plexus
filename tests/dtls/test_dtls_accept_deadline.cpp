@@ -16,6 +16,7 @@
 #include "plexus/discovery/static_discovery.h"
 
 #include "plexus/testing/pump.h"
+#include "plexus/testing/inspect.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -83,7 +84,7 @@ TEST_CASE("dtls.accept_deadline: a source silent after the cookie exchange is re
     edge_log edges_a;
     edge_log edges_b;
     dtls_node a{io, disc_a, make_id(0x0A), ta, windowed()};
-    a.router().add_observer(edges_a);
+    plexus::testing::inspect(a).engine().add_observer(edges_a);
     a.listen({"dtls", "127.0.0.1:0"});
     pdt::cookie_client client(io, cli, srv, ta.port());
 
@@ -94,7 +95,7 @@ TEST_CASE("dtls.accept_deadline: a source silent after the cookie exchange is re
     CHECK(client.await_handshake(pdt::k_hello_verify_request, 1s));
 
     dtls_node b{io, disc_b, make_id(0x0B), tb, plexus::node_options{}};
-    b.router().add_observer(edges_b);
+    plexus::testing::inspect(b).engine().add_observer(edges_b);
     b.dial({"dtls", "127.0.0.1:" + std::to_string(ta.port())});
     REQUIRE(plexus::testing::pump_until(io, [&] { return edges_a.connected == 1 && edges_b.connected == 1; }, 5s));
 }

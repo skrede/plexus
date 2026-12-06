@@ -1,5 +1,7 @@
 #include "test_node_close_common.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <cstdint>
@@ -15,7 +17,7 @@ TEST_CASE("node_close a closed node's sessions drop at its peer and its slots ho
     close_or_fail(net.a);
     net.ex.drain();
     REQUIRE(net.b_sessions() == 0);
-    REQUIRE_FALSE(net.a.router().has_session(net.dialed_slot));
+    REQUIRE_FALSE(plexus::testing::inspect(net.a).engine().has_session(net.dialed_slot));
     REQUIRE(net.live_channels() == 0);
 }
 
@@ -23,13 +25,13 @@ TEST_CASE("node_close a closed node arms no redial however long its executor run
 {
     close_net net;
     net.connect();
-    const std::uint32_t attempts = net.a.router().attempt_count(net.dialed_slot);
+    const std::uint32_t attempts = plexus::testing::inspect(net.a).engine().attempt_count(net.dialed_slot);
 
     close_or_fail(net.a);
     const std::uint64_t before = net.mint_key();
     net.run_for(k_backoff * 20);
     REQUIRE(net.mint_key() == before + 1);
-    REQUIRE(net.a.router().attempt_count(net.dialed_slot) == attempts);
+    REQUIRE(plexus::testing::inspect(net.a).engine().attempt_count(net.dialed_slot) == attempts);
     REQUIRE(net.b_sessions() == 0);
 }
 

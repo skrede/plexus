@@ -13,6 +13,8 @@
 
 #include "plexus/match/key_pattern.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <asio/io_context.hpp>
@@ -90,9 +92,9 @@ TEST_CASE("foreign_thread: participants_blocking reads a churning table race-fre
                 {
                     const int slot = tick % k_peers;
                     if(tick % 2 == 0)
-                        node.router().note_peer(make_id(static_cast<std::uint8_t>(0x10 + slot)), make_ep(slot));
+                        plexus::testing::inspect(node).engine().note_peer(make_id(static_cast<std::uint8_t>(0x10 + slot)), make_ep(slot));
                     else
-                        node.router().forget(make_id(static_cast<std::uint8_t>(0x10 + slot)));
+                        plexus::testing::inspect(node).engine().forget(make_id(static_cast<std::uint8_t>(0x10 + slot)));
                     if(io.stopped())
                         io.restart();
                     io.poll();
@@ -145,7 +147,7 @@ TEST_CASE("foreign_thread: topics_blocking reads a churning topic table race-fre
                 int tick = 0;
                 while(!foreign_done.load(std::memory_order_acquire))
                 {
-                    node.message_forwarder().note_topic_edge(edge_for(tick % static_cast<int>(k_topic_names.size())));
+                    plexus::testing::inspect(node).engine().messages().note_topic_edge(edge_for(tick % static_cast<int>(k_topic_names.size())));
                     if(io.stopped())
                         io.restart();
                     io.poll();

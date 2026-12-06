@@ -1,5 +1,7 @@
 #include "test_node_discovery_common.h"
 
+#include "plexus/testing/inspect.h"
+
 using namespace node_discovery_fixture;
 
 TEST_CASE("node discovery: a peer's card lands in known(), own card skipped", "[node][discovery]")
@@ -10,7 +12,7 @@ TEST_CASE("node discovery: a peer's card lands in known(), own card skipped", "[
 
     // A's own listen re-advertise must NOT make A aware of itself.
     a.listen({"inproc", "host-a:5000"});
-    REQUIRE_FALSE(a.router().known().contains(id_a));
+    REQUIRE_FALSE(plexus::testing::inspect(a).engine().known().contains(id_a));
 
     // A second node on the SAME discovery advertises at construction + listen; A's
     // retained browse handler notes it with the card-derived endpoint.
@@ -19,13 +21,13 @@ TEST_CASE("node discovery: a peer's card lands in known(), own card skipped", "[
     inproc_node b{h.ex, h.disc, id_b, transport_b2, make_opts()};
     b.listen({"inproc", "host-b:6000"});
 
-    REQUIRE(a.router().known().contains(id_b));
-    const auto ep = a.router().known().lookup(id_b);
+    REQUIRE(plexus::testing::inspect(a).engine().known().contains(id_b));
+    const auto ep = plexus::testing::inspect(a).engine().known().lookup(id_b);
     REQUIRE(ep.has_value());
     REQUIRE(ep->scheme == "inproc");
     REQUIRE(ep->address == "host-b:6000");
     // B in turn became aware of A (A had already listened before B browsed).
-    REQUIRE(b.router().known().contains(id_a));
+    REQUIRE(plexus::testing::inspect(b).engine().known().contains(id_a));
 }
 
 TEST_CASE("node discovery: malformed cards produce no awareness entry and no crash", "[node][discovery]")
@@ -51,11 +53,11 @@ TEST_CASE("node discovery: malformed cards produce no awareness entry and no cra
 
     // None of the malformed adverts produced an entry; the no-port-key valid id is also
     // not noted (no dialable endpoint to record).
-    REQUIRE_FALSE(a.router().known().contains(id_np));
+    REQUIRE_FALSE(plexus::testing::inspect(a).engine().known().contains(id_np));
 
     // A well-formed card AFTER the reject table still works (the handler did not wedge).
     const auto id_ok = make_id(0x5E);
     h.disc.advertise(card_with({{"node_id", plexus::discovery::detail::hex_encode(id_ok)}, {"plexus/inproc/port", "8100"}}));
-    REQUIRE(a.router().known().contains(id_ok));
-    REQUIRE(a.router().known().lookup(id_ok)->address == "host-x:8100");
+    REQUIRE(plexus::testing::inspect(a).engine().known().contains(id_ok));
+    REQUIRE(plexus::testing::inspect(a).engine().known().lookup(id_ok)->address == "host-x:8100");
 }

@@ -3,6 +3,8 @@
 
 #include "plexus/wire/topic_hash.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <span>
@@ -33,8 +35,8 @@ struct unsubscribe_pair
     unsubscribe_pair()
             : pub(fx.a, k_topic)
     {
-        fx.a.router().add_observer(at_a);
-        fx.b.router().add_observer(at_b);
+        plexus::testing::inspect(fx.a).engine().add_observer(at_a);
+        plexus::testing::inspect(fx.b).engine().add_observer(at_b);
         fx.connect();
     }
 
@@ -50,7 +52,7 @@ struct unsubscribe_pair
 
     bool publisher_holds_b()
     {
-        return fx.a.router().messages().has_remote_demand(plexus::wire::fqn_topic_hash(k_topic), nullptr);
+        return plexus::testing::inspect(fx.a).engine().messages().has_remote_demand(plexus::wire::fqn_topic_hash(k_topic), nullptr);
     }
 
     void subscribe(handle &h, std::int32_t &received)
@@ -71,7 +73,7 @@ void hold_two_and_refan(unsubscribe_pair &p, handle &first, handle &second, std:
 {
     p.subscribe(first, received);
     p.subscribe(second, received);
-    p.fx.b.router().subscribe(p.fx.id_a, k_topic);
+    plexus::testing::inspect(p.fx.b).engine().subscribe(p.fx.id_a, k_topic);
     p.fx.drive();
     REQUIRE(p.publisher_holds_b());
 }
@@ -123,7 +125,7 @@ TEST_CASE("unsubscribe: an unsubscribe for a topic never subscribed emits nothin
     std::int32_t received = 0;
     p.subscribe(sub, received);
 
-    p.fx.b.router().unsubscribe(p.fx.id_a, "unsub/never");
+    plexus::testing::inspect(p.fx.b).engine().unsubscribe(p.fx.id_a, "unsub/never");
     p.fx.drive();
     CHECK(p.at_b.unsubscribed_for("unsub/never") == 0);
     CHECK(p.unsubscribes() == 0);

@@ -4,6 +4,8 @@
 
 #include "test_graph_topics_common.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 using namespace graph_topics_fixture;
@@ -80,8 +82,8 @@ TEST_CASE("graph.topics: the three declaration states survive the round trip apa
     n.connect();
 
     imu_publisher typed{n.a, k_imu_topic, {}, imu_codec{}};
-    n.a.router().messages().declare(k_plain_topic, plexus::topic_qos{});
-    n.a.router().messages().declare(k_unnamed_topic, plexus::topic_qos{}, k_unnamed_type_id);
+    plexus::testing::inspect(n.a).engine().messages().declare(k_plain_topic, plexus::topic_qos{});
+    plexus::testing::inspect(n.a).engine().messages().declare(k_unnamed_topic, plexus::topic_qos{}, k_unnamed_type_id);
     n.drive();
 
     const auto on_b = edges_of(n.b);

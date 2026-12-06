@@ -22,6 +22,8 @@
 
 #include "plexus/discovery/static_discovery.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <asio/io_context.hpp>
 
 #include <catch2/catch_test_macros.hpp>
@@ -155,14 +157,14 @@ TEST_CASE("psk node tls: a dialer with the wrong key claiming an attached peer's
     security_log log_m;
     plexus::discovery::static_discovery disc_m({});
     psk_link<tls_node> link{io, ta, tb, psk_opts(&good), psk_opts(&good)};
-    link.a.router().add_observer(log_a);
-    link.b.router().add_observer(log_b);
+    plexus::testing::inspect(link.a).engine().add_observer(log_a);
+    plexus::testing::inspect(link.b).engine().add_observer(log_b);
     attach(io, link, ta, "tls");
     REQUIRE(poll_until(io, [&] { return link.connected(); }));
     REQUIRE(delivers_marker(link.a, link.b, io));
 
     tls_node m(io, disc_m, make_id(0x0b), tm, psk_opts(&attacker));
-    m.router().add_observer(log_m);
+    plexus::testing::inspect(m).engine().add_observer(log_m);
     m.dial({"tls", "127.0.0.1:" + std::to_string(ta.port())});
     REQUIRE(poll_until(io, [&] { return log_m.saw(security_kind::downgrade_refused); }));
     poll_until(io, [] { return false; }, 300ms);

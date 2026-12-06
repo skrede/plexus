@@ -25,6 +25,8 @@
 
 #include "plexus/graph/participant_record.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <asio/io_context.hpp>
 
 #include <span>
@@ -83,10 +85,10 @@ struct capturing_logger final : plexus::log::logger
 // The complete session whose HANDSHAKE-PROVEN identity is `proven`, if any (slots key by endpoint hash, not the proven
 // id, so a session is found by peer_identity, never a keyed lookup).
 template<typename Node>
-inline decltype(std::declval<Node &>().router().registry().session_for(node_id{})) session_to(Node &n, const node_id &proven)
+inline decltype(plexus::testing::inspect(std::declval<Node &>()).engine().registry().session_for(node_id{})) session_to(Node &n, const node_id &proven)
 {
-    decltype(n.router().registry().session_for(proven)) found = nullptr;
-    n.router().registry().for_each_connected(
+    decltype(plexus::testing::inspect(n).engine().registry().session_for(proven)) found = nullptr;
+    plexus::testing::inspect(n).engine().registry().for_each_connected(
             [&](const node_id &, auto &s)
             {
                 if(s.peer_identity() == proven)
@@ -222,7 +224,7 @@ struct cold_cluster
         ::close(pty.take_slave());
         relay->dial(serial_line);
         serial_fixture::settle(io, std::chrono::milliseconds(50));
-        origin->router().registry().accept_session(adopt_channel(io, pty.take_master()));
+        plexus::testing::inspect(*origin).engine().registry().accept_session(adopt_channel(io, pty.take_master()));
         pump([&] { return connected(*relay, origin_id) && connected(*origin, relay_id); });
     }
 
@@ -290,7 +292,7 @@ struct cold_cluster
         ::close(revive_pty->take_slave());
         relay->dial(serial_line);
         serial_fixture::settle(io, std::chrono::milliseconds(50));
-        origin->router().registry().accept_session(adopt_channel(io, revive_pty->take_master()));
+        plexus::testing::inspect(*origin).engine().registry().accept_session(adopt_channel(io, revive_pty->take_master()));
         pump([&] { return connected(*relay, origin_id) && connected(*origin, relay_id); });
 
         relay->listen({"tcp", "127.0.0.1:0"});

@@ -15,6 +15,8 @@
 
 #include "plexus/discovery/static_discovery.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <string>
@@ -99,11 +101,9 @@ TEST_CASE("node: the escape hatches return the live engine objects", "[node][esc
     host h;
     inproc_node n{h.ex, h.disc, make_id(0xB2), h.transport, make_opts()};
 
-    // router() is the live engine; message_forwarder() forwards router().messages().
-    REQUIRE(&n.message_forwarder() == &n.router().messages());
     // The engine is reachable for advanced peer-level work (a const-correct read).
     const auto &const_n = n;
-    REQUIRE(const_n.router().known().contains(make_id(0xCC)) == false);
+    REQUIRE(plexus::testing::inspect(const_n).engine().known().contains(make_id(0xCC)) == false);
     // executor() round-trips the borrowed executor by reference (same object).
     REQUIRE(&n.executor() == &h.ex);
 }

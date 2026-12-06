@@ -23,6 +23,8 @@
 
 #include "plexus/discovery/static_discovery.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <array>
 #include <chrono>
 #include <vector>
@@ -124,8 +126,8 @@ struct psk_link
             , b(ex, disc_b, make_id(0x0b), tb, opts_b)
     {
         tapped().clear();
-        a.router().add_observer(log_a);
-        b.router().add_observer(log_b);
+        plexus::testing::inspect(a).engine().add_observer(log_a);
+        plexus::testing::inspect(b).engine().add_observer(log_b);
     }
 
     bool connected() const noexcept

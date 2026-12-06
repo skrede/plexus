@@ -19,6 +19,8 @@
 
 #include "plexus/io/node_name.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <span>
@@ -100,7 +102,7 @@ struct net
         a.listen({"inproc", "host-a:5000"});
         b.listen({"inproc", "host-b:6000"});
         drive();
-        REQUIRE(a.router().is_connected(id_b));
+        REQUIRE(plexus::testing::inspect(a).engine().is_connected(id_b));
     }
 
     void drive()
@@ -111,7 +113,7 @@ struct net
     std::size_t a_demand_for(const std::string &fqn)
     {
         std::size_t count = 0;
-        for(const auto &d : a.router().messages().remembered_topics(plexus::io::node_name_of(id_b)))
+        for(const auto &d : plexus::testing::inspect(a).engine().messages().remembered_topics(plexus::io::node_name_of(id_b)))
             if(d.fqn == fqn)
                 ++count;
         return count;
