@@ -7,7 +7,7 @@ plexus_add_catch_test(test_node_discovery_aging
     LINKS plexus::core plexus::wire plexus::inproc plexus::testing)
 
 plexus_add_catch_test(test_known_peer_pruning
-    SOURCES test_known_peer_pruning.cpp
+    SOURCES test_known_peer_pruning.cpp test_known_peer_pruning_dialed.cpp
     LINKS plexus::plexus plexus::inproc plexus::discovery)
 
 plexus_add_catch_test(test_late_join
