@@ -32,7 +32,7 @@ jobs:
         shell: bash
         run: |
           linux_uring='{"id":"linux-gcc-uring","os":"ubuntu-24.04","liburing_from_source":"liburing-2.6"}'
-          linux_gcc='{"id":"linux-gcc","os":"ubuntu-24.04"}'
+          linux_gcc='{"id":"linux-gcc","os":"ubuntu-24.04","benchmarks":true}'
           linux_clang='{"id":"linux-clang","os":"ubuntu-24.04","cc":"clang-18","cxx":"clang++-18"}'
           linux_all="$linux_gcc,$linux_clang,$linux_uring"
           cross='{"id":"mac-appleclang","os":"macos-15"},{"id":"mac-brewclang","os":"macos-15"},{"id":"win-msvc","os":"windows-2022","cc":"cl","cxx":"cl"},{"id":"win-clangcl","os":"windows-2022","cc":"clang-cl","cxx":"clang-cl"},{"id":"win-msvc-asan","os":"windows-2022","cc":"cl","cxx":"cl","asan":true}'
@@ -129,7 +129,7 @@ jobs:
             -DPLEXUS_ENABLE_CRYPTO_BACKEND=ON \
             -DPLEXUS_BUILD_TESTS=ON -DPLEXUS_BUILD_EXAMPLES=ON \
             -DPLEXUS_BUILD_MCAP_TRANSCODE=ON -DPLEXUS_BUILD_PCAP_TRANSCODE=ON \
-            -DPLEXUS_BUILD_BENCHMARKS=OFF -DPLEXUS_BUILD_FUZZ_TESTS=OFF \
+            -DPLEXUS_BUILD_BENCHMARKS=${{ matrix.benchmarks && 'ON' || 'OFF' }} -DPLEXUS_BUILD_FUZZ_TESTS=OFF \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
 
       - name: configure
