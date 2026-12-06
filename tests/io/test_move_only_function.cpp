@@ -1,10 +1,6 @@
-// The move_only_function fallback oracle: pins the C++20-floor fallback in
-// detail/compat.h (the path the gnu++20 PC build takes today, since
-// __cpp_lib_move_only_function is a C++23 library feature). It proves the SBO
-// inline storage allocates ZERO heap for a small callable, spills a large one to
-// the heap, and keeps the move-only / null / bool / invoke semantics byte-stable.
-// The alloc_counter override lives in THIS TU (operator new/delete are replaceable
-// at most once per binary), so this is the only TU of its executable.
+// A callable within the inline budget of plexus::detail::move_only_function costs no heap and a larger one spills.
+// The alloc_counter override lives in this TU (operator new/delete are replaceable at most once per binary), so this is
+// the only TU of its executable.
 
 #include "plexus/detail/compat.h"
 
@@ -15,6 +11,7 @@
 #include <array>
 #include <memory>
 #include <cstddef>
+#include <cstdint>
 #include <utility>
 
 using plexus::detail::move_only_function;
@@ -22,8 +19,6 @@ using plexus::testing::alloc_count;
 
 namespace {
 
-// A small captureless-equivalent callable: one captured int (8 bytes after decay)
-// — well within the measured SBO budget, so wrapping it must not touch the heap.
 struct small_adder
 {
     int base;
@@ -33,9 +28,6 @@ struct small_adder
     }
 };
 
-// A large callable whose captured state exceeds the SBO inline buffer, forcing the
-// fallback to spill to a heap allocation. The 256-byte payload is deliberately over
-// the measured k_sbo_size so the spill path is exercised.
 struct large_callable
 {
     std::array<std::byte, 256> payload{};
@@ -43,6 +35,16 @@ struct large_callable
     int operator()(int x) const
     {
         return base + x;
+    }
+};
+
+template<std::size_t N>
+struct sized_callable
+{
+    std::array<std::byte, N> payload;
+    std::int32_t operator()(std::int32_t x) const
+    {
+        return static_cast<std::int32_t>(N) + x;
     }
 };
 
@@ -121,4 +123,58 @@ TEST_CASE("move_only_function move transfers a heap-spilled target", "[io][move_
     REQUIRE(static_cast<bool>(dst));
     REQUIRE_FALSE(static_cast<bool>(src));
     REQUIRE(dst(3) == 10);
+}
+
+TEST_CASE("move_only_function from a null function pointer is empty", "[io][move_only_function]")
+{
+    std::int32_t (*null_fn)(std::int32_t) = nullptr;
+    move_only_function<std::int32_t(std::int32_t)> fn{null_fn};
+
+    REQUIRE_FALSE(static_cast<bool>(fn));
+    REQUIRE(fn == nullptr);
+}
+
+TEST_CASE("move_only_function from an empty one of another signature is empty", "[io][move_only_function]")
+{
+    move_only_function<std::int32_t(std::int32_t)> empty_other;
+    move_only_function<std::int32_t(std::int32_t)> engaged_other{small_adder{.base = 4}};
+    move_only_function<std::int64_t(std::int32_t)> from_empty{std::move(empty_other)};
+    move_only_function<std::int64_t(std::int32_t)> from_engaged{std::move(engaged_other)};
+
+    REQUIRE_FALSE(static_cast<bool>(from_empty));
+    REQUIRE(from_engaged(2) == 6);
+}
+
+TEST_CASE("move_only_function stores a callable at the inline budget without the heap and spills one byte more", "[io][move_only_function]")
+{
+    static_assert(sizeof(sized_callable<136>) == 136 && sizeof(sized_callable<137>) == 137);
+    plexus::testing::reset_alloc_count();
+
+    const std::size_t before_inline = alloc_count();
+    move_only_function<std::int32_t(std::int32_t)> at_budget{sized_callable<136>{}};
+    const std::int32_t inline_result = at_budget(1);
+    const std::size_t after_inline   = alloc_count();
+
+    move_only_function<std::int32_t(std::int32_t)> over_budget{sized_callable<137>{}};
+    const std::size_t after_spill = alloc_count();
+
+    REQUIRE(after_inline - before_inline == 0);
+    REQUIRE(after_spill - after_inline == 1);
+    REQUIRE(inline_result == 137);
+    REQUIRE(over_budget(1) == 138);
+}
+
+TEST_CASE("move_only_function compares to nullptr in either order", "[io][move_only_function]")
+{
+    move_only_function<std::int32_t(std::int32_t)> empty;
+    move_only_function<std::int32_t(std::int32_t)> engaged{small_adder{.base = 1}};
+
+    REQUIRE(empty == nullptr);
+    REQUIRE(nullptr == empty);
+    REQUIRE_FALSE(empty != nullptr);
+    REQUIRE_FALSE(nullptr != empty);
+    REQUIRE_FALSE(engaged == nullptr);
+    REQUIRE_FALSE(nullptr == engaged);
+    REQUIRE(engaged != nullptr);
+    REQUIRE(nullptr != engaged);
 }

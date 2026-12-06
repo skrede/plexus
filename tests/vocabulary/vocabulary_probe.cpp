@@ -3,7 +3,9 @@
 #include "plexus/detail/compat.h"
 
 #include <new>
+#include <array>
 #include <utility>
+#include <algorithm>
 
 namespace vocabulary_probe::PLEXUS_VOCABULARY_PROBE_NS {
 
@@ -42,6 +44,16 @@ std::int32_t invoke(std::span<std::byte> storage, std::int32_t x)
 void destroy(std::span<std::byte> storage)
 {
     as_int_fn(storage).~int_fn();
+}
+
+std::int32_t engaged_null_targets()
+{
+    std::int32_t (*null_fn)(std::int32_t) = nullptr;
+    int_fn empty_other;
+
+    const std::array engaged{static_cast<bool>(int_fn{}), static_cast<bool>(int_fn{nullptr}), static_cast<bool>(int_fn{null_fn}),
+                             static_cast<bool>(plexus::detail::move_only_function<std::int64_t(std::int32_t)>{std::move(empty_other)})};
+    return static_cast<std::int32_t>(std::ranges::count(engaged, true));
 }
 
 }

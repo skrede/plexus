@@ -66,3 +66,9 @@ TEST_CASE("vocabulary layout lets a C++20 unit invoke and destroy a C++23 move_o
     cxx20::destroy(storage.bytes);
     REQUIRE(base.use_count() == 1);
 }
+
+TEST_CASE("vocabulary emptiness of a move_only_function from a null target is one under C++20 and C++23", "[vocabulary]")
+{
+    REQUIRE(cxx20::engaged_null_targets() == 0);
+    REQUIRE(cxx23::engaged_null_targets() == 0);
+}

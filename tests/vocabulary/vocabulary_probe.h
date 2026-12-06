@@ -22,6 +22,7 @@ layout int_fn_layout();
 void make_adder(std::span<std::byte> storage, std::shared_ptr<std::int32_t> base);
 std::int32_t invoke(std::span<std::byte> storage, std::int32_t x);
 void destroy(std::span<std::byte> storage);
+std::int32_t engaged_null_targets();
 
 }
 
@@ -32,6 +33,7 @@ layout int_fn_layout();
 void make_adder(std::span<std::byte> storage, std::shared_ptr<std::int32_t> base);
 std::int32_t invoke(std::span<std::byte> storage, std::int32_t x);
 void destroy(std::span<std::byte> storage);
+std::int32_t engaged_null_targets();
 
 }
 
