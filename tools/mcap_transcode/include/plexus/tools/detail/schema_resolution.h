@@ -37,6 +37,17 @@ struct declared_label
     std::string schema_data;
 };
 
+inline std::string declared_topic_name(const rec::decoded_record &r, const std::unordered_map<std::uint64_t, std::string> &by_type_id)
+{
+    if(r.type_id)
+    {
+        const auto it = by_type_id.find(*r.type_id);
+        if(it != by_type_id.end() && !it->second.empty())
+            return it->second;
+    }
+    return r.fqn;
+}
+
 // Join topic_hash -> type name from the preamble schema (keyed by type_id) and from
 // the endpoint/qos_change records that carry both topic_hash and an optional type_id.
 // At HEAD the preamble schema is empty and samples carry no type_id, so the endpoint
@@ -53,15 +64,7 @@ inline std::unordered_map<std::uint64_t, std::string> build_topic_names(const re
         const bool is_decl = r.category == rec::record_category::endpoint || r.category == rec::record_category::qos_change;
         if(!is_decl)
             continue;
-        std::string name;
-        if(r.type_id)
-        {
-            const auto it = by_type_id.find(*r.type_id);
-            if(it != by_type_id.end())
-                name = it->second;
-        }
-        if(name.empty() && !r.fqn.empty())
-            name = r.fqn;
+        std::string name = declared_topic_name(r, by_type_id);
         if(!name.empty())
             by_topic[r.topic_hash] = std::move(name);
     }
