@@ -47,6 +47,7 @@
 #include "plexus/detail/node_identity.h"
 #include "plexus/detail/node_security.h"
 #include "plexus/detail/affinity_check.h"
+#include "plexus/detail/inspection_key.h"
 #include "plexus/detail/node_internals.h"
 #include "plexus/detail/node_rpc_seams.h"
 #include "plexus/detail/node_same_host.h"
@@ -347,6 +348,18 @@ public:
     const engine_type &router() const noexcept
     {
         affine("router");
+        return m_engine;
+    }
+
+    engine_type &engine(detail::inspection_key) noexcept
+    {
+        affine("engine");
+        return m_engine;
+    }
+
+    const engine_type &engine(detail::inspection_key) const noexcept
+    {
+        affine("engine");
         return m_engine;
     }
 

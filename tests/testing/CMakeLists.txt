@@ -16,6 +16,10 @@ if(TARGET plexus::asio)
     target_compile_definitions(test_pump PRIVATE PLEXUS_HAVE_ASIO)
 endif()
 
+plexus_add_catch_test(test_inspect
+    SOURCES test_inspect.cpp
+    LINKS plexus::testing plexus::plexus plexus::inproc plexus::discovery)
+
 plexus_add_catch_test(test_mock_retire_quiescence
     SOURCES test_mock_retire_quiescence.cpp
     LINKS plexus::core plexus::testing)
