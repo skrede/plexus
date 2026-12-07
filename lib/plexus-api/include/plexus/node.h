@@ -43,6 +43,7 @@
 #include "plexus/detail/compat.h"
 #include "plexus/detail/node_rpc.h"
 #include "plexus/detail/node_close.h"
+#include "plexus/detail/self_route.h"
 #include "plexus/detail/graph_sweep.h"
 #include "plexus/detail/address_parse.h"
 #include "plexus/detail/node_identity.h"
@@ -53,7 +54,6 @@
 #include "plexus/detail/node_internals.h"
 #include "plexus/detail/node_same_host.h"
 #include "plexus/detail/function_traits.h"
-#include "plexus/detail/node_self_route.h"
 #include "plexus/detail/call_origination.h"
 #include "plexus/detail/discovery_binding.h"
 #include "plexus/detail/node_relay_posture.h"
@@ -61,7 +61,6 @@
 #include "plexus/detail/node_upgrade_wiring.h"
 #include "plexus/detail/node_object_dispatch.h"
 #include "plexus/detail/node_options_resolve.h"
-#include "plexus/detail/node_self_carrier_sync.h"
 
 #include <span>
 #include <tuple>
@@ -237,9 +236,8 @@ public:
             , m_leaf(engine_leaf(transports...))
             , m_peer_watch(*this, [this](const plexus::node_id &peer) { m_discovery.fan_demands_to(peer); })
             , m_object_dispatch_mismatch()
-            , m_self_channel(executor, m_service_name)
-            , m_self_route(detail::make_self_route<self_route_holder>(m_self_channel))
             , m_presence()
+            , m_self_route(executor, m_service_name)
             , m_security(detail::checked_security<engine_channel, Transports...>(opts))
             , m_engine(m_leaf, executor, make_fsm_cfg(id, opts, m_security.gate()), opts.handshake_timeout, detail::checked_reconnect(opts), detail::resolved_redial_seed(id, opts),
                        resolve_logger(opts), opts.dial_eagerly, opts.max_message_bytes, opts.liveliness, opts.routes, opts.report, io::forward_options{}, opts.subscribe_retry)
@@ -396,6 +394,18 @@ public:
     {
         affine("presence");
         return m_presence;
+    }
+
+    detail::self_route<policy_type, engine_type, k_self_route_erased, k_has_shm_self_carrier> &self_route(detail::inspection_key) noexcept
+    {
+        affine("self_route");
+        return m_self_route;
+    }
+
+    const detail::self_route<policy_type, engine_type, k_self_route_erased, k_has_shm_self_carrier> &self_route(detail::inspection_key) const noexcept
+    {
+        affine("self_route");
+        return m_self_route;
     }
 
     executor_type executor() const noexcept
@@ -566,6 +576,8 @@ private:
     using subscription = detail::subscription;
     using peer_watch   = detail::peer_watch<basic_node>;
 
+    using self_route_type = detail::self_route<policy_type, engine_type, k_self_route_erased, k_has_shm_self_carrier>;
+
     using registration_id = std::uint64_t;
 
     plexus::node_id m_id;
@@ -593,22 +605,10 @@ private:
     detail::subscription_table m_subscriptions;
     std::size_t m_object_dispatch_mismatch;
 
-    // The node-owned self-route, attached to its OWN forwarder so a publish reaches a same-node
-    // subscriber. Declared BEFORE m_engine so it outlives the registry references that hold it.
-    // It is only wired when the pack carries an intra-node transport; on any other node it is idle.
-    io::process_loopback_channel<policy_type> m_self_channel;
-
-    // On a multi-transport node the registry holds reference_wrapper<polymorphic_byte_channel>, so the
-    // concrete self-channel is erased through a non-owning reference adapter (the node keeps owning
-    // m_self_channel). [[no_unique_address]] on the single-transport monostate keeps it zero-size.
-    using self_route_holder = std::conditional_t<k_self_route_erased, io::polymorphic_byte_channel, detail::no_self_route_wrapper>;
-    [[no_unique_address]] self_route_holder m_self_route;
-
     detail::local_presence<engine_type> m_presence;
 
-    // The read half of each topic's shm self-carrier (the fallback self-route when no intra-node transport serves self);
-    // its write half is the coordinator's lane for the topic.
-    std::unordered_map<std::string, std::shared_ptr<void>> m_self_carriers;
+    // Declared BEFORE m_engine so the self channel outlives the registry references that hold it.
+    self_route_type m_self_route;
 
     // Declared before the engine, whose sessions hold a pointer to its attach gate.
     detail::node_security m_security;
@@ -689,14 +689,14 @@ private:
         m_engine.coordinator().set_topic_hint(fqn, qos.dispatch);
         m_presence.note_publisher(m_engine, fqn, type_name, type_id);
         if constexpr(k_has_shm_self_carrier)
-            detail::sync_shm_self_carrier(*this, fqn);
+            sync_self_carrier(fqn);
     }
 
     void retire_publisher_seam(std::string_view fqn)
     {
         m_presence.forget_publisher(m_engine, fqn);
         if constexpr(k_has_shm_self_carrier)
-            detail::sync_shm_self_carrier(*this, fqn);
+            sync_self_carrier(fqn);
         m_engine.post_endpoint(fqn, {io::endpoint_edge::publisher_dropped, wire::fqn_topic_hash(fqn), std::nullopt});
     }
 
@@ -718,23 +718,10 @@ private:
                 sub.cb(bytes, info);
     }
 
-    // The registry-facing self-route: the concrete loopback channel on a single-transport node, or
-    // the reference-adapter wrapper (the registry's polymorphic_byte_channel) on a multi-transport one.
-    engine_channel &self_route() noexcept
-    {
-        if constexpr(k_self_route_erased)
-            return m_self_route;
-        else
-            return m_self_channel;
-    }
-
     void install_self_loopback()
     {
         if constexpr(k_has_self_loopback)
-        {
-            m_self_channel.on_object([this](const io::object_carrier &carrier) { loopback_object(carrier); });
-            m_self_channel.on_data([this](std::span<const std::byte> framed) { loopback_bytes(framed); });
-        }
+            m_self_route.bind([this](const io::object_carrier &carrier) { loopback_object(carrier); }, [this](std::span<const std::byte> framed) { loopback_bytes(framed); });
     }
 
     // The object self-route: resolve the fqn from the carrier's topic_hash and re-enter the node's
@@ -760,7 +747,7 @@ private:
             const bool has_source_identity         = (hdr->flags & wire::k_flag_source_identity) != 0;
             io::message_info info{};
             info.from_intra_process = true;
-            typename io::message_forwarder<engine_policy>::peer self{self_route(), m_service_name};
+            typename io::message_forwarder<engine_policy>::peer self{m_self_route.route(), m_service_name};
             m_engine.messages().deliver(self, inner, info, m_id, has_source_identity,
                                         [this](std::string_view fqn, std::span<const std::byte> data, const io::message_info &mi) { dispatch_message(fqn, data, mi); });
         }
@@ -773,17 +760,88 @@ private:
     void self_attach(std::string_view fqn, const io::subscriber_qos &qos, std::optional<std::uint64_t> type_id)
     {
         if constexpr(k_has_self_loopback)
-            m_engine.messages().attach_local(fqn, self_route(), m_service_name, qos, type_id);
+            m_engine.messages().attach_local(fqn, m_self_route.route(), m_service_name, qos, type_id);
         else if constexpr(k_has_shm_self_carrier)
-            detail::sync_shm_self_carrier(*this, fqn);
+            sync_self_carrier(fqn);
     }
 
     void self_detach(std::string_view fqn)
     {
         if constexpr(k_has_self_loopback)
-            m_engine.messages().detach_local(fqn, self_route());
+            m_engine.messages().detach_local(fqn, m_self_route.route());
         else if constexpr(k_has_shm_self_carrier)
-            detail::sync_shm_self_carrier(*this, fqn);
+            sync_self_carrier(fqn);
+    }
+
+    void sync_self_carrier(std::string_view fqn)
+    {
+        m_self_route.sync(m_engine, m_presence, m_subscriptions, fqn, [this](const std::string &key) { install_shm_self_carrier(key); });
+    }
+
+    // The node's own subscriber holds the topic's lane as its self-route and reads the same ring as one more consumer, so
+    // one write serves the node and every co-host reader. Its latched replay reaches the node alone, on a later executor turn
+    // as a ring frame would, as one operation of the node. A lost ring tears the carrier down; the next pub/sub seam that
+    // re-drives the sync installs it.
+    void install_shm_self_carrier(const std::string &fqn)
+    {
+        engine_channel *lane = m_engine.coordinator().hold_self(fqn);
+        if(lane == nullptr)
+            return;
+        std::shared_ptr<void> reader = mint_self_reader(fqn);
+        if(!reader)
+            return m_engine.coordinator().release_self(fqn);
+        m_self_route.add_carrier(fqn, std::move(reader));
+        auto replay = [this, fqn](std::span<const std::byte> framed)
+        {
+            if(m_ops.settled())
+                return;
+            m_ops.begin();
+            policy_type::post(m_executor,
+                              [this, fqn, owned = std::vector<std::byte>(framed.begin(), framed.end())]
+                              {
+                                  m_ops.end();
+                                  self_carrier_bytes(fqn, owned);
+                              });
+        };
+        m_engine.messages().attach_local(fqn, *lane, m_service_name, m_subscriptions.qos_for(fqn), m_subscriptions.type_id_for(fqn), replay);
+    }
+
+    // The read half: a consumer registration on the node's own publisher ring, type-erased so the self-route holds one map
+    // value type; dropping it clears the sink and releases the ring. It is resumed at its attach, since the node's own
+    // subscriber receives no wire copy.
+    std::shared_ptr<void> mint_self_reader(const std::string &fqn)
+    {
+        std::shared_ptr<void> reader;
+        detail::for_each_shm_member(*this,
+                                    [&](auto &m)
+                                    {
+                                        auto held = m.mint_receive_companion(fqn, m.self_id(), [this, fqn] { m_self_route.teardown(m_engine, fqn); });
+                                        if(held)
+                                            held->resume([this, fqn](std::span<const std::byte> framed) { self_carrier_bytes(fqn, framed); });
+                                        reader = std::shared_ptr<void>{std::move(held)};
+                                    });
+        return reader;
+    }
+
+    // A frame of the node's own ring re-enters the node's own dispatch through the forwarder's decode, bypassing the
+    // session-keyed inject_upgrade_receive (a node has no session to itself). The topic's lane is the deliver peer's
+    // channel, never dereferenced; a frame that arrives with no live lane is dropped.
+    void self_carrier_bytes(std::string_view fqn, std::span<const std::byte> framed)
+    {
+        if constexpr(k_has_shm_self_carrier)
+        {
+            engine_channel *lane = m_engine.coordinator().self_channel(fqn);
+            const auto hdr       = wire::decode_header(framed);
+            if(lane == nullptr || !hdr)
+                return;
+            const std::span<const std::byte> inner = framed.subspan(wire::header_size);
+            const bool has_source_identity         = (hdr->flags & wire::k_flag_source_identity) != 0;
+            io::message_info info{};
+            info.from_intra_process = true;
+            typename io::message_forwarder<engine_policy>::peer self{*lane, m_service_name};
+            m_engine.messages().deliver(self, inner, info, m_id, has_source_identity,
+                                        [this](std::string_view fqn, std::span<const std::byte> data, const io::message_info &mi) { dispatch_message(fqn, data, mi); });
+        }
     }
 
     // Each verb is a captureless static lambda (a plain fn-ptr, zero alloc) recovering the node through affine() and
@@ -841,14 +899,6 @@ private:
     friend void detail::for_each_shm_member(N &, F &&);
     template<typename N>
     friend void detail::install_upgrade_coordinator(N &, std::uint32_t);
-    template<typename N>
-    friend void detail::sync_shm_self_carrier(N &, std::string_view);
-    template<typename N>
-    friend void detail::install_shm_self_carrier(N &, const std::string &);
-    template<typename N>
-    friend void detail::teardown_shm_self_carrier(N &, const std::string &);
-    template<typename N>
-    friend void detail::self_carrier_bytes(N &, std::string_view, std::span<const std::byte>);
     template<typename N>
     friend void detail::dispatch_object(N &, std::string_view, const io::object_carrier &);
     template<typename N>

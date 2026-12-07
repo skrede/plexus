@@ -20,10 +20,11 @@ template<typename Node>
 class node_view
 {
 public:
-    using engine_type    = std::conditional_t<std::is_const_v<Node>, const typename std::remove_const_t<Node>::engine_type, typename std::remove_const_t<Node>::engine_type>;
-    using discovery_type = decltype(std::declval<Node &>().discovery(inspection_access::key()));
-    using rpc_type       = decltype(std::declval<Node &>().rpc(inspection_access::key()));
-    using presence_type  = decltype(std::declval<Node &>().presence(inspection_access::key()));
+    using engine_type     = std::conditional_t<std::is_const_v<Node>, const typename std::remove_const_t<Node>::engine_type, typename std::remove_const_t<Node>::engine_type>;
+    using discovery_type  = decltype(std::declval<Node &>().discovery(inspection_access::key()));
+    using rpc_type        = decltype(std::declval<Node &>().rpc(inspection_access::key()));
+    using presence_type   = decltype(std::declval<Node &>().presence(inspection_access::key()));
+    using self_route_type = decltype(std::declval<Node &>().self_route(inspection_access::key()));
 
     explicit node_view(Node &node) noexcept
             : m_node(node)
@@ -48,6 +49,11 @@ public:
     presence_type presence() const noexcept
     {
         return m_node.presence(inspection_access::key());
+    }
+
+    self_route_type self_route() const noexcept
+    {
+        return m_node.self_route(inspection_access::key());
     }
 
 private:

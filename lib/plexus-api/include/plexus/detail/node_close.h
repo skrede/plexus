@@ -1,14 +1,11 @@
 #ifndef HPP_GUARD_PLEXUS_DETAIL_NODE_CLOSE_H
 #define HPP_GUARD_PLEXUS_DETAIL_NODE_CLOSE_H
 
-#include "plexus/detail/node_self_carrier_sync.h"
-
 #include "plexus/io/observation_events.h"
 
 #include "plexus/io/detail/pending_ops.h"
 #include "plexus/io/detail/close_notification.h"
 
-#include <string>
 #include <utility>
 
 namespace plexus::detail {
@@ -29,19 +26,10 @@ void notify_node_closed(Node &n)
         n.m_close_notification.notify([&n](auto notify) { Node::policy_type::post(n.m_executor, std::move(notify)); });
 }
 
-// The self channel counts as one operation of the node until its own notification.
 template<typename Node>
 void close_self_route(Node &n)
 {
-    if constexpr(Node::k_has_shm_self_carrier)
-        while(!n.m_self_carriers.empty())
-        {
-            const std::string fqn = n.m_self_carriers.begin()->first;
-            teardown_shm_self_carrier(n, fqn);
-        }
-    n.m_ops.begin();
-    n.m_self_channel.on_closed([&ops = n.m_ops] { ops.end(); });
-    n.m_self_channel.close();
+    n.m_self_route.close(n.m_engine, n.m_ops);
 }
 
 // The sequence is itself one operation of the node, so the node settles only after it and after its engine and self
