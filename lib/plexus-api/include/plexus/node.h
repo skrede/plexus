@@ -49,6 +49,7 @@
 #include "plexus/detail/node_security.h"
 #include "plexus/detail/affinity_check.h"
 #include "plexus/detail/inspection_key.h"
+#include "plexus/detail/local_presence.h"
 #include "plexus/detail/node_internals.h"
 #include "plexus/detail/node_same_host.h"
 #include "plexus/detail/function_traits.h"
@@ -238,6 +239,7 @@ public:
             , m_object_dispatch_mismatch()
             , m_self_channel(executor, m_service_name)
             , m_self_route(detail::make_self_route<self_route_holder>(m_self_channel))
+            , m_presence()
             , m_security(detail::checked_security<engine_channel, Transports...>(opts))
             , m_engine(m_leaf, executor, make_fsm_cfg(id, opts, m_security.gate()), opts.handshake_timeout, detail::checked_reconnect(opts), detail::resolved_redial_seed(id, opts),
                        resolve_logger(opts), opts.dial_eagerly, opts.max_message_bytes, opts.liveliness, opts.routes, opts.report, io::forward_options{}, opts.subscribe_retry)
@@ -382,6 +384,18 @@ public:
     {
         affine("rpc");
         return m_rpc;
+    }
+
+    detail::local_presence<engine_type> &presence(detail::inspection_key) noexcept
+    {
+        affine("presence");
+        return m_presence;
+    }
+
+    const detail::local_presence<engine_type> &presence(detail::inspection_key) const noexcept
+    {
+        affine("presence");
+        return m_presence;
     }
 
     executor_type executor() const noexcept
@@ -590,10 +604,7 @@ private:
     using self_route_holder = std::conditional_t<k_self_route_erased, io::polymorphic_byte_channel, detail::no_self_route_wrapper>;
     [[no_unique_address]] self_route_holder m_self_route;
 
-    // Live local-publisher count per fqn. It settles two questions: the node's own publisher edge
-    // retires on the last handle rather than the first, and the shm self-ring mints only when a
-    // same-node publisher and subscriber coexist (so a node that only talks remote mints no region).
-    std::unordered_map<std::string, std::size_t> m_local_publishers;
+    detail::local_presence<engine_type> m_presence;
 
     // The read half of each topic's shm self-carrier (the fallback self-route when no intra-node transport serves self);
     // its write half is the coordinator's lane for the topic.
@@ -676,12 +687,16 @@ private:
         const std::size_t effective_bytes = io::effective_max(qos, m_max_message_bytes);
         detail::provision_same_host_ring(*this, fqn, effective_bytes, geometry);
         m_engine.coordinator().set_topic_hint(fqn, qos.dispatch);
-        detail::note_local_publisher(*this, fqn, type_name, type_id);
+        m_presence.note_publisher(m_engine, fqn, type_name, type_id);
+        if constexpr(k_has_shm_self_carrier)
+            detail::sync_shm_self_carrier(*this, fqn);
     }
 
     void retire_publisher_seam(std::string_view fqn)
     {
-        detail::forget_local_publisher(*this, fqn);
+        m_presence.forget_publisher(m_engine, fqn);
+        if constexpr(k_has_shm_self_carrier)
+            detail::sync_shm_self_carrier(*this, fqn);
         m_engine.post_endpoint(fqn, {io::endpoint_edge::publisher_dropped, wire::fqn_topic_hash(fqn), std::nullopt});
     }
 
@@ -822,10 +837,6 @@ private:
             return m_glue;
     }
 
-    template<typename N>
-    friend void detail::note_local_publisher(N &, std::string_view, std::string_view, std::optional<std::uint64_t>);
-    template<typename N>
-    friend void detail::forget_local_publisher(N &, std::string_view);
     template<typename N, typename F>
     friend void detail::for_each_shm_member(N &, F &&);
     template<typename N>

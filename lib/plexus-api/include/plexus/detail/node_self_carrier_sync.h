@@ -7,8 +7,6 @@
 #include "plexus/io/subscriber_qos.h"
 #include "plexus/io/message_forwarder.h"
 
-#include "plexus/graph/topic_record.h"
-
 #include "plexus/wire/frame.h"
 #include "plexus/wire/frame_codec.h"
 
@@ -17,9 +15,7 @@
 #include <string>
 #include <vector>
 #include <cstddef>
-#include <cstdint>
 #include <utility>
-#include <optional>
 #include <string_view>
 
 namespace plexus::detail {
@@ -114,38 +110,12 @@ template<typename Node>
 void sync_shm_self_carrier(Node &n, std::string_view fqn)
 {
     const std::string key{fqn};
-    const bool want = n.m_local_publishers.contains(key) && n.m_subscriptions.any_for(fqn);
+    const bool want = n.m_presence.publishes(key) && n.m_subscriptions.any_for(fqn);
     const bool have = n.m_self_carriers.contains(key);
     if(want && !have)
         install_shm_self_carrier(n, key);
     else if(!want && have)
         teardown_shm_self_carrier(n, key);
-}
-
-// The graph edge is one per (participant, topic, role), so it outlives every publisher handle but the last: the count
-// is what tells a retired second handle from a retired topic.
-template<typename Node>
-void forget_local_publisher(Node &n, std::string_view fqn)
-{
-    auto it = n.m_local_publishers.find(std::string{fqn});
-    if(it != n.m_local_publishers.end() && --it->second == 0)
-    {
-        n.m_local_publishers.erase(it);
-        n.m_engine.forget_local_topic(fqn, graph::topic_role::publisher);
-        n.m_engine.coordinator().on_local_publisher(fqn, false);
-    }
-    if constexpr(Node::k_has_shm_self_carrier)
-        sync_shm_self_carrier(n, fqn);
-}
-
-template<typename Node>
-void note_local_publisher(Node &n, std::string_view fqn, std::string_view type_name, std::optional<std::uint64_t> type_id)
-{
-    if(++n.m_local_publishers[std::string{fqn}] == 1)
-        n.m_engine.coordinator().on_local_publisher(fqn, true);
-    n.m_engine.note_local_topic(fqn, type_name, type_id, graph::topic_role::publisher);
-    if constexpr(Node::k_has_shm_self_carrier)
-        sync_shm_self_carrier(n, fqn);
 }
 
 }
