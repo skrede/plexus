@@ -3,7 +3,6 @@
 
 #include "plexus/detail/fail_closed.h"
 #include "plexus/detail/call_origination.h"
-#include "plexus/detail/node_discovery_glue.h"
 
 #include "plexus/node_id.h"
 #include "plexus/publisher_gid.h"
@@ -34,13 +33,13 @@ void call_seam(Node &n, std::string_view fqn, std::span<const std::byte> param, 
 {
     const bool with_fallback = n.m_engine.route_opts().usage != io::route_usage::never && detail::first_via_relay_origin(n.m_engine, n.m_id).has_value();
     std::optional<plexus::node_id> target;
-    detail::for_each_demand_target(n,
-                                   [&](const plexus::node_id &peer)
-                                   {
-                                       const auto *session = n.m_engine.registry().session_for(peer);
-                                       if(!target && session != nullptr && session->is_complete())
-                                           target = peer;
-                                   });
+    n.m_discovery.for_each_demand_target(
+            [&](const plexus::node_id &peer)
+            {
+                const auto *session = n.m_engine.registry().session_for(peer);
+                if(!target && session != nullptr && session->is_complete())
+                    target = peer;
+            });
     if(target)
     {
         const std::optional<publisher_gid> provider{publisher_gid{*target, 0}};

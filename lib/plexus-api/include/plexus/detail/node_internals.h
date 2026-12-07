@@ -3,7 +3,6 @@
 
 #include "plexus/detail/compat.h"
 #include "plexus/detail/affinity_check.h"
-#include "plexus/detail/node_discovery_glue.h"
 
 #include "plexus/node_id.h"
 
@@ -19,6 +18,7 @@
 #include <string>
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 #include <optional>
 #include <string_view>
 
@@ -71,14 +71,17 @@ template<typename Node>
 struct peer_watch : io::observer
 {
     Node &owner;
-    explicit peer_watch(Node &n)
+    plexus::detail::move_only_function<void(const plexus::node_id &)> fan_demands_cb;
+
+    peer_watch(Node &n, plexus::detail::move_only_function<void(const plexus::node_id &)> fan_demands)
             : owner(n)
+            , fan_demands_cb(std::move(fan_demands))
     {
     }
 
     void on_peer_ready(const plexus::node_id &id, std::string_view, io::peer_kind) override
     {
-        fan_demands_to(owner, id);
+        fan_demands_cb(id);
     }
 
     // The constructor posts the node's creation edge, so the thread that first runs the executor claims it here even

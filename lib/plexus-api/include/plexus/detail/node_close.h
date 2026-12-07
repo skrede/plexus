@@ -54,7 +54,7 @@ void close_node(Node &n)
     n.m_ops.begin();
     n.m_ops.close();
     n.m_ops.on_settled([&n] { notify_node_closed(n); });
-    n.m_disc.stop();
+    n.m_discovery.stop();
     post_destroyed_edge(n);
     close_self_route(n);
     io::detail::hold_until_settled(n.m_ops, n.m_engine.pending());

@@ -54,9 +54,9 @@
 #include "plexus/detail/function_traits.h"
 #include "plexus/detail/node_self_route.h"
 #include "plexus/detail/call_origination.h"
+#include "plexus/detail/discovery_binding.h"
 #include "plexus/detail/node_relay_posture.h"
 #include "plexus/detail/node_subscriptions.h"
-#include "plexus/detail/node_discovery_glue.h"
 #include "plexus/detail/node_upgrade_wiring.h"
 #include "plexus/detail/node_object_dispatch.h"
 #include "plexus/detail/node_options_resolve.h"
@@ -222,7 +222,6 @@ public:
     basic_node(executor_type executor, discovery::discovery &disc, const plexus::node_id &id, Transports &...transports, const node_options &opts)
             : m_id(id)
             , m_executor(executor)
-            , m_disc(disc)
             , m_logger(resolve_logger(opts))
             , m_relay_posture_warned(false)
             , m_service_name(opts.name.empty() ? io::node_name_of(id) : opts.name)
@@ -235,13 +234,14 @@ public:
             // ctor — that would invalidate the subsequent engine_leaf / resolve_hook reads.
             , m_glue(transports..., io::transport_selector{}, detail::resolve_hook(transports...))
             , m_leaf(engine_leaf(transports...))
-            , m_peer_watch(*this)
+            , m_peer_watch(*this, [this](const plexus::node_id &peer) { m_discovery.fan_demands_to(peer); })
             , m_object_dispatch_mismatch()
             , m_self_channel(executor, m_service_name)
             , m_self_route(detail::make_self_route<self_route_holder>(m_self_channel))
             , m_security(detail::checked_security<engine_channel, Transports...>(opts))
             , m_engine(m_leaf, executor, make_fsm_cfg(id, opts, m_security.gate()), opts.handshake_timeout, detail::checked_reconnect(opts), detail::resolved_redial_seed(id, opts),
                        resolve_logger(opts), opts.dial_eagerly, opts.max_message_bytes, opts.liveliness, opts.routes, opts.report, io::forward_options{}, opts.subscribe_retry)
+            , m_discovery(m_engine, disc, m_subscriptions, m_id, m_service_name, m_logger)
     {
         (detail::apply_dial_timeout(transports, opts.dial_timeout), ...);
         (detail::apply_handshake_timeout(transports, opts.handshake_timeout), ...);
@@ -251,9 +251,7 @@ public:
         m_engine.on_object_route([this](std::string_view fqn, const io::object_carrier &carrier) { detail::dispatch_object(*this, fqn, carrier); });
         m_engine.add_observer(m_peer_watch);
         m_security.install(m_engine, opts);
-        detail::advertise_card(*this);
-        m_disc.browse([this](const discovery::service_info &peer) { detail::note_from_card(*this, peer); });
-        m_disc.on_withdrawn([this](const discovery::service_info &peer) { detail::forget_from_card(*this, peer); });
+        m_discovery.start();
         detail::install_upgrade_coordinator(*this, opts.report.universe);
         install_self_loopback();
         m_engine.capture().set_default(opts.capture.to_rule());
@@ -313,13 +311,7 @@ public:
     {
         affine("listen");
         m_engine.listen(ep);
-        if(const auto port = plexus::detail::port_of(ep.address))
-        {
-            if(m_host.empty())
-                m_host = plexus::detail::host_of(ep.address);
-            m_listens.push_back({ep.scheme, *port});
-            detail::advertise_card(*this);
-        }
+        m_discovery.note_listen(ep);
     }
 
     // A directly-dialed endpoint is not advertisable (no card, no listen key): forward to the engine
@@ -365,6 +357,18 @@ public:
     {
         affine("engine");
         return m_engine;
+    }
+
+    detail::discovery_binding<engine_type> &discovery(detail::inspection_key) noexcept
+    {
+        affine("discovery");
+        return m_discovery;
+    }
+
+    const detail::discovery_binding<engine_type> &discovery(detail::inspection_key) const noexcept
+    {
+        affine("discovery");
+        return m_discovery;
     }
 
     executor_type executor() const noexcept
@@ -539,15 +543,12 @@ private:
 
     plexus::node_id m_id;
     executor_type m_executor;
-    discovery::discovery &m_disc;
     // Declared immediately ABOVE m_logger so it is fully constructed before resolve_logger binds
     // either reference in the init list when no logger is supplied.
     log::null_logger m_default_logger;
     log::logger &m_logger;
     mutable bool m_relay_posture_warned;
     std::string m_service_name;
-    std::string m_host;
-    std::vector<discovery::listening_transport> m_listens;
     std::size_t m_max_message_bytes;
     wire_crypto_position m_wire_crypto_position;
     io::detail::pending_ops m_ops;
@@ -590,6 +591,7 @@ private:
     // Declared before the engine, whose sessions hold a pointer to its attach gate.
     detail::node_security m_security;
     engine_type m_engine;
+    detail::discovery_binding<engine_type> m_discovery;
 
     void affine(const char *member) const noexcept
     {
@@ -626,8 +628,8 @@ private:
         detail::provision_same_host_ring(*this, fqn, subscriber_effective_bytes(qos), std::nullopt);
         m_engine.note_local_topic(fqn, type_name, type_id, graph::topic_role::subscriber);
         m_engine.post_endpoint(fqn, {io::endpoint_edge::subscriber_registered, wire::fqn_topic_hash(fqn), type_id});
-        detail::for_each_demand_target(*this, [&](const plexus::node_id &peer)
-                                       { m_engine.subscribe(peer, fqn, qos, io::locality::any, io::reliability_requirement::any, type_id, type_name); });
+        m_discovery.for_each_demand_target([&](const plexus::node_id &peer)
+                                           { m_engine.subscribe(peer, fqn, qos, io::locality::any, io::reliability_requirement::any, type_id, type_name); });
         return rid;
     }
 
@@ -645,7 +647,7 @@ private:
         m_engine.coordinator().on_local_subscriber(fqn, false);
         m_engine.forget_local_topic(fqn, graph::topic_role::subscriber);
         m_engine.post_endpoint(fqn, {io::endpoint_edge::subscriber_retired, wire::fqn_topic_hash(fqn), std::nullopt});
-        detail::for_each_demand_target(*this, [&](const plexus::node_id &peer) { m_engine.unsubscribe(peer, fqn); });
+        m_discovery.for_each_demand_target([&](const plexus::node_id &peer) { m_engine.unsubscribe(peer, fqn); });
         // A peer whose session is down is no target, and its remembered demand would replay on its reconnect.
         m_engine.messages().forget_remembered_demand(fqn);
     }
@@ -803,16 +805,6 @@ private:
             return m_glue;
     }
 
-    template<typename N, typename F>
-    friend void detail::for_each_demand_target(N &, F &&);
-    template<typename N>
-    friend void detail::fan_demands_to(N &, const plexus::node_id &);
-    template<typename N>
-    friend void detail::advertise_card(N &);
-    template<typename N>
-    friend void detail::note_from_card(N &, const discovery::service_info &);
-    template<typename N>
-    friend void detail::forget_from_card(N &, const discovery::service_info &);
     template<typename N, typename R>
     friend void detail::call_seam(N &, std::string_view, std::span<const std::byte>, R, std::optional<std::chrono::nanoseconds>);
     template<typename N>

@@ -20,7 +20,8 @@ template<typename Node>
 class node_view
 {
 public:
-    using engine_type = std::conditional_t<std::is_const_v<Node>, const typename std::remove_const_t<Node>::engine_type, typename std::remove_const_t<Node>::engine_type>;
+    using engine_type    = std::conditional_t<std::is_const_v<Node>, const typename std::remove_const_t<Node>::engine_type, typename std::remove_const_t<Node>::engine_type>;
+    using discovery_type = decltype(std::declval<Node &>().discovery(inspection_access::key()));
 
     explicit node_view(Node &node) noexcept
             : m_node(node)
@@ -30,6 +31,11 @@ public:
     engine_type &engine() const noexcept
     {
         return m_node.engine(inspection_access::key());
+    }
+
+    discovery_type discovery() const noexcept
+    {
+        return m_node.discovery(inspection_access::key());
     }
 
 private:
