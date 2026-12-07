@@ -4,7 +4,6 @@
 #include "plexus/io/detail/pending_ops.h"
 #include "plexus/io/detail/routing_tick.h"
 #include "plexus/io/detail/routing_sinks.h"
-#include "plexus/io/detail/routing_dispatch.h"
 #include "plexus/io/detail/routing_lifecycle.h"
 #include "plexus/io/detail/routing_relay_emit.h"
 #include "plexus/io/detail/routing_forward_rpc.h"
@@ -98,8 +97,8 @@ void install_heartbeat_hooks(Engine &e)
     // A peer's heartbeat also carries its cooperative decline posture; the engine honors the transition
     // (withdraw an emitted report / re-lift on un-decline), a no-op on a non-relay node's null twin.
     e.m_build.on_decline_seen = [&e](const node_id &ep, bool declines) { detail::note_decline(e, ep, declines); };
-    e.m_monitor.on_liveness([&e](const liveness_event &ev) { detail::post_counted(e, [ev](Engine &eng) { detail::fan_liveness(eng, ev); }); });
-    e.m_peer_liveliness.on_verdict([&e](const peer_liveliness_event &ev) { detail::post_liveliness(e, ev); });
+    e.m_monitor.on_liveness([&e](const liveness_event &ev) { e.m_fanout.post_counted([ev](auto &fan) { fan.fan_liveness(ev); }); });
+    e.m_peer_liveliness.on_verdict([&e](const peer_liveliness_event &ev) { e.m_fanout.post_liveliness(ev); });
 }
 
 template<typename Engine>
@@ -113,7 +112,7 @@ void install_routing_sinks(Engine &e)
     e.m_transport.on_dial_failed([&e](const endpoint &ep, io_error) { e.m_registry.notify_dial_failed(ep); });
     e.m_build.on_lifecycle          = [&e](const lifecycle_event &ev) { detail::dispatch_lifecycle(e, ev); };
     e.m_build.on_frame_dropped      = make_drop_sink(e);
-    e.m_build.on_relabel            = [&e](channel_type &ch, const node_id &id) { detail::wire_channel_peer_sinks(e, ch, id); };
+    e.m_build.on_relabel            = [&e](channel_type &ch, const node_id &id) { detail::wire_channel_peer_sinks(e, e.m_fanout, ch, id); };
     e.m_build.on_session_superseded = [&e](const node_id &id, std::string_view name, std::string_view survivor) { detail::retire_superseded(e, id, name, survivor); };
     e.m_messages.on_drop(make_drop_sink(e));
     // The data-path observation sinks post a snapshot on the borrowed executor, never inline from

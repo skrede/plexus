@@ -41,6 +41,7 @@ class engine_view
 {
 public:
     using graph_hub_type = decltype(std::declval<Engine &>().graph_hub(inspection_access::key()));
+    using observers_type = decltype(std::declval<Engine &>().observers(inspection_access::key()));
 
     explicit engine_view(Engine &engine) noexcept
             : m_engine(engine)
@@ -50,6 +51,11 @@ public:
     graph_hub_type graph_hub() const noexcept
     {
         return m_engine.graph_hub(inspection_access::key());
+    }
+
+    observers_type observers() const noexcept
+    {
+        return m_engine.observers(inspection_access::key());
     }
 
 private:

@@ -1,17 +1,12 @@
 #ifndef HPP_GUARD_PLEXUS_IO_DETAIL_GRAPH_CHANGE_HUB_H
 #define HPP_GUARD_PLEXUS_IO_DETAIL_GRAPH_CHANGE_HUB_H
 
-#include "plexus/io/observer.h"
-
 #include "plexus/graph/graph_change.h"
 
 #include "plexus/node_id.h"
 
-#include <span>
-#include <vector>
 #include <cstddef>
 #include <cstdint>
-#include <functional>
 
 namespace plexus::io::detail {
 
@@ -49,25 +44,14 @@ public:
     // The posted wakeup: fires the coarse edge once at the FINAL generation, then fans the deltas
     // appended up to that generation to the opt-in observers. The log is drained before any callback
     // runs, so a change a callback makes is never fanned here: its bump posts the next wakeup, which
-    // carries it after its own generation's edge and lets other posted work run in between. It walks
-    // the live observer list by index, not over a snapshot: a snapshot copy would allocate on every
-    // wakeup and the coarse path must stay allocation-free, while indexing survives a callback that
-    // (un)registers an observer. It re-reads known_peers/topic_table only, never slot_block, so a peer
-    // torn down before the drain cannot be re-entered.
-    void fire_wakeup(std::vector<std::reference_wrapper<observer>> &observers)
+    // carries it after its own generation's edge and lets other posted work run in between. It
+    // re-reads known_peers/topic_table only, never slot_block, so a peer torn down before the drain
+    // cannot be re-entered.
+    template<typename Fanout>
+    void fire_wakeup(Fanout &fanout)
     {
-        m_wakeup_pending                                  = false;
-        const std::uint64_t gen                           = m_generation;
-        const std::span<const graph::graph_change> deltas = m_log.drain();
-        for(std::size_t i = 0; i < observers.size(); ++i)
-            observers[i].get().on_graph_changed(gen);
-        for(std::size_t i = 0; i < observers.size(); ++i)
-        {
-            observer &o = observers[i].get();
-            if(o.observes_graph())
-                for(const graph::graph_change &delta : deltas)
-                    o.on_graph_delta(delta);
-        }
+        m_wakeup_pending = false;
+        fanout.fan_graph(m_generation, m_log.drain());
     }
 
     void add_subscriber() noexcept

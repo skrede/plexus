@@ -2,14 +2,12 @@
 #define HPP_GUARD_PLEXUS_IO_DETAIL_ROUTING_SINKS_H
 
 #include "plexus/io/detail/drop_event.h"
-#include "plexus/io/detail/routing_dispatch.h"
 
 #include "plexus/io/observer.h"
 #include "plexus/io/message_info.h"
 #include "plexus/io/security_event.h"
 #include "plexus/io/observation_events.h"
 
-#include "plexus/policy.h"
 #include "plexus/node_id.h"
 
 #include "plexus/detail/compat.h"
@@ -28,7 +26,7 @@ namespace plexus::io::detail {
 template<typename Engine>
 auto make_drop_sink(Engine &e)
 {
-    return [&e](const drop_event &ev) { post_drop(e, ev); };
+    return [&e](const drop_event &ev) { e.m_fanout.post_drop(ev); };
 }
 
 // Posting keeps the recording ring single-writer. The peer bound at the channel-mint point and the decorator's
@@ -36,13 +34,13 @@ auto make_drop_sink(Engine &e)
 template<typename Engine>
 auto make_wire_sink(Engine &e, const node_id &peer)
 {
-    return [&e, peer](recording::wire_direction dir, std::uint64_t seq, std::span<const std::byte> bytes) { post_wire(e, dir, seq, peer, bytes); };
+    return [&e, peer](recording::wire_direction dir, std::uint64_t seq, std::span<const std::byte> bytes) { e.m_fanout.post_wire(dir, seq, peer, bytes); };
 }
 
-template<typename Engine>
-auto make_security_sink(Engine &e, const node_id &peer)
+template<typename Fanout>
+auto make_security_sink(Fanout &fanout, const node_id &peer)
 {
-    return [&e, peer](const security_event &ev) { post_security(e, security_event{.kind = ev.kind, .peer = peer, .cause = ev.cause}); };
+    return [&fanout, peer](const security_event &ev) { fanout.post_security(security_event{.kind = ev.kind, .peer = peer, .cause = ev.cause}); };
 }
 
 template<typename Engine, typename Channel>
@@ -53,13 +51,13 @@ void wire_channel_drop(Engine &e, Channel &channel)
 }
 
 // Both sinks stamp the peer bound at the channel-mint point, and both are bound again under the id a relabel learns.
-template<typename Engine, typename Channel>
-void wire_channel_peer_sinks(Engine &e, Channel &channel, const node_id &peer)
+template<typename Engine, typename Fanout, typename Channel>
+void wire_channel_peer_sinks(Engine &e, Fanout &fanout, Channel &channel, const node_id &peer)
 {
     if constexpr(requires { channel.on_wire(make_wire_sink(e, peer)); })
         channel.on_wire(make_wire_sink(e, peer));
-    if constexpr(requires { channel.on_security(make_security_sink(e, peer)); })
-        channel.on_security(make_security_sink(e, peer));
+    if constexpr(requires { channel.on_security(make_security_sink(fanout, peer)); })
+        channel.on_security(make_security_sink(fanout, peer));
 }
 
 template<typename Engine>
@@ -69,7 +67,7 @@ auto make_publish_sink(Engine &e)
     {
         if(!e.m_capture.should_emit(hash))
             return;
-        post_counted(e, [fqn = std::string{fqn}, v](Engine &eng) { fan_out(eng, [&](observer &o) { o.on_message_published(fqn, v); }); });
+        e.m_fanout.post_counted([fqn = std::string{fqn}, v](auto &fan) { fan.fan_out([&](observer &o) { o.on_message_published(fqn, v); }); });
     };
 }
 
@@ -80,7 +78,7 @@ auto make_deliver_sink(Engine &e)
     {
         if(!e.m_capture.should_emit(hash))
             return;
-        post_counted(e, [fqn = std::string{fqn}, info, v](Engine &eng) { fan_out(eng, [&](observer &o) { o.on_message_delivered(fqn, info, v); }); });
+        e.m_fanout.post_counted([fqn = std::string{fqn}, info, v](auto &fan) { fan.fan_out([&](observer &o) { o.on_message_delivered(fqn, info, v); }); });
     };
 }
 
@@ -91,7 +89,7 @@ auto make_qos_change_sink(Engine &e)
     {
         if(e.m_capture.observers_present() == 0)
             return;
-        post_counted(e, [ev](Engine &eng) { fan_out(eng, [&](observer &o) { o.on_qos_change(ev); }); });
+        e.m_fanout.post_counted([ev](auto &fan) { fan.fan_out([&](observer &o) { o.on_qos_change(ev); }); });
     };
 }
 
@@ -102,7 +100,7 @@ auto make_rpc_sink(Engine &e, Edge edge)
     {
         if(e.m_capture.observers_present() == 0)
             return;
-        post_counted(e, [edge, fqn = std::string{fqn}, v](Engine &eng) { fan_out(eng, [&](observer &o) { (o.*edge)(fqn, v); }); });
+        e.m_fanout.post_counted([edge, fqn = std::string{fqn}, v](auto &fan) { fan.fan_out([&](observer &o) { (o.*edge)(fqn, v); }); });
     };
 }
 

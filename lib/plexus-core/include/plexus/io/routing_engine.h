@@ -43,11 +43,10 @@
 #include "plexus/io/detail/routing_reach.h"
 #include "plexus/io/detail/routing_sinks.h"
 #include "plexus/io/detail/forward_splice.h"
+#include "plexus/io/detail/observer_fanout.h"
 #include "plexus/io/detail/routing_reports.h"
 #include "plexus/io/detail/graph_change_hub.h"
-#include "plexus/io/detail/routing_dispatch.h"
 #include "plexus/io/detail/routing_lifecycle.h"
-#include "plexus/io/detail/peer_announcements.h"
 #include "plexus/io/detail/routing_relay_emit.h"
 #include "plexus/io/detail/routing_forward_rpc.h"
 #include "plexus/io/detail/routing_relay_demand.h"
@@ -87,20 +86,7 @@ template<typename Policy, typename Transport, typename Clock = std::chrono::stea
     requires plexus::Policy<Policy> && transport_backend<Transport, Policy>
 class routing_engine
 {
-    struct security_fanout : observer
-    {
-        routing_engine &engine;
-
-        explicit security_fanout(routing_engine &e)
-                : engine(e)
-        {
-        }
-
-        void on_security(const security_event &ev) override
-        {
-            detail::post_security(engine, ev);
-        }
-    };
+    using fanout_type = detail::observer_fanout<Policy>;
 
 public:
     using policy_type              = Policy;
@@ -123,7 +109,8 @@ public:
             , m_report(io::make_report_ctx(report))
             , m_transport(transport)
             , m_executor(executor)
-            , m_security_fanout{*this}
+            , m_ops()
+            , m_fanout(executor, m_ops)
             , m_messages(logger, global_default)
             , m_procedures(executor, handshake_timeout, logger)
             , m_build{executor,
@@ -140,15 +127,13 @@ public:
                       {},
                       routes.usage == route_usage::never,
                       {},
-                      m_security_fanout,
+                      m_fanout.security_observer(),
                       {},
                       {},
                       {},
                       {},
                       subscribe_retry}
-            , m_ops()
             , m_registry(transport, m_build)
-            , m_announced()
             , m_report_dropped(0)
             , m_forward_rpc_dropped(0)
             , m_forward_rpc_seq(0)
@@ -159,6 +144,7 @@ public:
             , m_retry_timer(executor)
             , m_splice(io::make_forward_ctx(forward))
     {
+        m_fanout.on_interest_changed([this](const observer &o, bool added) { note_interest(o, added); });
         m_messages.set_forward_options(forward);
         m_messages.set_consume_relayed(routes.usage != route_usage::never);
         detail::install_routing_sinks(*this);
@@ -175,24 +161,12 @@ public:
 
     void add_observer(observer &o)
     {
-        m_observers.emplace_back(o);
-        if(o.observes_data_path())
-            m_capture.add_observer();
-        if(o.observes_liveliness())
-            m_peer_liveliness.add_subscriber();
-        if(o.observes_graph())
-            m_graph.add_subscriber();
+        m_fanout.add(o);
     }
 
     void remove_observer(observer &o)
     {
-        const auto erased = std::erase_if(m_observers, [&](const std::reference_wrapper<observer> &w) { return &w.get() == &o; });
-        if(erased != 0 && o.observes_data_path())
-            m_capture.remove_observer();
-        if(erased != 0 && o.observes_liveliness())
-            m_peer_liveliness.remove_subscriber();
-        if(erased != 0 && o.observes_graph())
-            m_graph.remove_subscriber();
+        m_fanout.remove(o);
     }
 
     auto drop_sink()
@@ -202,7 +176,7 @@ public:
 
     void on_liveness(plexus::detail::move_only_function<void(const liveness_event &)> cb)
     {
-        m_on_liveness_cb = std::move(cb);
+        m_fanout.on_liveness(std::move(cb));
     }
 
     void on_message_route(plexus::detail::move_only_function<void(std::string_view, std::span<const std::byte>, const message_info &)> route)
@@ -507,24 +481,29 @@ public:
         return m_graph;
     }
 
+    fanout_type &observers(plexus::detail::inspection_key) noexcept
+    {
+        return m_fanout;
+    }
+
+    const fanout_type &observers(plexus::detail::inspection_key) const noexcept
+    {
+        return m_fanout;
+    }
+
     void post_participant(const participant_event &ev)
     {
-        detail::post_counted(*this, [ev](routing_engine &e) { detail::fan_out(e, [&](observer &o) { o.on_participant(ev); }); });
+        m_fanout.post_participant(ev);
     }
 
     void post_endpoint(std::string_view fqn, const endpoint_event &ev)
     {
-        detail::post_counted(*this, [fqn = std::string{fqn}, ev](routing_engine &e) { detail::fan_out(e, [&](observer &o) { o.on_endpoint(fqn, ev); }); });
+        m_fanout.post_endpoint(fqn, ev);
     }
 
     void post_participant_teardown(const participant_event &ev)
     {
-        Policy::post(m_executor,
-                     [snapshot = m_observers, ev]
-                     {
-                         for(observer &o : snapshot)
-                             o.on_participant(ev);
-                     });
+        m_fanout.post_participant_teardown(ev);
     }
 
 private:
@@ -535,17 +514,16 @@ private:
     Transport &m_transport;
     executor_type m_executor;
     capture_policy m_capture;
-    security_fanout m_security_fanout;
+    io::detail::pending_ops m_ops;
+    fanout_type m_fanout;
     message_forwarder<Policy> m_messages;
     procedure_forwarder<Policy> m_procedures;
     session_build_context<Policy> m_build;
-    io::detail::pending_ops m_ops;
     registry_type m_registry;
     basic_known_peers<PeerStorage> m_known_peers;
     graph::basic_topic_type_table<TopicStorage> m_topics;
     std::set<node_id> m_reported;
     std::map<node_id, std::size_t> m_reporter_load;
-    detail::peer_announcements m_announced;
     std::size_t m_report_dropped;
     std::size_t m_forward_rpc_dropped;
     std::uint16_t m_forward_rpc_seq;
@@ -554,10 +532,8 @@ private:
     PeerReportEmitter m_emitter;
     liveliness_monitor<Policy, Clock, typename LivelinessStorage::monitor> m_monitor;
     peer_liveliness<typename LivelinessStorage::arbiter> m_peer_liveliness;
-    std::vector<std::reference_wrapper<observer>> m_observers;
     upgrade_coordinator<registry_type, channel_type> m_coordinator;
     typename Policy::timer_type m_retry_timer;
-    plexus::detail::move_only_function<void(const liveness_event &)> m_on_liveness_cb;
     ForwardSplice m_splice;
 
     template<typename E>
@@ -592,30 +568,6 @@ private:
 
     template<typename E, typename Edge>
     friend auto detail::make_rpc_sink(E &, Edge);
-
-    template<typename E, typename Deliver>
-    friend void detail::fan_out(E &, Deliver);
-
-    template<typename E, typename Fn>
-    friend void detail::post_counted(E &, Fn);
-
-    template<typename E>
-    friend void detail::post_edge(E &, const lifecycle_event &, void (observer::*)(const node_id &, std::string_view, peer_kind));
-
-    template<typename E>
-    friend void detail::post_rejected(E &, const lifecycle_event &);
-
-    template<typename E>
-    friend void detail::post_drop(E &, const detail::drop_event &);
-
-    template<typename E>
-    friend void detail::post_security(E &, const security_event &);
-
-    template<typename E>
-    friend void detail::post_liveliness(E &, const peer_liveliness_event &);
-
-    template<typename E>
-    friend void detail::post_wire(E &, recording::wire_direction, std::uint64_t, const node_id &, std::span<const std::byte>);
 
     template<typename E>
     friend void detail::note_reported_candidate(E &, const node_id &, const wire::peer_report &);
@@ -676,9 +628,6 @@ private:
 
     template<typename E>
     friend void detail::retire_superseded(E &, const node_id &, std::string_view, std::string_view);
-
-    template<typename E>
-    friend void detail::fan_liveness(E &, const liveness_event &);
 
     template<typename E>
     friend typename E::session_type *detail::session_by_identity(E &, const node_id &);
@@ -760,14 +709,14 @@ private:
     void on_dialed(std::unique_ptr<channel_type> channel, const endpoint &dialed)
     {
         detail::wire_channel_drop(*this, *channel);
-        detail::wire_channel_peer_sinks(*this, *channel, m_registry.id_for_endpoint(dialed).value_or(node_id{}));
+        detail::wire_channel_peer_sinks(*this, m_fanout, *channel, m_registry.id_for_endpoint(dialed).value_or(node_id{}));
         m_registry.build_session_for_endpoint(dialed, std::move(channel));
     }
 
     void on_accepted(std::unique_ptr<channel_type> channel)
     {
         detail::wire_channel_drop(*this, *channel);
-        m_registry.accept_session(std::move(channel), [this](channel_type &ch, const node_id &peer) { detail::wire_channel_peer_sinks(*this, ch, peer); });
+        m_registry.accept_session(std::move(channel), [this](channel_type &ch, const node_id &peer) { detail::wire_channel_peer_sinks(*this, m_fanout, ch, peer); });
     }
 
     std::uint64_t now_for_aging() const
@@ -778,7 +727,17 @@ private:
     void bump_graph_generation(bool changed, const node_id &who, graph::change_kind kind)
     {
         if(m_graph.bump(changed, who, kind))
-            detail::post_counted(*this, [](routing_engine &e) { e.m_graph.fire_wakeup(e.m_observers); });
+            m_fanout.post_counted([&graph = m_graph](fanout_type &fanout) { graph.fire_wakeup(fanout); });
+    }
+
+    void note_interest(const observer &o, bool added)
+    {
+        if(o.observes_data_path())
+            added ? m_capture.add_observer() : m_capture.remove_observer();
+        if(o.observes_liveliness())
+            added ? m_peer_liveliness.add_subscriber() : m_peer_liveliness.remove_subscriber();
+        if(o.observes_graph())
+            added ? m_graph.add_subscriber() : m_graph.remove_subscriber();
     }
 
     void sweep_aged_awareness();
