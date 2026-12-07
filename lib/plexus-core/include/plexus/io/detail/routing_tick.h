@@ -2,7 +2,6 @@
 #define HPP_GUARD_PLEXUS_IO_DETAIL_ROUTING_TICK_H
 
 #include "plexus/io/detail/routing_relay_emit.h"
-#include "plexus/io/detail/routing_graph_change.h"
 #include "plexus/io/detail/peer_session_lifecycle.h"
 
 #include "plexus/io/disconnect_cause.h"
@@ -52,7 +51,7 @@ void engine_tick(Engine &e, std::uint64_t &last_emit_ns)
         detail::relay_reassert(e);
         last_emit_ns = now;
     }
-    detail::sweep_aged_awareness(e);
+    e.sweep_aged_awareness();
     if(!stalled)
         detail::sweep_stale_sessions(e.m_registry, timeout);
     e.m_peer_liveliness.evaluate(now);

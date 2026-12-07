@@ -3,6 +3,7 @@
 
 #include "plexus/detail/inspection_key.h"
 
+#include <utility>
 #include <type_traits>
 
 namespace plexus::testing {
@@ -35,10 +36,37 @@ private:
     Node &m_node;
 };
 
+template<typename Engine>
+class engine_view
+{
+public:
+    using graph_hub_type = decltype(std::declval<Engine &>().graph_hub(inspection_access::key()));
+
+    explicit engine_view(Engine &engine) noexcept
+            : m_engine(engine)
+    {
+    }
+
+    graph_hub_type graph_hub() const noexcept
+    {
+        return m_engine.graph_hub(inspection_access::key());
+    }
+
+private:
+    Engine &m_engine;
+};
+
 template<typename Node>
 node_view<Node> inspect(Node &node) noexcept
 {
     return node_view<Node>{node};
+}
+
+template<typename Engine>
+    requires requires { typename Engine::registry_type; }
+engine_view<Engine> inspect(Engine &engine) noexcept
+{
+    return engine_view<Engine>{engine};
 }
 
 }

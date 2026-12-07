@@ -30,6 +30,7 @@
 #include "plexus/node_id.h"
 
 #include "plexus/detail/fail_closed.h"
+#include "plexus/detail/inspection_key.h"
 
 #include "plexus/graph/graph_change.h"
 #include "plexus/graph/topic_record.h"
@@ -43,12 +44,12 @@
 #include "plexus/io/detail/routing_sinks.h"
 #include "plexus/io/detail/forward_splice.h"
 #include "plexus/io/detail/routing_reports.h"
+#include "plexus/io/detail/graph_change_hub.h"
 #include "plexus/io/detail/routing_dispatch.h"
 #include "plexus/io/detail/routing_lifecycle.h"
 #include "plexus/io/detail/peer_announcements.h"
 #include "plexus/io/detail/routing_relay_emit.h"
 #include "plexus/io/detail/routing_forward_rpc.h"
-#include "plexus/io/detail/routing_graph_change.h"
 #include "plexus/io/detail/routing_relay_demand.h"
 #include "plexus/io/detail/routing_sink_install.h"
 #include "plexus/io/detail/peer_report_consumers.h"
@@ -151,9 +152,7 @@ public:
             , m_report_dropped(0)
             , m_forward_rpc_dropped(0)
             , m_forward_rpc_seq(0)
-            , m_graph_generation(0)
-            , m_graph_wakeup_pending(false)
-            , m_graph_subscribers(0)
+            , m_graph()
             , m_monitor(m_executor)
             , m_peer_liveliness(m_liveliness)
             , m_coordinator(m_registry)
@@ -182,7 +181,7 @@ public:
         if(o.observes_liveliness())
             m_peer_liveliness.add_subscriber();
         if(o.observes_graph())
-            ++m_graph_subscribers;
+            m_graph.add_subscriber();
     }
 
     void remove_observer(observer &o)
@@ -193,7 +192,7 @@ public:
         if(erased != 0 && o.observes_liveliness())
             m_peer_liveliness.remove_subscriber();
         if(erased != 0 && o.observes_graph())
-            --m_graph_subscribers;
+            m_graph.remove_subscriber();
     }
 
     auto drop_sink()
@@ -421,7 +420,7 @@ public:
 
     std::uint64_t graph_generation() const noexcept
     {
-        return m_graph_generation;
+        return m_graph.generation();
     }
 
     std::size_t reported_origin_count() const noexcept
@@ -498,6 +497,16 @@ public:
         return m_capture;
     }
 
+    detail::graph_change_hub<GraphChangeLog> &graph_hub(plexus::detail::inspection_key) noexcept
+    {
+        return m_graph;
+    }
+
+    const detail::graph_change_hub<GraphChangeLog> &graph_hub(plexus::detail::inspection_key) const noexcept
+    {
+        return m_graph;
+    }
+
     void post_participant(const participant_event &ev)
     {
         detail::post_counted(*this, [ev](routing_engine &e) { detail::fan_out(e, [&](observer &o) { o.on_participant(ev); }); });
@@ -541,10 +550,7 @@ private:
     std::size_t m_forward_rpc_dropped;
     std::uint16_t m_forward_rpc_seq;
     std::vector<std::byte> m_forward_rpc_scratch;
-    std::uint64_t m_graph_generation;
-    bool m_graph_wakeup_pending;
-    std::size_t m_graph_subscribers;
-    GraphChangeLog m_graph_log;
+    detail::graph_change_hub<GraphChangeLog> m_graph;
     PeerReportEmitter m_emitter;
     liveliness_monitor<Policy, Clock, typename LivelinessStorage::monitor> m_monitor;
     peer_liveliness<typename LivelinessStorage::arbiter> m_peer_liveliness;
@@ -731,12 +737,6 @@ private:
     template<typename E>
     friend void detail::hang_up_endpoint(E &, const endpoint &);
 
-    template<typename E>
-    friend void detail::fire_graph_wakeup(E &);
-
-    template<typename E>
-    friend void detail::sweep_aged_awareness(E &);
-
     bool demand_in_scope(const node_id &id, locality reach_mask) const
     {
         if(reach_mask == locality::any)
@@ -775,22 +775,17 @@ private:
         return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now().time_since_epoch()).count());
     }
 
-    // Level-triggered coalescing: a flood collapses to one posted wakeup, the generation recording every change. The
-    // fan-out is never synchronous from a mutator or a teardown frame (the DoS-amplifier and freed-slot_block guards).
     void bump_graph_generation(bool changed, const node_id &who, graph::change_kind kind)
     {
-        if(!changed)
-            return;
-        ++m_graph_generation;
-        if(m_graph_subscribers != 0)
-            m_graph_log.append(who, kind);
-        if(m_graph_wakeup_pending)
-            return;
-        m_graph_wakeup_pending = true;
-        detail::post_counted(*this, [](routing_engine &e) { detail::fire_graph_wakeup(e); });
+        if(m_graph.bump(changed, who, kind))
+            detail::post_counted(*this, [](routing_engine &e) { e.m_graph.fire_wakeup(e.m_observers); });
     }
+
+    void sweep_aged_awareness();
 };
 
 }
+
+#include "plexus/io/detail/routing_graph_change.h"
 
 #endif
