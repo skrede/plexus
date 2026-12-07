@@ -97,7 +97,7 @@ void install_heartbeat_hooks(Engine &e)
     // A peer's heartbeat also carries its cooperative decline posture; the engine honors the transition
     // (withdraw an emitted report / re-lift on un-decline), a no-op on a non-relay node's null twin.
     e.m_build.on_decline_seen = [&e](const node_id &ep, bool declines) { detail::note_decline(e, ep, declines); };
-    e.m_monitor.on_liveness([&e](const liveness_event &ev) { e.m_fanout.post_counted([ev](auto &fan) { fan.fan_liveness(ev); }); });
+    e.m_monitor.on_liveness([&e](const liveness_event &ev) { e.m_fanout.post_counted([&e, ev](auto &) { e.fan_liveness(ev); }); });
     e.m_peer_liveliness.on_verdict([&e](const peer_liveliness_event &ev) { e.m_fanout.post_liveliness(ev); });
 }
 

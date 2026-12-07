@@ -48,6 +48,7 @@
 #include "plexus/io/detail/graph_change_hub.h"
 #include "plexus/io/detail/routing_lifecycle.h"
 #include "plexus/io/detail/routing_relay_emit.h"
+#include "plexus/io/detail/lifecycle_announcer.h"
 #include "plexus/io/detail/routing_forward_rpc.h"
 #include "plexus/io/detail/routing_relay_demand.h"
 #include "plexus/io/detail/routing_sink_install.h"
@@ -111,6 +112,7 @@ public:
             , m_executor(executor)
             , m_ops()
             , m_fanout(executor, m_ops)
+            , m_announcer(m_fanout)
             , m_messages(logger, global_default)
             , m_procedures(executor, handshake_timeout, logger)
             , m_build{executor,
@@ -176,7 +178,7 @@ public:
 
     void on_liveness(plexus::detail::move_only_function<void(const liveness_event &)> cb)
     {
-        m_fanout.on_liveness(std::move(cb));
+        m_on_liveness_cb = std::move(cb);
     }
 
     void on_message_route(plexus::detail::move_only_function<void(std::string_view, std::span<const std::byte>, const message_info &)> route)
@@ -491,6 +493,16 @@ public:
         return m_fanout;
     }
 
+    detail::lifecycle_announcer<Policy> &announcer(plexus::detail::inspection_key) noexcept
+    {
+        return m_announcer;
+    }
+
+    const detail::lifecycle_announcer<Policy> &announcer(plexus::detail::inspection_key) const noexcept
+    {
+        return m_announcer;
+    }
+
     void post_participant(const participant_event &ev)
     {
         m_fanout.post_participant(ev);
@@ -516,6 +528,7 @@ private:
     capture_policy m_capture;
     io::detail::pending_ops m_ops;
     fanout_type m_fanout;
+    detail::lifecycle_announcer<Policy> m_announcer;
     message_forwarder<Policy> m_messages;
     procedure_forwarder<Policy> m_procedures;
     session_build_context<Policy> m_build;
@@ -534,6 +547,7 @@ private:
     peer_liveliness<typename LivelinessStorage::arbiter> m_peer_liveliness;
     upgrade_coordinator<registry_type, channel_type> m_coordinator;
     typename Policy::timer_type m_retry_timer;
+    plexus::detail::move_only_function<void(const liveness_event &)> m_on_liveness_cb;
     ForwardSplice m_splice;
 
     template<typename E>
@@ -728,6 +742,12 @@ private:
     {
         if(m_graph.bump(changed, who, kind))
             m_fanout.post_counted([&graph = m_graph](fanout_type &fanout) { graph.fire_wakeup(fanout); });
+    }
+
+    void fan_liveness(const liveness_event &ev)
+    {
+        if(m_on_liveness_cb)
+            m_on_liveness_cb(ev);
     }
 
     void note_interest(const observer &o, bool added)

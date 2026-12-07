@@ -3,14 +3,9 @@
 
 #include "plexus/io/detail/drop_event.h"
 #include "plexus/io/detail/pending_ops.h"
-#include "plexus/io/detail/peer_announcements.h"
 
 #include "plexus/io/observer.h"
-#include "plexus/io/peer_kind.h"
-#include "plexus/io/liveness_event.h"
 #include "plexus/io/security_event.h"
-#include "plexus/io/lifecycle_event.h"
-#include "plexus/io/disconnect_cause.h"
 #include "plexus/io/observation_events.h"
 #include "plexus/io/peer_liveliness_event.h"
 
@@ -28,7 +23,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <utility>
-#include <optional>
 #include <algorithm>
 #include <functional>
 #include <string_view>
@@ -62,9 +56,7 @@ public:
             : m_ops(ops)
             , m_security{*this}
             , m_executor(executor)
-            , m_announced()
             , m_observers()
-            , m_on_liveness_cb()
             , m_on_interest_changed_cb()
     {
     }
@@ -89,11 +81,6 @@ public:
         const auto erased = std::erase_if(m_observers, [&](const std::reference_wrapper<observer> &w) { return &w.get() == &o; });
         if(erased != 0 && m_on_interest_changed_cb)
             m_on_interest_changed_cb(o, false);
-    }
-
-    void on_liveness(plexus::detail::move_only_function<void(const liveness_event &)> cb)
-    {
-        m_on_liveness_cb = std::move(cb);
     }
 
     void on_interest_changed(plexus::detail::move_only_function<void(const observer &, bool)> cb)
@@ -141,12 +128,6 @@ public:
                 for(const graph::graph_change &delta : deltas)
                     o.on_graph_delta(delta);
         }
-    }
-
-    void fan_liveness(const liveness_event &ev)
-    {
-        if(m_on_liveness_cb)
-            m_on_liveness_cb(ev);
     }
 
     void post_participant(const participant_event &ev)
@@ -203,84 +184,12 @@ public:
                 });
     }
 
-    void release_identity(const node_id &id, std::string_view node_name)
-    {
-        const std::optional<peer_kind> kind = m_announced.note_down(id);
-        if(kind)
-            post_disconnected(lifecycle_event{lifecycle_edge::disconnected, id, std::string{node_name}, *kind, handshake_outcome::none, disconnect_cause::unspecified});
-    }
-
-    // An observer sees an id go up when its first live session completes and down when its last one ends, so a handover
-    // between two sessions of one id posts nothing; the engine's own handlers still see every session's edge.
-    template<typename CarriesLabel>
-    void post_identity_edge(const lifecycle_event &ev, CarriesLabel carries_label)
-    {
-        switch(ev.edge)
-        {
-            case lifecycle_edge::connected:
-            case lifecycle_edge::reconnected:
-                if(m_announced.note_up(ev.id, ev.kind))
-                    post_lifecycle_edge(ev);
-                return;
-            case lifecycle_edge::ready:
-                if(m_announced.note_ready(ev.id))
-                    post_lifecycle_edge(ev);
-                return;
-            case lifecycle_edge::disconnected:
-                if(!carries_label(ev.node_name) && m_announced.note_down(ev.id))
-                    post_lifecycle_edge(ev);
-                return;
-            case lifecycle_edge::rejected:
-                if(ev.id != node_id{} && m_announced.is_up(ev.id) && !carries_label(ev.node_name))
-                    release_identity(ev.id, ev.node_name);
-                return post_lifecycle_edge(ev);
-            case lifecycle_edge::dead:
-                return post_lifecycle_edge(ev);
-        }
-    }
-
 private:
     pending_ops &m_ops;
     security_fan m_security;
     typename Policy::executor_type m_executor;
-    peer_announcements m_announced;
     std::vector<std::reference_wrapper<observer>> m_observers;
-    plexus::detail::move_only_function<void(const liveness_event &)> m_on_liveness_cb;
     plexus::detail::move_only_function<void(const observer &, bool)> m_on_interest_changed_cb;
-
-    void post_edge(const lifecycle_event &ev, void (observer::*edge)(const node_id &, std::string_view, peer_kind))
-    {
-        post_counted([ev, edge](observer_fanout &f) { f.fan_out([&](observer &o) { (o.*edge)(ev.id, ev.node_name, ev.kind); }); });
-    }
-
-    void post_rejected(const lifecycle_event &ev)
-    {
-        post_counted([ev](observer_fanout &f) { f.fan_out([&](observer &o) { o.on_peer_rejected(ev.id, ev.node_name, ev.reason); }); });
-    }
-
-    void post_disconnected(const lifecycle_event &ev)
-    {
-        post_counted([ev](observer_fanout &f) { f.fan_out([&](observer &o) { o.on_peer_disconnected_with_cause(ev.id, ev.node_name, ev.kind, ev.cause); }); });
-    }
-
-    void post_lifecycle_edge(const lifecycle_event &ev)
-    {
-        switch(ev.edge)
-        {
-            case lifecycle_edge::connected:
-                return post_edge(ev, &observer::on_peer_connected);
-            case lifecycle_edge::disconnected:
-                return post_disconnected(ev);
-            case lifecycle_edge::reconnected:
-                return post_edge(ev, &observer::on_peer_reconnected);
-            case lifecycle_edge::dead:
-                return post_edge(ev, &observer::on_peer_dead);
-            case lifecycle_edge::ready:
-                return post_edge(ev, &observer::on_peer_ready);
-            case lifecycle_edge::rejected:
-                return post_rejected(ev);
-        }
-    }
 };
 
 }

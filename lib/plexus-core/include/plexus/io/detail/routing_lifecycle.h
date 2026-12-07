@@ -123,7 +123,7 @@ void retire_superseded(Engine &e, const node_id &id, std::string_view node_name,
     e.m_coordinator.on_peer_dead(node_name);
     e.m_peer_liveliness.retire_session(id);
     if(node_name != survivor_name)
-        e.m_fanout.release_identity(id, node_name);
+        e.m_announcer.release_identity(id, node_name);
 }
 
 template<typename Engine>
@@ -140,7 +140,7 @@ void dispatch_lifecycle(Engine &e, const lifecycle_event &ev)
     }
     if(is_session_live_edge(ev.edge))
         arm_relayed_suppression(e, ev.id);
-    e.m_fanout.post_identity_edge(ev, [&e](std::string_view node_name) { return carries_label(e, node_name); });
+    e.m_announcer.post_identity_edge(ev, [&e](std::string_view node_name) { return carries_label(e, node_name); });
 }
 
 }
