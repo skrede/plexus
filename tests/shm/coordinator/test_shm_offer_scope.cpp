@@ -3,10 +3,13 @@
 
 #include "plexus/shm/region_naming.h"
 
+#include "plexus/io/node_name.h"
 #include "plexus/io/upgrade_channel.h"
 
 #include "plexus/publisher.h"
 #include "plexus/subscriber.h"
+
+#include "plexus/testing/inspect.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -43,6 +46,16 @@ bool owns_ring(co_host_node &n, const std::string &fqn)
 std::uint64_t not_offered(const co_host_node &n)
 {
     return n.node.same_host_fallbacks()[static_cast<std::size_t>(plexus::io::fallback_reason::not_offered)];
+}
+
+// The publisher switches a subscriber to its ring only once it heard the ready and nothing is queued toward the
+// subscriber's wire channel; a heartbeat still in that queue keeps a burst published before its next turn on the wire.
+bool switches_on_next_publish(co_host_node &publisher, const co_host_node &subscriber, const std::string &fqn)
+{
+    auto &engine           = plexus::testing::inspect(publisher.node).engine();
+    const std::string name = plexus::io::node_name_of(subscriber.node.id());
+    const auto *session    = engine.registry().session_for_name(name);
+    return session != nullptr && engine.coordinator().companion_for(name, fqn, 0).lane != nullptr && session->msg_peer().channel.backpressured() == 0;
 }
 
 std::vector<std::uint32_t> first_indices(std::uint32_t count)
@@ -93,7 +106,7 @@ TEST_CASE("offer_scope a publisher declared after a co-host subscriber subscribe
 
     std::optional<plexus::publisher<>> pub{std::in_place, publisher.node, fqn, hinted_topic()};
     REQUIRE(step_both(publisher, subscriber, [&] { return subscriber.reads_ring_of(publisher, fqn); }, 5s));
-    settle(publisher, subscriber);
+    REQUIRE(step_both(publisher, subscriber, [&] { return switches_on_next_publish(publisher, subscriber, fqn); }, 5s));
     ring_probe ring;
     REQUIRE(ring.attach(region, fqn, publisher.node.id()));
     const std::uint64_t before = ring.tail();
