@@ -41,6 +41,7 @@
 #include "plexus/match/key_pattern.h"
 
 #include "plexus/detail/compat.h"
+#include "plexus/detail/node_rpc.h"
 #include "plexus/detail/node_close.h"
 #include "plexus/detail/graph_sweep.h"
 #include "plexus/detail/address_parse.h"
@@ -49,7 +50,6 @@
 #include "plexus/detail/affinity_check.h"
 #include "plexus/detail/inspection_key.h"
 #include "plexus/detail/node_internals.h"
-#include "plexus/detail/node_rpc_seams.h"
 #include "plexus/detail/node_same_host.h"
 #include "plexus/detail/function_traits.h"
 #include "plexus/detail/node_self_route.h"
@@ -242,6 +242,7 @@ public:
             , m_engine(m_leaf, executor, make_fsm_cfg(id, opts, m_security.gate()), opts.handshake_timeout, detail::checked_reconnect(opts), detail::resolved_redial_seed(id, opts),
                        resolve_logger(opts), opts.dial_eagerly, opts.max_message_bytes, opts.liveliness, opts.routes, opts.report, io::forward_options{}, opts.subscribe_retry)
             , m_discovery(m_engine, disc, m_subscriptions, m_id, m_service_name, m_logger)
+            , m_rpc(m_engine, executor, m_id)
     {
         (detail::apply_dial_timeout(transports, opts.dial_timeout), ...);
         (detail::apply_handshake_timeout(transports, opts.handshake_timeout), ...);
@@ -369,6 +370,18 @@ public:
     {
         affine("discovery");
         return m_discovery;
+    }
+
+    detail::node_rpc<policy_type, engine_type> &rpc(detail::inspection_key) noexcept
+    {
+        affine("rpc");
+        return m_rpc;
+    }
+
+    const detail::node_rpc<policy_type, engine_type> &rpc(detail::inspection_key) const noexcept
+    {
+        affine("rpc");
+        return m_rpc;
     }
 
     executor_type executor() const noexcept
@@ -564,8 +577,6 @@ private:
     // engine is destroyed FIRST, leaving no dangling observer/route reference during teardown.
     peer_watch m_peer_watch;
     detail::subscription_table m_subscriptions;
-
-    std::vector<std::string> m_served_fqns;
     std::size_t m_object_dispatch_mismatch;
 
     // The node-owned self-route, attached to its OWN forwarder so a publish reaches a same-node
@@ -592,6 +603,7 @@ private:
     detail::node_security m_security;
     engine_type m_engine;
     detail::discovery_binding<engine_type> m_discovery;
+    detail::node_rpc<policy_type, engine_type> m_rpc;
 
     void affine(const char *member) const noexcept
     {
@@ -671,6 +683,11 @@ private:
     {
         detail::forget_local_publisher(*this, fqn);
         m_engine.post_endpoint(fqn, {io::endpoint_edge::publisher_dropped, wire::fqn_topic_hash(fqn), std::nullopt});
+    }
+
+    void call_seam(std::string_view fqn, std::span<const std::byte> param, io::on_reply_fn on_reply, std::optional<std::chrono::nanoseconds> deadline)
+    {
+        m_rpc.call(m_discovery, fqn, param, std::move(on_reply), deadline);
     }
 
     std::size_t subscriber_effective_bytes(const io::subscriber_qos &qos) const noexcept
@@ -771,10 +788,10 @@ private:
         { return affine(ctx, "register_subscriber").register_subscriber_seam(fqn, qos, std::move(cb), type_id, type_name, object_entry{native_key, std::move(dispatch)}, capture); };
         s.retire_subscriber = [](void *ctx, registration_id rid) { affine(ctx, "retire_subscriber").retire_subscriber_seam(rid); };
         s.retire_publisher  = [](void *ctx, std::string_view fqn) { affine(ctx, "retire_publisher").retire_publisher_seam(fqn); };
-        s.serve_procedure   = [](void *ctx, std::string_view fqn, io::handler_fn handler) { detail::serve_procedure_seam(affine(ctx, "serve_procedure"), fqn, std::move(handler)); };
-        s.retire_procedure  = [](void *ctx, std::string_view fqn) { detail::retire_procedure_seam(affine(ctx, "retire_procedure"), fqn); };
+        s.serve_procedure   = [](void *ctx, std::string_view fqn, io::handler_fn handler) { affine(ctx, "serve_procedure").m_rpc.serve(fqn, std::move(handler)); };
+        s.retire_procedure  = [](void *ctx, std::string_view fqn) { affine(ctx, "retire_procedure").m_rpc.retire(fqn); };
         s.call              = [](void *ctx, std::string_view fqn, std::span<const std::byte> param, io::on_reply_fn on_reply, std::optional<std::chrono::nanoseconds> deadline)
-        { detail::call_seam(affine(ctx, "call"), fqn, param, std::move(on_reply), deadline); };
+        { affine(ctx, "call").call_seam(fqn, param, std::move(on_reply), deadline); };
         s.affine = [](void *ctx, const char *member) { affine(ctx, member); };
         return s;
     }
@@ -805,12 +822,6 @@ private:
             return m_glue;
     }
 
-    template<typename N, typename R>
-    friend void detail::call_seam(N &, std::string_view, std::span<const std::byte>, R, std::optional<std::chrono::nanoseconds>);
-    template<typename N>
-    friend void detail::serve_procedure_seam(N &, std::string_view, io::handler_fn);
-    template<typename N>
-    friend void detail::retire_procedure_seam(N &, std::string_view);
     template<typename N>
     friend void detail::note_local_publisher(N &, std::string_view, std::string_view, std::optional<std::uint64_t>);
     template<typename N>
