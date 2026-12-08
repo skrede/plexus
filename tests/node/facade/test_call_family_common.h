@@ -73,8 +73,8 @@ inline std::string to_string(std::span<const std::byte> b)
     return std::string{reinterpret_cast<const char *>(b.data()), b.size()};
 }
 
-// A: the CALLER node, dials eagerly so its slot toward B completes (the call_seam
-// resolves the first connected peer on the dialer's slot). B: the PROVIDER node, lazy,
+// A: the CALLER node, dials eagerly so its slot toward B completes (a call resolves
+// the first connected peer on the dialer's slot). B: the PROVIDER node, lazy,
 // accepts A's dial as the single inbound session the round-trip rides bidirectionally.
 struct net
 {

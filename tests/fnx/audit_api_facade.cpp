@@ -2,8 +2,8 @@
 //
 // This TU compiles the node facade under -fno-exceptions -fno-rtti to exercise the three
 // api-side seams the seam pass converted:
-//   - the duplicate-serve fail_closed contract (node serve_procedure_seam, wired into the
-//     endpoint seam table at construction),
+//   - the duplicate-serve fail_closed contract (the serve_procedure entry of the endpoint
+//     seam table, wired at construction),
 //   - the node dtor's catch(...) cleanup, now guarded under #if __cpp_exceptions,
 //   - the publisher retire cleanup (publisher_publish.h), pulled transitively via publisher.h
 //     and likewise guarded.
@@ -42,7 +42,7 @@ int main()
     plexus::node_options opts;
 
     // Construct + destruct: the ctor builds the endpoint seam table (instantiating the
-    // converted serve_procedure_seam fail_closed body), and the dtor runs the
+    // converted serve_procedure fail_closed body), and the dtor runs the
     // #if __cpp_exceptions-guarded teardown.
     {
         node_t node{executor, disc, self, tr, opts};
