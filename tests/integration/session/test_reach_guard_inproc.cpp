@@ -4,7 +4,7 @@
 
 #include "plexus/io/endpoint_id.h"
 
-#include "plexus/io/detail/peer_session_slot.h"
+#include "plexus/io/detail/session_slot.h"
 
 #include "plexus/node_id.h"
 

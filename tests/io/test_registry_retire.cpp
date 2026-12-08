@@ -2,7 +2,7 @@
 
 #include "plexus/io/endpoint.h"
 
-#include "plexus/io/detail/peer_session_slot.h"
+#include "plexus/io/detail/session_slot.h"
 
 #include <catch2/catch_test_macros.hpp>
 
