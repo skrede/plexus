@@ -4,7 +4,6 @@
 #include "plexus/io/detail/peer_session_gate.h"
 #include "plexus/io/detail/peer_session_forward.h"
 #include "plexus/io/detail/peer_report_consumers.h"
-#include "plexus/io/detail/peer_session_subscribe.h"
 
 #include "plexus/io/frame_router.h"
 #include "plexus/io/companion_event.h"
@@ -149,7 +148,6 @@ void register_control_consumers(Session &s, frame_router &router, Forwarder &mes
     router.on_peer_report([&s, &messages](std::span<const std::byte> inner) { on_peer_report_received(s, messages, inner); });
     router.on_forwarded([&s](std::span<const std::byte> inner) { on_forwarded_received(s, inner); });
     router.on_fetch_latched([&s, &messages](std::span<const std::byte> inner) { on_fetch_latched_received(s, messages, inner); });
-    router.on_subscribe_response([&s](std::span<const std::byte> inner) { on_subscribe_response_received(s, inner); });
     register_companion_consumers(s, router, messages);
 }
 

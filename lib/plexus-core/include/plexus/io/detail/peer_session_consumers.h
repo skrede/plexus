@@ -114,6 +114,7 @@ void register_session_consumers(Session &s)
 {
     register_handshake_consumers(s);
     register_control_consumers(s, s.m_router, s.m_messages);
+    s.m_router.on_subscribe_response([&s](std::span<const std::byte> inner) { s.m_subscribes.on_response(inner); });
     register_data_consumers(s, s.m_router, s.m_procedures);
     // A heartbeat stamps this pinned peer's last-seen only — presence, never a topic deadline.
     s.m_router.on_heartbeat([&s](std::span<const std::byte> inner) { on_heartbeat_received(s, inner); });

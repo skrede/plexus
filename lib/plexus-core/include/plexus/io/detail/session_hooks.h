@@ -23,6 +23,12 @@
 
 namespace plexus::io::detail {
 
+inline bool is_refusal(wire::subscribe_status status)
+{
+    return status == wire::subscribe_status::type_mismatch || status == wire::subscribe_status::incompatible_qos || status == wire::subscribe_status::source_identity_incompatible ||
+            status == wire::subscribe_status::type_undeclared || status == wire::subscribe_status::unacknowledged;
+}
+
 class session_hooks
 {
 public:
@@ -93,6 +99,20 @@ public:
     void on_admit_complete(plexus::detail::move_only_function<bool(const node_id &, peer_kind)> cb)
     {
         m_admit_complete_cb = std::move(cb);
+    }
+
+    void surface_subscribe_outcome(const wire::subscribe_response &resp)
+    {
+        if(is_refusal(resp.status))
+        {
+            if(m_on_subscribe_refused_cb)
+                m_on_subscribe_refused_cb(resp.topic_hash, resp.status);
+        }
+        else if(resp.status == wire::subscribe_status::subscribed_degraded)
+        {
+            if(m_on_subscribe_degraded_cb)
+                m_on_subscribe_degraded_cb(resp.topic_hash, resp.degraded_flags);
+        }
     }
 
 protected:

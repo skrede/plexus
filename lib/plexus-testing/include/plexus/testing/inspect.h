@@ -92,6 +92,26 @@ private:
     Engine &m_engine;
 };
 
+template<typename Session>
+class session_view
+{
+public:
+    using subscribes_type = decltype(std::declval<Session &>().subscribes(inspection_access::key()));
+
+    explicit session_view(Session &session) noexcept
+            : m_session(session)
+    {
+    }
+
+    subscribes_type subscribes() const noexcept
+    {
+        return m_session.subscribes(inspection_access::key());
+    }
+
+private:
+    Session &m_session;
+};
+
 template<typename Node>
 node_view<Node> inspect(Node &node) noexcept
 {
@@ -103,6 +123,13 @@ template<typename Engine>
 engine_view<Engine> inspect(Engine &engine) noexcept
 {
     return engine_view<Engine>{engine};
+}
+
+template<typename Session>
+    requires requires(Session &session) { session.subscribes(inspection_access::key()); }
+session_view<Session> inspect(Session &session) noexcept
+{
+    return session_view<Session>{session};
 }
 
 }

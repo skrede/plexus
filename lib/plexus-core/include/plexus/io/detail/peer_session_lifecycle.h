@@ -2,7 +2,6 @@
 #define HPP_GUARD_PLEXUS_IO_DETAIL_PEER_SESSION_LIFECYCLE_H
 
 #include "plexus/io/detail/peer_session_gate.h"
-#include "plexus/io/detail/peer_session_retry.h"
 #include "plexus/io/detail/peer_session_complete.h"
 
 #include "plexus/io/endpoint.h"
@@ -37,9 +36,8 @@ void tear_down_session(Session &s)
     s.m_peer_session_id          = 0;
     s.m_key_unconfirmed          = false;
     s.m_forwarders_installed     = false;
-    s.m_outstanding_subscribes   = 0;
     s.m_ready_latched_this_cycle = false;
-    detail::reset_retry_cycle(s.m_retry);
+    s.m_subscribes.reset();
     s.m_fsm.on_torn_down();
     s.m_channel.close();
     if(was_complete && !s.m_quiet_teardown)
@@ -78,10 +76,9 @@ void demote_loser(Session &s)
 {
     s.m_messages.detach_all(s.m_msg_peer);
     s.m_procedures.detach_all(s.m_rpc_peer);
-    s.m_forwarders_installed   = false;
-    s.m_outstanding_subscribes = 0;
-    s.m_quiet_teardown         = true;
-    detail::reset_retry_cycle(s.m_retry);
+    s.m_forwarders_installed = false;
+    s.m_quiet_teardown       = true;
+    s.m_subscribes.reset();
     s.m_session_timer.arm(s.m_handshake_timeout,
                           [&s]
                           {
@@ -119,7 +116,7 @@ void note_admitted(Session &s, const wire::frame_header &hdr)
     if(hdr.session_id != 0 && s.m_peer_session_id == 0)
         s.m_peer_session_id = hdr.session_id;
     if(hdr.type != wire::msg_type::handshake_req && hdr.type != wire::msg_type::handshake_resp)
-        detail::redeclare_once(s);
+        s.m_subscribes.redeclare_once();
 }
 
 // A frame whose non-zero session_id differs from the latched epoch is a previous-session straggler; it is dropped and

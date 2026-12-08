@@ -23,7 +23,7 @@
 #include "plexus/io/detail/pending_ops.h"
 #include "plexus/io/detail/session_hooks.h"
 #include "plexus/io/detail/session_timer.h"
-#include "plexus/io/detail/peer_session_retry.h"
+#include "plexus/io/detail/subscribe_tracker.h"
 #include "plexus/io/detail/peer_session_start.h"
 #include "plexus/io/detail/peer_session_confirm.h"
 #include "plexus/io/detail/peer_session_deliver.h"
@@ -38,6 +38,7 @@
 #include "plexus/policy.h"
 
 #include "plexus/detail/compat.h"
+#include "plexus/detail/inspection_key.h"
 
 #include "plexus/log/logger.h"
 
@@ -91,12 +92,11 @@ public:
             , m_closed_for_protocol_error(false)
             , m_disconnect_cause(disconnect_cause::unspecified)
             , m_messages(messages)
-            , m_outstanding_subscribes(0)
             , m_procedures(procedures)
-            , m_retry()
             , m_handshake_timeout(handshake_timeout)
             , m_last_admitted()
             , m_session_timer(executor, m_waits)
+            , m_subscribes(*this, m_torn_down, m_session_timer, messages, ctx, m_channel, logger)
             , m_msg_peer{m_channel, ctx.node_name}
             , m_unsolicited()
             , m_malformed_warning(detail::k_malformed_warning_interval)
@@ -173,15 +173,14 @@ public:
     // Set before start(): a subscribe already outstanding is untracked, so its response would be ignored.
     void set_subscribe_retry(const subscribe_retry_options &cfg)
     {
-        m_retry.config = cfg;
+        m_subscribes.configure(cfg);
     }
 
     void subscribe(std::string_view fqn, const subscriber_qos &qos = subscriber_qos{}, std::optional<std::uint64_t> type_id = std::nullopt, std::string_view type_name = {})
     {
         if(!m_messages.attach(m_msg_peer, fqn, qos, type_id, type_name))
             return;
-        ++m_outstanding_subscribes;
-        detail::note_subscribe_sent(*this, wire::fqn_topic_hash(fqn));
+        m_subscribes.sent(wire::fqn_topic_hash(fqn));
     }
 
     void unsubscribe(std::string_view fqn)
@@ -205,7 +204,7 @@ public:
 
     void maybe_fire_ready()
     {
-        if(m_outstanding_subscribes == 0 && !m_ready_latched_this_cycle)
+        if(m_subscribes.idle() && !m_ready_latched_this_cycle)
         {
             m_ready_latched_this_cycle = true;
             detail::fire_lifecycle(*this, lifecycle_edge::ready);
@@ -249,6 +248,16 @@ public:
         return m_rpc_peer;
     }
 
+    detail::subscribe_tracker<Policy> &subscribes(plexus::detail::inspection_key) noexcept
+    {
+        return m_subscribes;
+    }
+
+    const detail::subscribe_tracker<Policy> &subscribes(plexus::detail::inspection_key) const noexcept
+    {
+        return m_subscribes;
+    }
+
 private:
     bool m_torn_down;
     handshake_fsm m_fsm;
@@ -271,13 +280,12 @@ private:
     message_forwarder<Policy> &m_messages;
     attach_negotiator<Policy> m_negotiator;
     std::vector<std::byte> m_frame_scratch;
-    std::uint16_t m_outstanding_subscribes;
     std::vector<std::byte> m_payload_scratch;
     procedure_forwarder<Policy> &m_procedures;
-    io::detail::subscribe_retry_state m_retry;
     std::chrono::nanoseconds m_handshake_timeout;
     typename clock_type::time_point m_last_admitted;
     io::detail::session_timer<Policy> m_session_timer;
+    io::detail::subscribe_tracker<Policy> m_subscribes;
     typename message_forwarder<Policy>::peer m_msg_peer;
     io::detail::unsolicited_resend<clock_type> m_unsolicited;
     io::detail::rate_limited_warning<clock_type> m_malformed_warning;
@@ -357,10 +365,6 @@ private:
     template<typename S>
     friend void detail::fire_security(S &, security_kind, security_cause);
     template<typename S>
-    friend void detail::surface_subscribe_outcome(S &, const wire::subscribe_response &);
-    template<typename S>
-    friend void detail::on_subscribe_response_received(S &, std::span<const std::byte>);
-    template<typename S>
     friend wire::handshake_request detail::self_request(const S &) noexcept;
     template<typename S>
     friend void detail::send_control(S &, wire::msg_type);
@@ -396,24 +400,6 @@ private:
     friend void detail::arm_handshake_timer(S &);
     template<typename S>
     friend void detail::note_admitted(S &, const wire::frame_header &);
-    template<typename S>
-    friend void detail::note_subscribe_sent(S &, std::uint64_t);
-    template<typename S>
-    friend void detail::arm_subscribe_retry(S &);
-    template<typename S>
-    friend void detail::on_subscribe_retry_due(S &);
-    template<typename S>
-    friend bool detail::is_settled(const S &, const detail::unacked_subscribe &);
-    template<typename S>
-    friend void detail::resend_subscribe(S &, detail::unacked_subscribe &);
-    template<typename S>
-    friend void detail::settle_subscribe(S &, const detail::unacked_subscribe &);
-    template<typename S>
-    friend void detail::exhaust_subscribe(S &, const detail::unacked_subscribe &);
-    template<typename S>
-    friend void detail::release_subscribe(S &);
-    template<typename S>
-    friend void detail::redeclare_once(S &);
     template<typename S>
     friend void detail::wire_channel_seams(S &);
     template<typename S>
