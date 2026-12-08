@@ -4,9 +4,9 @@
 #include "plexus/io/detail/drop_event.h"
 #include "plexus/io/detail/session_hooks.h"
 #include "plexus/io/detail/session_timer.h"
+#include "plexus/io/detail/session_events.h"
 #include "plexus/io/detail/subscribe_retry.h"
-#include "plexus/io/detail/peer_session_gate.h"
-#include "plexus/io/detail/peer_session_complete.h"
+#include "plexus/io/detail/session_establishment.h"
 
 #include "plexus/io/peer_context.h"
 #include "plexus/io/companion_event.h"
@@ -40,8 +40,8 @@ class subscribe_tracker
     using channel_type = typename Policy::byte_channel_type;
 
 public:
-    subscribe_tracker(session_type &session, const bool &torn_down, session_timer<Policy> &timer, message_forwarder<Policy> &messages, peer_context<Policy> &ctx, channel_type &channel,
-                      log::logger &logger)
+    subscribe_tracker(session_type &session, session_events<Policy> &events, session_establishment<Policy> &establishment, const bool &torn_down, session_timer<Policy> &timer,
+                      message_forwarder<Policy> &messages, peer_context<Policy> &ctx, channel_type &channel, log::logger &logger)
             : m_armed(false)
             , m_redeclared(false)
             , m_logger(logger)
@@ -50,7 +50,9 @@ public:
             , m_outstanding(0)
             , m_timer(timer)
             , m_retry(messages, ctx, channel)
+            , m_events(events)
             , m_messages(messages)
+            , m_establishment(establishment)
     {
     }
 
@@ -89,7 +91,7 @@ public:
         if(!m_retry.retries() || m_redeclared)
             return;
         m_redeclared = true;
-        detail::redeclare_all(m_session);
+        m_establishment.redeclare_all();
     }
 
     // The anti-wrap guard stays first: a response with no outstanding match is a stray/duplicate/forged frame, dropped
@@ -100,7 +102,7 @@ public:
     {
         auto resp = wire::decode_subscribe_response(inner);
         if(!resp)
-            return detail::report_malformed(m_session);
+            return m_events.report_malformed();
         if(m_retry.retries() && !m_retry.take(resp->topic_hash))
             return;
         if(m_outstanding == 0)
@@ -124,7 +126,9 @@ private:
     std::uint16_t m_outstanding;
     session_timer<Policy> &m_timer;
     subscribe_retry<Policy> m_retry;
+    session_events<Policy> &m_events;
     message_forwarder<Policy> &m_messages;
+    session_establishment<Policy> &m_establishment;
 
     void release()
     {
@@ -135,7 +139,7 @@ private:
 
     void exhaust(const unacked_subscribe &entry)
     {
-        detail::report_drop(m_session, drop_cause::unacknowledged, entry.topic_hash);
+        m_events.report_drop(drop_cause::unacknowledged, entry.topic_hash);
         m_logger.warn("plexus: peer_session subscribe_unacknowledged");
         m_session.surface_subscribe_outcome(wire::subscribe_response{.topic_hash = entry.topic_hash, .status = wire::subscribe_status::unacknowledged});
         release();

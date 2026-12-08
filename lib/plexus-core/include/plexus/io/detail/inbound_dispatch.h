@@ -1,17 +1,19 @@
 #ifndef HPP_GUARD_PLEXUS_IO_DETAIL_INBOUND_DISPATCH_H
 #define HPP_GUARD_PLEXUS_IO_DETAIL_INBOUND_DISPATCH_H
 
+#include "plexus/io/detail/session_events.h"
+#include "plexus/io/detail/inbound_control.h"
 #include "plexus/io/detail/handshake_driver.h"
 #include "plexus/io/detail/inbound_delivery.h"
 #include "plexus/io/detail/forwarder_deliver.h"
-#include "plexus/io/detail/peer_session_gate.h"
+#include "plexus/io/detail/inbound_forwarded.h"
 #include "plexus/io/detail/subscribe_tracker.h"
-#include "plexus/io/detail/peer_session_control.h"
-#include "plexus/io/detail/peer_session_originate.h"
 
 #include "plexus/io/frame_router.h"
 #include "plexus/io/peer_context.h"
 #include "plexus/io/message_forwarder.h"
+#include "plexus/io/handshake_protocol.h"
+#include "plexus/io/procedure_forwarder.h"
 
 #include "plexus/log/logger.h"
 
@@ -37,16 +39,20 @@ template<typename Policy>
 class inbound_dispatch
 {
     using session_type = peer_session<Policy>;
+    using channel_type = typename Policy::byte_channel_type;
 
 public:
-    inbound_dispatch(session_type &session, peer_context<Policy> &ctx, inbound_delivery<Policy> &delivery, subscribe_tracker<Policy> &subscribes, handshake_driver<Policy> &handshake,
-                     message_forwarder<Policy> &messages, log::logger &logger)
-            : m_router(logger)
+    inbound_dispatch(session_type &session, peer_context<Policy> &ctx, session_events<Policy> &events, inbound_delivery<Policy> &delivery, subscribe_tracker<Policy> &subscribes,
+                     handshake_driver<Policy> &handshake, message_forwarder<Policy> &messages, procedure_forwarder<Policy> &procedures, const handshake_fsm_config &fsm_cfg,
+                     channel_type &channel, log::logger &logger)
+            : m_forwarded(session, events, delivery, messages, procedures, fsm_cfg, channel)
+            , m_control(session, events, m_forwarded, messages)
+            , m_router(logger)
             , m_session(session)
             , m_ctx(ctx)
+            , m_events(events)
             , m_delivery(delivery)
             , m_handshake(handshake)
-            , m_messages(messages)
             , m_subscribes(subscribes)
     {
     }
@@ -62,7 +68,7 @@ public:
     void register_session_consumers()
     {
         register_handshake_consumers();
-        register_control_consumers(m_session, m_router, m_messages);
+        m_control.register_control_consumers(m_router);
         m_router.on_subscribe_response([this](std::span<const std::byte> inner) { m_subscribes.on_response(inner); });
         register_data_consumers();
         // A heartbeat stamps this pinned peer's last-seen only — presence, never a topic deadline.
@@ -70,12 +76,14 @@ public:
     }
 
 private:
+    inbound_forwarded<Policy> m_forwarded;
+    inbound_control<Policy> m_control;
     frame_router m_router;
     session_type &m_session;
     peer_context<Policy> &m_ctx;
+    session_events<Policy> &m_events;
     inbound_delivery<Policy> &m_delivery;
     handshake_driver<Policy> &m_handshake;
-    message_forwarder<Policy> &m_messages;
     subscribe_tracker<Policy> &m_subscribes;
 
     void register_handshake_consumers()
@@ -97,17 +105,17 @@ private:
     {
         const deliver_verdict verdict = m_delivery.deliver_data(hdr, inner);
         if(verdict == deliver_verdict::undecodable)
-            return report_malformed(m_session);
+            return m_events.report_malformed();
         if(verdict == deliver_verdict::unsolicited || verdict == deliver_verdict::duplicate || !m_session.is_complete())
             return;
-        originate_if_pubsub(m_session, hdr, inner);
+        m_forwarded.originate_if_pubsub(hdr, inner);
     }
 
     void on_heartbeat(std::span<const std::byte> inner)
     {
         const auto hb = wire::decode_heartbeat(inner);
         if(!hb)
-            return report_malformed(m_session);
+            return m_events.report_malformed();
         m_session.fire_stamp_seen(m_ctx.peer_id);
         if(!m_session.is_complete())
             return;

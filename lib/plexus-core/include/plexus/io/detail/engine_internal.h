@@ -22,6 +22,9 @@ class slot_identity;
 template<typename Policy>
 class handshake_admission;
 
+template<typename Policy>
+class session_events;
+
 // Only the classes granted here can mint a tag, so a member that takes one is reachable from those classes alone.
 class engine_internal_t
 {
@@ -32,6 +35,9 @@ class engine_internal_t
 
     template<typename Policy>
     friend class handshake_admission;
+
+    template<typename Policy>
+    friend class session_events;
 
     template<typename Policy, typename Transport, typename Clock, typename PeerStorage, typename TopicStorage, typename LivelinessStorage, typename GraphChangeLog,
              typename PeerReportEmitter, typename ForwardSplice>

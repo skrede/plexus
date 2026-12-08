@@ -1,8 +1,8 @@
 #ifndef HPP_GUARD_PLEXUS_IO_DETAIL_HANDSHAKE_REPLIES_H
 #define HPP_GUARD_PLEXUS_IO_DETAIL_HANDSHAKE_REPLIES_H
 
-#include "plexus/io/detail/peer_session_complete.h"
-#include "plexus/io/detail/peer_session_handshake.h"
+#include "plexus/io/detail/control_sender.h"
+#include "plexus/io/detail/session_events.h"
 
 #include "plexus/io/security_event.h"
 #include "plexus/io/lifecycle_event.h"
@@ -15,8 +15,6 @@
 
 #include "plexus/policy.h"
 
-#include <vector>
-#include <cstddef>
 #include <cstdint>
 
 namespace plexus::io {
@@ -29,15 +27,31 @@ class peer_session;
 
 namespace plexus::io::detail {
 
+inline wire::handshake_status status_for(handshake_outcome outcome) noexcept
+{
+    switch(outcome)
+    {
+        case handshake_outcome::reject_version:
+            return wire::handshake_status::version_incompatible;
+        case handshake_outcome::reject_identity:
+            return wire::handshake_status::identity_conflict;
+        case handshake_outcome::reject_unauthorized:
+            return wire::handshake_status::unauthorized;
+        default:
+            return wire::handshake_status::accepted;
+    }
+}
+
 template<typename Policy>
 class handshake_replies
 {
     using session_type = peer_session<Policy>;
 
 public:
-    handshake_replies(session_type &session, attach_negotiator<Policy> &negotiator, const handshake_fsm_config &fsm_cfg, std::vector<std::byte> &payload)
+    handshake_replies(session_type &session, attach_negotiator<Policy> &negotiator, const handshake_fsm_config &fsm_cfg, control_sender<Policy> &sender, session_events<Policy> &events)
             : m_session(session)
-            , m_payload(payload)
+            , m_sender(sender)
+            , m_events(events)
             , m_fsm_cfg(fsm_cfg)
             , m_negotiator(negotiator)
     {
@@ -50,8 +64,8 @@ public:
     {
         if(m_negotiator.crypto_degraded())
             return false;
-        wire::encode_handshake_request_into(m_payload, self_request());
-        send_control(m_session, wire::msg_type::handshake_req);
+        wire::encode_handshake_request_into(m_sender.payload(), self_request());
+        m_sender.send(wire::msg_type::handshake_req);
         return true;
     }
 
@@ -78,16 +92,16 @@ public:
                                       .chosen_cipher            = r.chosen_cipher,
                                       .proof                    = *proof,
                                       .status                   = status_for(outcome)};
-        wire::encode_handshake_response_into(m_payload, resp);
-        send_control(m_session, wire::msg_type::handshake_resp);
+        wire::encode_handshake_response_into(m_sender.payload(), resp);
+        m_sender.send(wire::msg_type::handshake_resp);
         return true;
     }
 
     void refuse_posture()
     {
         m_negotiator.clear_identity();
-        fire_lifecycle(m_session, lifecycle_edge::rejected, handshake_outcome::reject_unauthorized);
-        fire_security(m_session, security_kind::posture_mismatch);
+        m_events.fire_lifecycle(lifecycle_edge::rejected, handshake_outcome::reject_unauthorized);
+        m_events.fire_security(security_kind::posture_mismatch);
         m_session.close_for_protocol_error(wire::close_cause::invalid_magic);
     }
 
@@ -96,8 +110,8 @@ public:
     void refuse_degraded()
     {
         m_negotiator.clear_identity();
-        fire_lifecycle(m_session, lifecycle_edge::rejected, handshake_outcome::reject_unauthorized);
-        fire_security(m_session, security_kind::local_crypto_failure);
+        m_events.fire_lifecycle(lifecycle_edge::rejected, handshake_outcome::reject_unauthorized);
+        m_events.fire_security(security_kind::local_crypto_failure);
         m_session.close_for_protocol_error(wire::close_cause::invalid_magic);
     }
 
@@ -105,9 +119,9 @@ public:
     // session, so tear_down's prior-complete guard suppresses disconnected — only rejected fires.
     void on_abort(handshake_outcome reason)
     {
-        fire_lifecycle(m_session, lifecycle_edge::rejected, reason);
+        m_events.fire_lifecycle(lifecycle_edge::rejected, reason);
         if(reason == handshake_outcome::reject_unauthorized)
-            fire_security(m_session, m_negotiator.classify_unauthorized());
+            m_events.fire_security(m_negotiator.classify_unauthorized());
         m_session.close_for_protocol_error(wire::close_cause::invalid_magic);
     }
 
@@ -122,7 +136,8 @@ public:
 
 private:
     session_type &m_session;
-    std::vector<std::byte> &m_payload;
+    control_sender<Policy> &m_sender;
+    session_events<Policy> &m_events;
     const handshake_fsm_config &m_fsm_cfg;
     attach_negotiator<Policy> &m_negotiator;
 
@@ -147,7 +162,7 @@ private:
 
     void on_identity_changed()
     {
-        fire_security(m_session, security_kind::identity_changed);
+        m_events.fire_security(security_kind::identity_changed);
         m_session.close_for_protocol_error(wire::close_cause::invalid_magic);
     }
 };

@@ -101,6 +101,8 @@ public:
     using dispatch_type   = decltype(std::declval<Session &>().dispatch(inspection_access::key()));
     using handshake_type  = decltype(std::declval<Session &>().handshake(inspection_access::key()));
     using lifecycle_type  = decltype(std::declval<Session &>().lifecycle(inspection_access::key()));
+    using events_type     = decltype(std::declval<Session &>().events(inspection_access::key()));
+    using sender_type     = decltype(std::declval<Session &>().sender(inspection_access::key()));
 
     explicit session_view(Session &session) noexcept
             : m_session(session)
@@ -130,6 +132,16 @@ public:
     lifecycle_type lifecycle() const noexcept
     {
         return m_session.lifecycle(inspection_access::key());
+    }
+
+    events_type events() const noexcept
+    {
+        return m_session.events(inspection_access::key());
+    }
+
+    sender_type sender() const noexcept
+    {
+        return m_session.sender(inspection_access::key());
     }
 
 private:

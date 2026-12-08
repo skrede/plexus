@@ -1,10 +1,10 @@
 #ifndef HPP_GUARD_PLEXUS_IO_DETAIL_SESSION_TEARDOWN_H
 #define HPP_GUARD_PLEXUS_IO_DETAIL_SESSION_TEARDOWN_H
 
+#include "plexus/io/detail/session_events.h"
 #include "plexus/io/detail/handshake_driver.h"
 #include "plexus/io/detail/session_lifecycle.h"
 #include "plexus/io/detail/subscribe_tracker.h"
-#include "plexus/io/detail/peer_session_complete.h"
 
 #include "plexus/io/security_event.h"
 #include "plexus/io/lifecycle_event.h"
@@ -38,12 +38,13 @@ class session_teardown
     using channel_type = typename Policy::byte_channel_type;
 
 public:
-    session_teardown(session_type &session, session_lifecycle<Policy> &lifecycle, handshake_driver<Policy> &handshake, subscribe_tracker<Policy> &subscribes,
-                     attach_negotiator<Policy> &negotiator, message_forwarder<Policy> &messages, procedure_forwarder<Policy> &procedures, const std::chrono::nanoseconds &timeout,
-                     channel_type &channel, log::logger &logger)
+    session_teardown(session_type &session, session_lifecycle<Policy> &lifecycle, session_events<Policy> &events, handshake_driver<Policy> &handshake,
+                     subscribe_tracker<Policy> &subscribes, attach_negotiator<Policy> &negotiator, message_forwarder<Policy> &messages, procedure_forwarder<Policy> &procedures,
+                     const std::chrono::nanoseconds &timeout, channel_type &channel, log::logger &logger)
             : m_logger(logger)
             , m_channel(channel)
             , m_session(session)
+            , m_events(events)
             , m_handshake(handshake)
             , m_messages(messages)
             , m_lifecycle(lifecycle)
@@ -72,7 +73,7 @@ public:
         m_handshake.on_torn_down();
         m_channel.close();
         if(was_complete && !m_lifecycle.quiet_teardown)
-            detail::fire_lifecycle(m_session, lifecycle_edge::disconnected);
+            m_events.fire_lifecycle(lifecycle_edge::disconnected);
     }
 
     void tear_down_with_cause(disconnect_cause cause)
@@ -117,7 +118,7 @@ public:
         if(m_lifecycle.torn_down)
             return;
         if(m_negotiator.engaged() && m_lifecycle.forwarders_installed)
-            detail::fire_security(m_session, security_kind::stream_tamper_teardown, security_cause::tag_verify_failed);
+            m_events.fire_security(security_kind::stream_tamper_teardown, security_cause::tag_verify_failed);
         close_for_protocol_error(cause);
     }
 
@@ -125,6 +126,7 @@ private:
     log::logger &m_logger;
     channel_type &m_channel;
     session_type &m_session;
+    session_events<Policy> &m_events;
     handshake_driver<Policy> &m_handshake;
     message_forwarder<Policy> &m_messages;
     session_lifecycle<Policy> &m_lifecycle;

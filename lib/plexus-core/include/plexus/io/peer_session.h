@@ -15,9 +15,10 @@
 #include "plexus/io/procedure_forwarder.h"
 #include "plexus/io/subscribe_retry_options.h"
 
-#include "plexus/io/detail/warn_line.h"
 #include "plexus/io/detail/pending_ops.h"
 #include "plexus/io/detail/session_hooks.h"
+#include "plexus/io/detail/control_sender.h"
+#include "plexus/io/detail/session_events.h"
 #include "plexus/io/detail/session_intake.h"
 #include "plexus/io/detail/engine_internal.h"
 #include "plexus/io/detail/handshake_driver.h"
@@ -26,8 +27,7 @@
 #include "plexus/io/detail/session_teardown.h"
 #include "plexus/io/detail/session_lifecycle.h"
 #include "plexus/io/detail/subscribe_tracker.h"
-#include "plexus/io/detail/peer_session_complete.h"
-#include "plexus/io/detail/peer_session_handshake.h"
+#include "plexus/io/detail/session_establishment.h"
 
 #include "plexus/io/security/attach_policy.h"
 
@@ -49,7 +49,6 @@
 #include <span>
 #include <chrono>
 #include <string>
-#include <vector>
 #include <cstdint>
 #include <utility>
 #include <optional>
@@ -75,16 +74,18 @@ public:
             , m_fsm_cfg(fsm_cfg)
             , m_messages(messages)
             , m_procedures(procedures)
+            , m_sender(m_channel)
             , m_handshake_timeout(handshake_timeout)
             , m_lifecycle(executor)
-            , m_delivery(*this, ctx, messages, procedures, m_payload_scratch, m_lifecycle.last_admitted, logger)
-            , m_handshake(*this, is_inbound_bootstrap, m_negotiator, m_fsm_cfg, m_payload_scratch, m_lifecycle.timer, m_handshake_timeout, m_lifecycle.torn_down, m_lifecycle.session_id,
-                          ctx, m_channel, logger)
-            , m_subscribes(*this, m_lifecycle.torn_down, m_lifecycle.timer, messages, ctx, m_channel, logger)
-            , m_dispatch(*this, ctx, m_delivery, m_subscribes, m_handshake, messages, logger)
-            , m_teardown(*this, m_lifecycle, m_handshake, m_subscribes, m_negotiator, messages, procedures, m_handshake_timeout, m_channel, logger)
-            , m_intake(*this, m_lifecycle, m_teardown, m_handshake, m_subscribes, m_dispatch, m_delivery, m_negotiator, m_channel, m_on_drop_cb)
-            , m_malformed_warning(detail::k_malformed_warning_interval)
+            , m_events(*this, m_lifecycle, ctx, m_channel, logger, m_on_frame_dropped_cb, m_on_lifecycle_cb, m_on_security_cb)
+            , m_delivery(*this, ctx, m_events, m_sender, messages, procedures, m_lifecycle.last_admitted, logger)
+            , m_handshake(*this, is_inbound_bootstrap, m_negotiator, m_fsm_cfg, m_sender, m_events, m_lifecycle.timer, m_handshake_timeout, m_lifecycle.torn_down,
+                          m_lifecycle.session_id, ctx, m_channel, logger)
+            , m_establishment(*this, m_lifecycle, m_events, m_handshake, m_negotiator, messages, ctx)
+            , m_subscribes(*this, m_events, m_establishment, m_lifecycle.torn_down, m_lifecycle.timer, messages, ctx, m_channel, logger)
+            , m_dispatch(*this, ctx, m_events, m_delivery, m_subscribes, m_handshake, messages, procedures, m_fsm_cfg, m_channel, logger)
+            , m_teardown(*this, m_lifecycle, m_events, m_handshake, m_subscribes, m_negotiator, messages, procedures, m_handshake_timeout, m_channel, logger)
+            , m_intake(*this, m_lifecycle, m_events, m_teardown, m_handshake, m_subscribes, m_dispatch, m_delivery, m_negotiator, m_channel, m_on_drop_cb)
             , m_declines_relay(false)
     {
     }
@@ -182,8 +183,8 @@ public:
         wire::heartbeat hb;
         if(m_declines_relay)
             hb.reserved |= wire::k_heartbeat_relay_decline_flag;
-        wire::encode_heartbeat_into(m_payload_scratch, hb);
-        detail::send_control(*this, wire::msg_type::heartbeat);
+        wire::encode_heartbeat_into(m_sender.payload(), hb);
+        m_sender.send(wire::msg_type::heartbeat);
     }
 
     void maybe_fire_ready()
@@ -191,7 +192,7 @@ public:
         if(m_subscribes.idle() && !m_lifecycle.ready_latched_this_cycle)
         {
             m_lifecycle.ready_latched_this_cycle = true;
-            detail::fire_lifecycle(*this, lifecycle_edge::ready);
+            m_events.fire_lifecycle(lifecycle_edge::ready);
         }
     }
 
@@ -282,6 +283,26 @@ public:
         return m_handshake;
     }
 
+    detail::session_events<Policy> &events(plexus::detail::inspection_key) noexcept
+    {
+        return m_events;
+    }
+
+    const detail::session_events<Policy> &events(plexus::detail::inspection_key) const noexcept
+    {
+        return m_events;
+    }
+
+    detail::control_sender<Policy> &sender(plexus::detail::inspection_key) noexcept
+    {
+        return m_sender;
+    }
+
+    const detail::control_sender<Policy> &sender(plexus::detail::inspection_key) const noexcept
+    {
+        return m_sender;
+    }
+
     peer_kind kind(detail::engine_internal_t) const noexcept
     {
         return m_handshake.kind();
@@ -317,6 +338,11 @@ public:
         m_teardown.demote_loser();
     }
 
+    void establish(detail::engine_internal_t)
+    {
+        m_establishment.establish();
+    }
+
 private:
     log::logger &m_logger;
     channel_type &m_channel;
@@ -324,52 +350,19 @@ private:
     handshake_fsm_config m_fsm_cfg;
     message_forwarder<Policy> &m_messages;
     attach_negotiator<Policy> m_negotiator;
-    std::vector<std::byte> m_frame_scratch;
-    std::vector<std::byte> m_payload_scratch;
     procedure_forwarder<Policy> &m_procedures;
+    io::detail::control_sender<Policy> m_sender;
     std::chrono::nanoseconds m_handshake_timeout;
     io::detail::session_lifecycle<Policy> m_lifecycle;
+    io::detail::session_events<Policy> m_events;
     io::detail::inbound_delivery<Policy> m_delivery;
     io::detail::handshake_driver<Policy> m_handshake;
+    io::detail::session_establishment<Policy> m_establishment;
     io::detail::subscribe_tracker<Policy> m_subscribes;
     io::detail::inbound_dispatch<Policy> m_dispatch;
     io::detail::session_teardown<Policy> m_teardown;
     io::detail::session_intake<Policy> m_intake;
-    io::detail::rate_limited_warning<clock_type> m_malformed_warning;
     bool m_declines_relay;
-
-    template<typename S>
-    friend void detail::fold_topic_edge(S &, std::string_view, std::string_view, std::optional<std::uint64_t>, graph::topic_role);
-    template<typename S>
-    friend void detail::on_subscribe_received(S &, std::span<const std::byte>);
-    template<typename S>
-    friend void detail::deliver_forwarded_frame(S &, const node_id &, std::span<const std::byte>);
-    template<typename S>
-    friend bool detail::deliver_forwarded_here(S &, const wire::forwarded_frame &, const wire::frame_header &);
-    template<typename S>
-    friend bool detail::dispatch_forwarded_inner(S &, const wire::forwarded_frame &, const wire::frame_header &);
-    template<typename S>
-    friend void detail::refan_if_pubsub(S &, const wire::forwarded_frame &, const wire::frame_header &);
-    template<typename S>
-    friend void detail::originate_if_pubsub(S &, const wire::frame_header &, std::span<const std::byte>);
-    template<typename S>
-    friend void detail::establish_session(S &);
-    template<typename S>
-    friend void detail::resubscribe_all(S &);
-    template<typename S>
-    friend void detail::redeclare_all(S &);
-    template<typename S>
-    friend void detail::fire_connect_edge(S &);
-    template<typename S>
-    friend void detail::fire_lifecycle(S &, lifecycle_edge, handshake_outcome);
-    template<typename S>
-    friend void detail::fire_security(S &, security_kind, security_cause);
-    template<typename S>
-    friend void detail::send_control(S &, wire::msg_type);
-    template<typename S>
-    friend void detail::report_drop(S &, detail::drop_cause, std::uint64_t);
-    template<typename S>
-    friend void detail::report_malformed(S &);
 };
 
 }

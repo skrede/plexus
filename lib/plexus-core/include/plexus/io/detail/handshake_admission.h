@@ -5,7 +5,6 @@
 #include "plexus/io/detail/session_timer.h"
 #include "plexus/io/detail/engine_internal.h"
 #include "plexus/io/detail/handshake_replies.h"
-#include "plexus/io/detail/peer_session_complete.h"
 
 #include "plexus/io/peer_kind.h"
 #include "plexus/io/peer_context.h"
@@ -97,7 +96,7 @@ public:
         m_timer.cancel();
         if(m_session.admit_refused(m_session.peer_identity(), kind()))
             return m_session.demote_loser(engine_internal_t{});
-        establish_session(m_session);
+        m_session.establish(engine_internal_t{});
     }
 
 private:
@@ -132,7 +131,7 @@ private:
             return result == install_result::no_hook ? m_replies.refuse_posture() : m_replies.refuse_degraded();
         if(held)
             return await_key_confirmation();
-        establish_session(m_session);
+        m_session.establish(engine_internal_t{});
     }
 
     // The expiry is quiet: a rejected edge would name an identity the claimant may have taken from a real peer.

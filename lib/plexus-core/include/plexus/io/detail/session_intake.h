@@ -2,6 +2,7 @@
 #define HPP_GUARD_PLEXUS_IO_DETAIL_SESSION_INTAKE_H
 
 #include "plexus/io/detail/drop_event.h"
+#include "plexus/io/detail/session_events.h"
 #include "plexus/io/detail/handshake_driver.h"
 #include "plexus/io/detail/inbound_delivery.h"
 #include "plexus/io/detail/inbound_dispatch.h"
@@ -44,11 +45,12 @@ class session_intake
     using clock_type   = typename session_lifecycle<Policy>::clock_type;
 
 public:
-    session_intake(session_type &session, session_lifecycle<Policy> &lifecycle, session_teardown<Policy> &teardown, handshake_driver<Policy> &handshake,
+    session_intake(session_type &session, session_lifecycle<Policy> &lifecycle, session_events<Policy> &events, session_teardown<Policy> &teardown, handshake_driver<Policy> &handshake,
                    subscribe_tracker<Policy> &subscribes, inbound_dispatch<Policy> &dispatch, inbound_delivery<Policy> &delivery, attach_negotiator<Policy> &negotiator,
                    channel_type &channel, plexus::detail::move_only_function<void()> &on_drop)
             : m_channel(channel)
             , m_session(session)
+            , m_events(events)
             , m_teardown(teardown)
             , m_dispatch(dispatch)
             , m_delivery(delivery)
@@ -80,20 +82,20 @@ public:
     void receive(std::span<const std::byte> frame)
     {
         if(m_lifecycle.torn_down)
-            return detail::report_drop(m_session, drop_cause::unestablished);
+            return m_events.report_drop(drop_cause::unestablished);
         auto hdr = wire::decode_header(frame);
         if(!hdr)
         {
-            detail::report_malformed(m_session);
+            m_events.report_malformed();
             return m_teardown.close_for_protocol_error(wire::close_cause::invalid_magic);
         }
         m_handshake.confirm_key();
         switch(detail::classify(m_session.is_complete(), hdr->type))
         {
             case gate_verdict::unestablished:
-                return detail::report_drop(m_session, drop_cause::unestablished);
+                return m_events.report_drop(drop_cause::unestablished);
             case gate_verdict::malformed:
-                return detail::report_malformed(m_session);
+                return m_events.report_malformed();
             case gate_verdict::admit:
                 break;
         }
@@ -103,6 +105,7 @@ public:
 private:
     channel_type &m_channel;
     session_type &m_session;
+    session_events<Policy> &m_events;
     session_teardown<Policy> &m_teardown;
     inbound_dispatch<Policy> &m_dispatch;
     inbound_delivery<Policy> &m_delivery;
@@ -135,7 +138,7 @@ private:
     void admit_frame(const wire::frame_header &hdr, std::span<const std::byte> frame)
     {
         if(hdr.session_id != 0 && m_lifecycle.peer_session_id != 0 && hdr.session_id != m_lifecycle.peer_session_id)
-            return detail::report_drop(m_session, drop_cause::foreign_session);
+            return m_events.report_drop(drop_cause::foreign_session);
         note_admitted(hdr);
         m_dispatch.route(frame);
     }

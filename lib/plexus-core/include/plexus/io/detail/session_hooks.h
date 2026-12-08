@@ -152,7 +152,7 @@ public:
     }
 
 protected:
-    // Protected so the detail free functions reach them through the friend grants of the session deriving from this class.
+    // Protected so the session deriving from this class lends them by reference to the parts that fire them.
     plexus::detail::move_only_function<void()> m_on_drop_cb;
     plexus::detail::move_only_function<void(const security_event &)> m_on_security_cb;
     plexus::detail::move_only_function<void(const drop_event &)> m_on_frame_dropped_cb;

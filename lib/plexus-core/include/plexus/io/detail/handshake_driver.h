@@ -2,8 +2,9 @@
 #define HPP_GUARD_PLEXUS_IO_DETAIL_HANDSHAKE_DRIVER_H
 
 #include "plexus/io/detail/session_timer.h"
+#include "plexus/io/detail/control_sender.h"
+#include "plexus/io/detail/session_events.h"
 #include "plexus/io/detail/handshake_replies.h"
-#include "plexus/io/detail/peer_session_gate.h"
 #include "plexus/io/detail/handshake_admission.h"
 
 #include "plexus/io/endpoint.h"
@@ -24,7 +25,6 @@
 
 #include <span>
 #include <chrono>
-#include <vector>
 #include <cstddef>
 #include <cstdint>
 
@@ -45,16 +45,17 @@ class handshake_driver
     using channel_type = typename Policy::byte_channel_type;
 
 public:
-    handshake_driver(session_type &session, bool is_inbound_bootstrap, attach_negotiator<Policy> &negotiator, const handshake_fsm_config &fsm_cfg, std::vector<std::byte> &payload,
-                     session_timer<Policy> &timer, const std::chrono::nanoseconds &timeout, const bool &torn_down, std::uint64_t &session_id, peer_context<Policy> &ctx,
-                     channel_type &channel, log::logger &logger)
+    handshake_driver(session_type &session, bool is_inbound_bootstrap, attach_negotiator<Policy> &negotiator, const handshake_fsm_config &fsm_cfg, control_sender<Policy> &sender,
+                     session_events<Policy> &events, session_timer<Policy> &timer, const std::chrono::nanoseconds &timeout, const bool &torn_down, std::uint64_t &session_id,
+                     peer_context<Policy> &ctx, channel_type &channel, log::logger &logger)
             : m_fsm(fsm_cfg)
             , m_logger(logger)
             , m_torn_down(torn_down)
             , m_channel(channel)
             , m_session(session)
             , m_timer(timer)
-            , m_replies(session, negotiator, fsm_cfg, payload)
+            , m_events(events)
+            , m_replies(session, negotiator, fsm_cfg, sender, events)
             , m_fsm_cfg(fsm_cfg)
             , m_negotiator(negotiator)
             , m_admission(session, is_inbound_bootstrap, m_fsm, m_replies, negotiator, timer, timeout, torn_down, session_id, ctx, channel, logger)
@@ -100,7 +101,7 @@ public:
     {
         auto req = wire::decode_handshake_request(inner);
         if(!req)
-            return report_malformed(m_session);
+            return m_events.report_malformed();
         m_negotiator.assemble(*req, security::attach_role::responder, req->id, m_fsm_cfg.self_id, m_fsm.attach_policy() != nullptr);
         m_negotiator.latch_peer_proof(*req);
         if(m_negotiator.posture_mismatched(*req))
@@ -114,7 +115,7 @@ public:
     {
         auto resp = wire::decode_handshake_response(inner);
         if(!resp)
-            return report_malformed(m_session);
+            return m_events.report_malformed();
         m_negotiator.assemble(*resp, security::attach_role::initiator, resp->id, m_fsm_cfg.self_id, m_fsm.attach_policy() != nullptr);
         m_negotiator.latch_peer_proof(*resp);
         if(m_negotiator.posture_mismatched(*resp))
@@ -131,6 +132,7 @@ private:
     channel_type &m_channel;
     session_type &m_session;
     session_timer<Policy> &m_timer;
+    session_events<Policy> &m_events;
     handshake_replies<Policy> m_replies;
     const handshake_fsm_config &m_fsm_cfg;
     attach_negotiator<Policy> &m_negotiator;

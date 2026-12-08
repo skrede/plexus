@@ -1,10 +1,6 @@
 #ifndef HPP_GUARD_PLEXUS_IO_DETAIL_PEER_SESSION_GATE_H
 #define HPP_GUARD_PLEXUS_IO_DETAIL_PEER_SESSION_GATE_H
 
-#include "plexus/io/detail/drop_event.h"
-
-#include "plexus/io/locality.h"
-
 #include "plexus/wire/frame.h"
 
 #include <cstdint>
@@ -49,20 +45,6 @@ constexpr gate_verdict classify(bool complete, wire::msg_type type) noexcept
             return gate_verdict::malformed;
     }
     return gate_verdict::malformed;
-}
-
-template<typename Session>
-void report_drop(Session &s, drop_cause cause, std::uint64_t topic_hash = 0)
-{
-    if(s.m_on_frame_dropped_cb)
-        s.m_on_frame_dropped_cb(drop_event{cause, tier_of(s.m_channel.remote_endpoint().scheme), 0, topic_hash, s.m_ctx.peer_id, 1});
-}
-
-template<typename Session>
-void report_malformed(Session &s)
-{
-    report_drop(s, drop_cause::malformed);
-    s.m_malformed_warning.note(s.m_logger, "plexus: peer_session malformed_frame", Session::clock_type::now());
 }
 
 }

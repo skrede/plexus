@@ -2,10 +2,11 @@
 #define HPP_GUARD_PLEXUS_IO_DETAIL_INBOUND_DELIVERY_H
 
 #include "plexus/io/detail/drop_event.h"
+#include "plexus/io/detail/control_sender.h"
+#include "plexus/io/detail/session_events.h"
 #include "plexus/io/detail/forwarder_deliver.h"
 #include "plexus/io/detail/peer_session_gate.h"
 #include "plexus/io/detail/unsolicited_resend.h"
-#include "plexus/io/detail/peer_session_handshake.h"
 
 #include "plexus/io/locality.h"
 #include "plexus/io/message_info.h"
@@ -25,7 +26,6 @@
 
 #include <span>
 #include <string>
-#include <vector>
 #include <cstddef>
 #include <cstdint>
 
@@ -49,8 +49,8 @@ class inbound_delivery
     using rpc_peer_type = typename procedure_forwarder<Policy>::peer;
 
 public:
-    inbound_delivery(session_type &session, peer_context<Policy> &ctx, message_forwarder<Policy> &messages, procedure_forwarder<Policy> &procedures, std::vector<std::byte> &payload,
-                     time_point &last_admitted, log::logger &logger)
+    inbound_delivery(session_type &session, peer_context<Policy> &ctx, session_events<Policy> &events, control_sender<Policy> &sender, message_forwarder<Policy> &messages,
+                     procedure_forwarder<Policy> &procedures, time_point &last_admitted, log::logger &logger)
             : m_logger(logger)
             , m_session(session)
             , m_msg_peer{*ctx.channel, ctx.node_name}
@@ -58,7 +58,8 @@ public:
             , m_from_intra_process(tier_of(ctx.channel->remote_endpoint().scheme) == locality::process)
             , m_ctx(ctx)
             , m_last_admitted(last_admitted)
-            , m_payload(payload)
+            , m_sender(sender)
+            , m_events(events)
             , m_messages(messages)
             , m_procedures(procedures)
             , m_unsolicited()
@@ -100,7 +101,7 @@ public:
         if(outcome.verdict == deliver_verdict::unsolicited)
             note_unsolicited(outcome.topic_hash);
         if(outcome.verdict == deliver_verdict::duplicate)
-            detail::report_drop(m_session, drop_cause::replay, outcome.topic_hash);
+            m_events.report_drop(drop_cause::replay, outcome.topic_hash);
         return outcome.verdict;
     }
 
@@ -121,13 +122,13 @@ public:
     void deliver_request(std::span<const std::byte> inner)
     {
         if(!m_procedures.deliver_request(m_rpc_peer, inner, m_session.session_id()))
-            report_malformed(m_session);
+            m_events.report_malformed();
     }
 
     void deliver_response(std::span<const std::byte> inner)
     {
         if(!m_procedures.deliver_response(m_rpc_peer, inner))
-            report_malformed(m_session);
+            m_events.report_malformed();
     }
 
     // Every path releases the carrier reference the channel delivered: an unresolvable hash is
@@ -136,7 +137,7 @@ public:
     {
         if(detail::classify(m_session.is_complete(), wire::msg_type::unidirectional) != gate_verdict::admit)
         {
-            detail::report_drop(m_session, drop_cause::unestablished, c.topic_hash);
+            m_events.report_drop(drop_cause::unestablished, c.topic_hash);
             return release(c);
         }
         m_last_admitted = clock_type::now();
@@ -158,7 +159,8 @@ private:
     bool m_from_intra_process;
     peer_context<Policy> &m_ctx;
     time_point &m_last_admitted;
-    std::vector<std::byte> &m_payload;
+    control_sender<Policy> &m_sender;
+    session_events<Policy> &m_events;
     message_forwarder<Policy> &m_messages;
     procedure_forwarder<Policy> &m_procedures;
     unsolicited_resend<clock_type> m_unsolicited;
@@ -180,10 +182,10 @@ private:
         if(m_unsolicited.due(topic_hash, clock_type::now()))
         {
             const auto req = wire::encode_unsubscribe_request({.topic_hash = topic_hash});
-            m_payload.assign(req.begin(), req.end());
-            send_control(m_session, wire::msg_type::unsubscribe);
+            m_sender.payload().assign(req.begin(), req.end());
+            m_sender.send(wire::msg_type::unsubscribe);
         }
-        report_drop(m_session, drop_cause::unsolicited, topic_hash);
+        m_events.report_drop(drop_cause::unsolicited, topic_hash);
     }
 };
 
