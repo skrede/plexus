@@ -1,0 +1,67 @@
+#ifndef HPP_GUARD_PLEXUS_IO_DETAIL_SLOT_STATE_H
+#define HPP_GUARD_PLEXUS_IO_DETAIL_SLOT_STATE_H
+
+#include "plexus/io/detail/pending_ops.h"
+#include "plexus/io/detail/channel_graveyard.h"
+
+#include "plexus/io/endpoint.h"
+#include "plexus/io/reconnect.h"
+#include "plexus/io/peer_context.h"
+#include "plexus/io/peer_session.h"
+#include "plexus/io/session_build_context.h"
+
+#include "plexus/node_id.h"
+
+#include <memory>
+#include <string>
+#include <optional>
+
+namespace plexus::io::detail {
+
+// The member order encodes the destruction discipline: session is destroyed first, so the record (whose channel/epoch
+// it borrows), the retired cell and the driver outlive every incarnation. A rebuild waits in parked until the old
+// session's waits have completed and retired is empty. posts counts the resumes queued against the slot, so an erase
+// waits until none is queued.
+template<typename Policy, typename Transport, typename Clock>
+struct slot_state
+{
+    using channel_type = typename Policy::byte_channel_type;
+
+    slot_state(Transport &transport, session_build_context<Policy> &build, const node_id &id, const endpoint &ep, const std::string &node_name)
+            : record()
+            , retired()
+            , driver(transport, build.executor, build.redial, ep, build.redial_seed)
+            , posts()
+            , parked()
+            , session()
+    {
+        record.peer_id       = id;
+        record.node_name     = node_name;
+        record.dial_endpoint = ep;
+    }
+
+    // A slot whose driver is closed and which holds no complete session serves nobody; it only waits for its erase.
+    bool out_of_service()
+    {
+        return driver.pending().closing() && !(session && session->is_complete());
+    }
+
+    // A slot in service with nothing pending reaches its peer again only when a reach restarts it, so an accepted
+    // session from that peer takes its key.
+    bool idle()
+    {
+        auto &ops = driver.pending();
+        return !ops.closing() && !driver.dialing() && ops.count() == 0 && (!session || session->pending().closing());
+    }
+
+    peer_context<Policy> record;
+    channel_graveyard<channel_type, 1> retired;
+    reconnect<Policy, Transport, Clock> driver;
+    pending_ops posts;
+    std::unique_ptr<channel_type> parked;
+    std::optional<peer_session<Policy>> session;
+};
+
+}
+
+#endif
