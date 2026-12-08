@@ -19,16 +19,23 @@
 #include "plexus/io/message_info.h"
 #include "plexus/io/endpoint_seam.h"
 #include "plexus/io/handshake_fsm.h"
+#include "plexus/io/route_options.h"
 #include "plexus/io/object_carrier.h"
 #include "plexus/io/routing_engine.h"
 #include "plexus/io/subscriber_qos.h"
 #include "plexus/io/upgrade_channel.h"
 #include "plexus/io/transport_backend.h"
+#include "plexus/io/observation_events.h"
+#include "plexus/io/same_host_geometry.h"
 #include "plexus/io/transport_selector.h"
+#include "plexus/io/peer_report_emitter.h"
 #include "plexus/io/intra_node_transport.h"
 #include "plexus/io/multiplexing_transport.h"
 #include "plexus/io/polymorphic_byte_channel.h"
 #include "plexus/io/process_loopback_channel.h"
+
+#include "plexus/io/detail/pending_ops.h"
+#include "plexus/io/detail/close_notification.h"
 
 #include "plexus/log/logger.h"
 
@@ -40,9 +47,10 @@
 
 #include "plexus/match/key_pattern.h"
 
+#include "plexus/wire/frame_codec.h"
+
 #include "plexus/detail/compat.h"
 #include "plexus/detail/node_rpc.h"
-#include "plexus/detail/node_close.h"
 #include "plexus/detail/self_route.h"
 #include "plexus/detail/graph_sweep.h"
 #include "plexus/detail/address_parse.h"
@@ -56,10 +64,8 @@
 #include "plexus/detail/function_traits.h"
 #include "plexus/detail/call_origination.h"
 #include "plexus/detail/discovery_binding.h"
-#include "plexus/detail/node_relay_posture.h"
 #include "plexus/detail/node_subscriptions.h"
 #include "plexus/detail/node_upgrade_wiring.h"
-#include "plexus/detail/node_object_dispatch.h"
 #include "plexus/detail/node_options_resolve.h"
 
 #include <span>
@@ -249,11 +255,11 @@ public:
         // The routes are installed and the card advertised synchronously in the ctor turn, before
         // any session is built (the set-before-listen contract).
         m_engine.on_message_route([this](std::string_view fqn, std::span<const std::byte> bytes, const io::message_info &info) { dispatch_message(fqn, bytes, info); });
-        m_engine.on_object_route([this](std::string_view fqn, const io::object_carrier &carrier) { detail::dispatch_object(*this, fqn, carrier); });
+        m_engine.on_object_route([this](std::string_view fqn, const io::object_carrier &carrier) { dispatch_object(fqn, carrier); });
         m_engine.add_observer(m_peer_watch);
         m_security.install(m_engine, opts);
         m_discovery.start();
-        detail::install_upgrade_coordinator(*this, opts.report.universe);
+        install_upgrade_coordinator(opts.report.universe);
         install_self_loopback();
         m_engine.capture().set_default(opts.capture.to_rule());
         m_engine.post_participant({io::participant_edge::created, m_id});
@@ -277,16 +283,16 @@ public:
         try
         {
             if(!m_engine.closing())
-                detail::post_destroyed_edge(*this);
+                post_destroyed_edge();
         }
         catch(...)
         {
         }
 #else
         if(!m_engine.closing())
-            detail::post_destroyed_edge(*this);
+            post_destroyed_edge();
 #endif
-        detail::withdraw_fallback_counting(*this);
+        withdraw_fallback_counting();
     }
 
     // Withdraws the node from discovery and closes every session, channel, transport, timer and pending call it holds
@@ -294,7 +300,7 @@ public:
     void close()
     {
         affine("close");
-        detail::close_node(*this);
+        close_node();
     }
 
     // A handler installed after the node settled is posted when installed; a delivered notification never repeats.
@@ -302,7 +308,7 @@ public:
     {
         affine("on_closed");
         m_close_notification.install(std::move(cb));
-        detail::notify_node_closed(*this);
+        notify_node_closed();
     }
 
     // An advertised listen requires an EXPLICIT port ("host:port"): a port-0 auto-assign cannot be
@@ -428,8 +434,8 @@ public:
     relay_posture self_check() const
     {
         affine("self_check");
-        const relay_posture posture = detail::compute_relay_posture(*this);
-        detail::disclose_relay_posture_once(*this, posture);
+        const relay_posture posture = compute_relay_posture();
+        disclose_relay_posture_once(posture);
         return posture;
     }
 
@@ -580,6 +586,10 @@ private:
 
     using registration_id = std::uint64_t;
 
+    // The route count at which a leaf's via-relay reach is first disclosed: a value of 1
+    // discloses any relayed reach.
+    static constexpr std::size_t k_relay_routes_disclosure_threshold = 1;
+
     plexus::node_id m_id;
     executor_type m_executor;
     // Declared immediately ABOVE m_logger so it is fully constructed before resolve_logger binds
@@ -648,7 +658,7 @@ private:
         if(capture)
             m_engine.capture().set_topic(wire::fqn_topic_hash(fqn), *capture);
         m_engine.coordinator().set_topic_hint(fqn, qos.dispatch);
-        detail::provision_same_host_ring(*this, fqn, subscriber_effective_bytes(qos), std::nullopt);
+        provision_same_host_ring(fqn, subscriber_effective_bytes(qos), std::nullopt);
         m_engine.note_local_topic(fqn, type_name, type_id, graph::topic_role::subscriber);
         m_engine.post_endpoint(fqn, {io::endpoint_edge::subscriber_registered, wire::fqn_topic_hash(fqn), type_id});
         m_discovery.for_each_demand_target([&](const plexus::node_id &peer)
@@ -685,7 +695,7 @@ private:
         m_engine.capture().declare_topic(wire::fqn_topic_hash(fqn), capture);
         m_engine.post_endpoint(fqn, {io::endpoint_edge::publisher_declared, wire::fqn_topic_hash(fqn), type_id, type_name, schema_hint});
         const std::size_t effective_bytes = io::effective_max(qos, m_max_message_bytes);
-        detail::provision_same_host_ring(*this, fqn, effective_bytes, geometry);
+        provision_same_host_ring(fqn, effective_bytes, geometry);
         m_engine.coordinator().set_topic_hint(fqn, qos.dispatch);
         m_presence.note_publisher(m_engine, fqn, type_name, type_id);
         if constexpr(k_has_shm_self_carrier)
@@ -718,6 +728,51 @@ private:
                 sub.cb(bytes, info);
     }
 
+    // reception / reception_read are threaded by reference so the receive clock is read once on
+    // first need and shared across the fan; a subscriber wanting no info gets a 0 stamp.
+    static io::message_info object_info_for(const subscription &sub, const io::object_carrier &carrier, std::uint64_t &reception, bool &reception_read)
+    {
+        io::message_info info{};
+        info.publication_sequence = carrier.sequence;
+        info.from_intra_process   = true;
+        if(sub.qos.wants_message_info)
+        {
+            if(!reception_read)
+            {
+                reception      = wire::now_timestamp_ns();
+                reception_read = true;
+            }
+            info.source_timestamp    = carrier.source_timestamp;
+            info.reception_timestamp = reception;
+        }
+        return info;
+    }
+
+    // A native_key MATCH dispatches the concrete T for the callback's duration only (the session
+    // releases the slot right after); a MISMATCH is counted and warn-and-dropped, never a cast.
+    void dispatch_object(std::string_view fqn, const io::object_carrier &carrier)
+    {
+        detail::subscription_table::dispatch_guard guard{m_subscriptions};
+
+        // The receive clock is read at most once, and only if a matching subscriber wants
+        // message_info.
+        std::uint64_t reception = 0;
+        bool reception_read     = false;
+
+        for(auto &[rid, sub] : m_subscriptions.entries())
+        {
+            if(sub.fqn != fqn || sub.obj.native_key == nullptr || m_subscriptions.pending_removed(rid))
+                continue;
+            if(sub.obj.native_key != carrier.native_key)
+            {
+                ++m_object_dispatch_mismatch;
+                m_logger.warn("plexus: node object_native_key_mismatch");
+                continue;
+            }
+            sub.obj.dispatch(carrier, object_info_for(sub, carrier, reception, reception_read));
+        }
+    }
+
     void install_self_loopback()
     {
         if constexpr(k_has_self_loopback)
@@ -731,7 +786,7 @@ private:
     {
         const std::string_view fqn = m_engine.messages().fqn_for(carrier.topic_hash);
         if(!fqn.empty())
-            detail::dispatch_object(*this, fqn, carrier);
+            dispatch_object(fqn, carrier);
     }
 
     // The bytes self-route: strip the frame header off the posted frame and route the inner through
@@ -812,14 +867,14 @@ private:
     std::shared_ptr<void> mint_self_reader(const std::string &fqn)
     {
         std::shared_ptr<void> reader;
-        detail::for_each_shm_member(*this,
-                                    [&](auto &m)
-                                    {
-                                        auto held = m.mint_receive_companion(fqn, m.self_id(), [this, fqn] { m_self_route.teardown(m_engine, fqn); });
-                                        if(held)
-                                            held->resume([this, fqn](std::span<const std::byte> framed) { self_carrier_bytes(fqn, framed); });
-                                        reader = std::shared_ptr<void>{std::move(held)};
-                                    });
+        for_each_shm_member(
+                [&](auto &m)
+                {
+                    auto held = m.mint_receive_companion(fqn, m.self_id(), [this, fqn] { m_self_route.teardown(m_engine, fqn); });
+                    if(held)
+                        held->resume([this, fqn](std::span<const std::byte> framed) { self_carrier_bytes(fqn, framed); });
+                    reader = std::shared_ptr<void>{std::move(held)};
+                });
         return reader;
     }
 
@@ -842,6 +897,54 @@ private:
             m_engine.messages().deliver(self, inner, info, m_id, has_source_identity,
                                         [this](std::string_view fqn, std::span<const std::byte> data, const io::message_info &mi) { dispatch_message(fqn, data, mi); });
         }
+    }
+
+    // The if-constexpr capability check makes a composition with no shm member a compile-time no-op.
+    template<typename F>
+    void for_each_shm_member(F &&fn)
+    {
+        if constexpr(std::tuple_size_v<transport_tuple> == 1)
+        {
+            if constexpr(detail::member_has_shm_ring<engine_transport>)
+                fn(m_leaf);
+        }
+        else
+        {
+            m_leaf.for_each_member(
+                    [&](auto &m)
+                    {
+                        using M = std::remove_reference_t<decltype(m)>;
+                        if constexpr(detail::member_has_shm_ring<M>)
+                            fn(m);
+                    });
+        }
+    }
+
+    // An absent per-topic override resolves to each shm member's own default_geometry(); a composition with no shm member
+    // is a no-op.
+    void provision_same_host_ring(std::string_view fqn, std::size_t effective_bytes, std::optional<io::same_host_geometry> geometry)
+    {
+        std::string key{fqn};
+        for_each_shm_member([&](auto &m) { m.set_topic_geometry(key, effective_bytes, geometry.value_or(m.default_geometry())); });
+    }
+
+    // Each shm member learns the node's id and universe before any ring is minted. No shm member is inert: no gate and no
+    // policy installed.
+    void install_upgrade_coordinator(std::uint32_t universe)
+    {
+        for_each_shm_member(
+                [this, universe](auto &m)
+                {
+                    m.bind_node(m_id, universe);
+                    m_engine.coordinator().on_policy(m.upgrade_policy());
+                    detail::install_same_host_upgrade(m_engine, m);
+                });
+    }
+
+    // A member may outlive the node, so the node withdraws the counting its registry reports into before the engine goes.
+    void withdraw_fallback_counting()
+    {
+        for_each_shm_member([](auto &m) { m.registry().on_fallback(nullptr); });
     }
 
     // Each verb is a captureless static lambda (a plain fn-ptr, zero alloc) recovering the node through affine() and
@@ -895,26 +998,85 @@ private:
             return m_glue;
     }
 
-    template<typename N, typename F>
-    friend void detail::for_each_shm_member(N &, F &&);
-    template<typename N>
-    friend void detail::install_upgrade_coordinator(N &, std::uint32_t);
-    template<typename N>
-    friend void detail::dispatch_object(N &, std::string_view, const io::object_carrier &);
-    template<typename N>
-    friend void detail::post_destroyed_edge(N &);
-    template<typename N>
-    friend void detail::close_node(N &);
-    template<typename N>
-    friend void detail::close_self_route(N &);
-    template<typename N>
-    friend void detail::notify_node_closed(N &);
-    template<typename N>
-    friend std::size_t detail::count_routes_via_relays(const N &);
-    template<typename N>
-    friend relay_posture detail::compute_relay_posture(const N &);
-    template<typename N>
-    friend void detail::disclose_relay_posture_once(const N &, const relay_posture &);
+    // The peer watcher is deregistered first, so the destroyed edge's observer snapshot (captured in place of the engine,
+    // which may be destroyed before the executor runs the closure) holds only externally-owned observers.
+    void post_destroyed_edge()
+    {
+        m_engine.remove_observer(m_peer_watch);
+        m_engine.post_participant_teardown({io::participant_edge::destroyed, m_id});
+    }
+
+    void notify_node_closed()
+    {
+        if(m_ops.settled())
+            m_close_notification.notify([this](auto notify) { policy_type::post(m_executor, std::move(notify)); });
+    }
+
+    void close_self_route()
+    {
+        m_self_route.close(m_engine, m_ops);
+    }
+
+    // The sequence is itself one operation of the node, so the node settles only after it and after its engine and self
+    // channel have; a callback that closes again finds the node closing.
+    void close_node()
+    {
+        if(m_ops.closing())
+            return;
+        m_ops.begin();
+        m_ops.close();
+        m_ops.on_settled([this] { notify_node_closed(); });
+        m_discovery.stop();
+        post_destroyed_edge();
+        close_self_route();
+        io::detail::hold_until_settled(m_ops, m_engine.pending());
+        m_engine.close();
+        m_ops.end();
+    }
+
+    std::size_t count_routes_via_relays() const
+    {
+        std::size_t via = 0;
+        m_engine.known().for_each_candidate(
+                [&](const plexus::node_id &id, const graph::route &reach, const graph::provenance &)
+                {
+                    if(reach.via.has_value() && id != m_id)
+                        ++via;
+                });
+        return via;
+    }
+
+    relay_posture compute_relay_posture() const
+    {
+        relay_posture posture{};
+        if constexpr(!std::is_same_v<typename engine_type::peer_report_emitter_type, io::null_peer_report_emitter>)
+        {
+            posture.offering_relay   = true;
+            posture.reported_origins = m_engine.reported_origin_count();
+        }
+        posture.routes_via_relays = count_routes_via_relays();
+        posture.declining         = m_engine.route_opts().usage == io::route_usage::never;
+        return posture;
+    }
+
+    static std::string_view relay_posture_line(const relay_posture &posture) noexcept
+    {
+        if(posture.offering_relay)
+            return "plexus: node offers a cooperative relay path for its reported origins (self_check)";
+        if(posture.declining)
+            return "plexus: node cooperatively declines relayed use — a request to peers, not a security boundary (self_check)";
+        return "plexus: node reaches one or more destinations via a relay (self_check)";
+    }
+
+    void disclose_relay_posture_once(const relay_posture &posture) const
+    {
+        if(m_relay_posture_warned)
+            return;
+        if(!posture.offering_relay && posture.routes_via_relays < k_relay_routes_disclosure_threshold && !posture.declining)
+            return;
+        m_logger.warn(relay_posture_line(posture));
+        m_relay_posture_warned = true;
+    }
 };
 
 // Transitional: every existing plexus::node<...> spelling migrates onto basic_node through this
