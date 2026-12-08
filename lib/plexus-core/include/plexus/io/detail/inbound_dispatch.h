@@ -1,12 +1,12 @@
 #ifndef HPP_GUARD_PLEXUS_IO_DETAIL_INBOUND_DISPATCH_H
 #define HPP_GUARD_PLEXUS_IO_DETAIL_INBOUND_DISPATCH_H
 
+#include "plexus/io/detail/handshake_driver.h"
 #include "plexus/io/detail/inbound_delivery.h"
 #include "plexus/io/detail/forwarder_deliver.h"
 #include "plexus/io/detail/peer_session_gate.h"
 #include "plexus/io/detail/subscribe_tracker.h"
 #include "plexus/io/detail/peer_session_control.h"
-#include "plexus/io/detail/peer_session_consumers.h"
 #include "plexus/io/detail/peer_session_originate.h"
 
 #include "plexus/io/frame_router.h"
@@ -39,12 +39,13 @@ class inbound_dispatch
     using session_type = peer_session<Policy>;
 
 public:
-    inbound_dispatch(session_type &session, peer_context<Policy> &ctx, inbound_delivery<Policy> &delivery, subscribe_tracker<Policy> &subscribes, message_forwarder<Policy> &messages,
-                     log::logger &logger)
+    inbound_dispatch(session_type &session, peer_context<Policy> &ctx, inbound_delivery<Policy> &delivery, subscribe_tracker<Policy> &subscribes, handshake_driver<Policy> &handshake,
+                     message_forwarder<Policy> &messages, log::logger &logger)
             : m_router(logger)
             , m_session(session)
             , m_ctx(ctx)
             , m_delivery(delivery)
+            , m_handshake(handshake)
             , m_messages(messages)
             , m_subscribes(subscribes)
     {
@@ -73,13 +74,14 @@ private:
     session_type &m_session;
     peer_context<Policy> &m_ctx;
     inbound_delivery<Policy> &m_delivery;
+    handshake_driver<Policy> &m_handshake;
     message_forwarder<Policy> &m_messages;
     subscribe_tracker<Policy> &m_subscribes;
 
     void register_handshake_consumers()
     {
-        m_router.on_handshake_req([this](std::span<const std::byte> inner) { on_handshake_request_received(m_session, inner); });
-        m_router.on_handshake_resp([this](std::span<const std::byte> inner) { on_handshake_response_received(m_session, inner); });
+        m_router.on_handshake_req([this](std::span<const std::byte> inner) { m_handshake.on_request(inner); });
+        m_router.on_handshake_resp([this](std::span<const std::byte> inner) { m_handshake.on_response(inner); });
     }
 
     void register_data_consumers()

@@ -4,12 +4,9 @@
 #include "plexus/io/detail/peer_session_gate.h"
 #include "plexus/io/detail/peer_session_complete.h"
 
-#include "plexus/io/endpoint.h"
-#include "plexus/io/peer_kind.h"
 #include "plexus/io/security_event.h"
 #include "plexus/io/lifecycle_event.h"
 #include "plexus/io/disconnect_cause.h"
-#include "plexus/io/handshake_protocol.h"
 
 #include "plexus/wire/frame.h"
 #include "plexus/wire/close_cause.h"
@@ -22,9 +19,6 @@
 namespace plexus::io::detail {
 
 template<typename Session>
-void confirm_key(Session &s);
-
-template<typename Session>
 void tear_down_session(Session &s)
 {
     const bool was_complete = s.m_forwarders_installed;
@@ -34,11 +28,10 @@ void tear_down_session(Session &s)
     s.m_messages.detach_all(s.msg_peer());
     s.m_procedures.detach_all(s.rpc_peer());
     s.m_peer_session_id          = 0;
-    s.m_key_unconfirmed          = false;
     s.m_forwarders_installed     = false;
     s.m_ready_latched_this_cycle = false;
     s.m_subscribes.reset();
-    s.m_fsm.on_torn_down();
+    s.m_handshake.on_torn_down();
     s.m_channel.close();
     if(was_complete && !s.m_quiet_teardown)
         detail::fire_lifecycle(s, lifecycle_edge::disconnected);
@@ -142,7 +135,7 @@ void receive_frame(Session &s, std::span<const std::byte> frame)
         detail::report_malformed(s);
         return close_for_protocol_error(s, wire::close_cause::invalid_magic);
     }
-    detail::confirm_key(s);
+    s.m_handshake.confirm_key();
     switch(detail::classify(s.is_complete(), hdr->type))
     {
         case gate_verdict::unestablished:
@@ -153,28 +146,6 @@ void receive_frame(Session &s, std::span<const std::byte> frame)
             break;
     }
     detail::admit_frame(s, *hdr, frame);
-}
-
-template<typename Session>
-void arm_handshake_timer(Session &s)
-{
-    s.m_session_timer.arm(s.m_handshake_timeout,
-                          [&s]
-                          {
-                              if(s.m_torn_down)
-                                  return;
-                              const auto step = s.m_fsm.on_timeout();
-                              // An accepted session still waiting for its request is aborted as an expired dial is, unless its link is
-                              // point-to-point: that listen delivered the only channel, so it waits for its dialer.
-                              if(step.action == fsm_action::none && session_kind(s) == peer_kind::accepted && !s.is_complete() &&
-                                 !point_to_point_scheme(s.m_channel.remote_endpoint().scheme))
-                                  return detail::on_abort(s, handshake_outcome::none);
-                              detail::execute(s, step);
-                              // A bounded handshake re-send keeps the window open: re-arm here so a subsequent
-                              // loss is also bounded. arm_handshake_timer stays the single source of the window.
-                              if(step.action == fsm_action::send_request)
-                                  arm_handshake_timer(s);
-                          });
 }
 
 }

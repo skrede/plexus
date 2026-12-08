@@ -5,7 +5,7 @@
 #include "plexus/io/endpoint.h"
 #include "plexus/io/peer_kind.h"
 
-#include "plexus/io/detail/peer_session_complete.h"
+#include "plexus/testing/inspect.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -19,7 +19,7 @@ namespace {
 bool holds_kind(idle_pair &net, plexus::io::peer_kind kind)
 {
     auto *s = net.a.session_for(net.id_b);
-    return s != nullptr && s->is_complete() && plexus::io::detail::session_kind(*s) == kind;
+    return s != nullptr && s->is_complete() && plexus::testing::inspect(*s).handshake().kind() == kind;
 }
 
 void check_accepted_holds_key(idle_pair &net)

@@ -47,12 +47,7 @@ void start_session(Session &s)
     s.m_negotiator.prime();
     wire_channel_seams(s);
     s.m_dispatch.register_session_consumers();
-    detail::arm_handshake_timer(s);
-    if(!s.m_is_inbound_bootstrap)
-    {
-        detail::execute(s, s.m_fsm.on_dial_started());
-        detail::execute(s, s.m_fsm.on_outbound_connected());
-    }
+    s.m_handshake.start();
 }
 
 }

@@ -2,8 +2,8 @@
 #define HPP_GUARD_PLEXUS_IO_DETAIL_SLOT_IDENTITY_H
 
 #include "plexus/io/detail/slot_state.h"
+#include "plexus/io/detail/engine_internal.h"
 #include "plexus/io/detail/peer_session_dedup.h"
-#include "plexus/io/detail/peer_session_complete.h"
 #include "plexus/io/detail/peer_session_lifecycle.h"
 
 #include "plexus/io/node_name.h"
@@ -47,7 +47,7 @@ public:
         m_state.record.peer_id   = id;
         m_state.record.node_name = node_name_of(id);
         if(m_state.session)
-            detail::adopt_peer_name(*m_state.session, m_state.record.node_name);
+            m_state.session->adopt_peer_name(engine_internal_t{}, m_state.record.node_name);
     }
 
     // A dialed slot whose peer proved an identity other than its card's leaves service and releases its endpoint to
@@ -91,7 +91,7 @@ public:
     {
         if(!m_state.session || !m_state.session->is_complete())
             return;
-        const peer_kind kind = detail::session_kind(*m_state.session);
+        const peer_kind kind = m_state.session->kind(engine_internal_t{});
         if(close_if_superseded(kind))
             return;
         detail::tear_down_with_cause(*m_state.session, cause);
@@ -133,7 +133,7 @@ private:
     // older is what a restarted peer left behind, or a second dial that reached the same host.
     bool newcomer_survives(slot_type &incumbent, const node_id &proven, peer_kind kind)
     {
-        const bool crossed   = detail::session_kind(*incumbent.session()) != kind;
+        const bool crossed   = incumbent.session()->kind(engine_internal_t{}) != kind;
         const peer_kind kept = crossed ? detail::kept_kind(m_build.fsm_cfg.self_id, proven) : kind;
         detail::warn_resolution(m_build.logger, proven, kept, crossed);
         if(kept != kind)

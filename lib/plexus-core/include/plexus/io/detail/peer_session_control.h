@@ -34,7 +34,7 @@ namespace plexus::io::detail {
 template<typename Session>
 void fold_topic_edge(Session &s, std::string_view topic, std::string_view type_name, std::optional<std::uint64_t> type_id, graph::topic_role role)
 {
-    s.m_messages.note_topic_edge(graph::topic_edge{s.m_fsm.last_seen_peer_id(), topic, type_name, type_id, role});
+    s.m_messages.note_topic_edge(graph::topic_edge{s.peer_identity(), topic, type_name, type_id, role});
 }
 
 // The three wire states collapse to the schema's reserved optional: no assertion is nullopt, and a

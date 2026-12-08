@@ -6,7 +6,7 @@
 #include "plexus/io/liveness_event.h"
 #include "plexus/io/subscriber_qos.h"
 
-#include "plexus/io/detail/peer_session_complete.h"
+#include "plexus/testing/inspect.h"
 
 #include "plexus/node_id.h"
 
@@ -70,7 +70,7 @@ std::optional<peer_kind> kept_kind_of(engine &e, const node_id &proven)
                 if(s.peer_identity() != proven)
                     return;
                 ++n;
-                kind = plexus::io::detail::session_kind(s);
+                kind = plexus::testing::inspect(s).handshake().kind();
             });
     return n == 1 ? kind : std::nullopt;
 }

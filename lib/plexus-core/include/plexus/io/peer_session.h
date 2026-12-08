@@ -4,7 +4,6 @@
 #include "plexus/io/io_error.h"
 #include "plexus/io/peer_kind.h"
 #include "plexus/io/peer_context.h"
-#include "plexus/io/handshake_fsm.h"
 #include "plexus/io/security_seam.h"
 #include "plexus/io/security_event.h"
 #include "plexus/io/lifecycle_event.h"
@@ -20,11 +19,12 @@
 #include "plexus/io/detail/pending_ops.h"
 #include "plexus/io/detail/session_hooks.h"
 #include "plexus/io/detail/session_timer.h"
+#include "plexus/io/detail/engine_internal.h"
+#include "plexus/io/detail/handshake_driver.h"
 #include "plexus/io/detail/inbound_delivery.h"
 #include "plexus/io/detail/inbound_dispatch.h"
 #include "plexus/io/detail/subscribe_tracker.h"
 #include "plexus/io/detail/peer_session_start.h"
-#include "plexus/io/detail/peer_session_confirm.h"
 #include "plexus/io/detail/peer_session_complete.h"
 #include "plexus/io/detail/peer_session_handshake.h"
 #include "plexus/io/detail/peer_session_lifecycle.h"
@@ -70,14 +70,11 @@ public:
     peer_session(peer_context<Policy> &ctx, executor_type executor, const handshake_fsm_config &fsm_cfg, std::chrono::nanoseconds handshake_timeout, message_forwarder<Policy> &messages,
                  procedure_forwarder<Policy> &procedures, bool is_inbound_bootstrap, log::logger &logger)
             : m_torn_down(false)
-            , m_fsm(fsm_cfg)
             , m_quiet_teardown(false)
             , m_logger(logger)
-            , m_key_unconfirmed(false)
             , m_channel(*ctx.channel)
             , m_session_id(0)
             , m_forwarders_installed(false)
-            , m_is_inbound_bootstrap(is_inbound_bootstrap)
             , m_ctx(ctx)
             , m_waits()
             , m_fsm_cfg(fsm_cfg)
@@ -91,8 +88,10 @@ public:
             , m_last_admitted()
             , m_delivery(*this, ctx, messages, procedures, m_payload_scratch, m_last_admitted, logger)
             , m_session_timer(executor, m_waits)
+            , m_handshake(*this, is_inbound_bootstrap, m_negotiator, m_fsm_cfg, m_payload_scratch, m_session_timer, m_handshake_timeout, m_torn_down, m_session_id, ctx, m_channel,
+                          logger)
             , m_subscribes(*this, m_torn_down, m_session_timer, messages, ctx, m_channel, logger)
-            , m_dispatch(*this, ctx, m_delivery, m_subscribes, messages, logger)
+            , m_dispatch(*this, ctx, m_delivery, m_subscribes, m_handshake, messages, logger)
             , m_malformed_warning(detail::k_malformed_warning_interval)
             , m_declines_relay(false)
     {
@@ -213,7 +212,7 @@ public:
     // endpoint, and on an accepted session until that session is filed under this identity.
     const node_id &peer_identity() const noexcept
     {
-        return m_fsm.last_seen_peer_id();
+        return m_handshake.peer_identity();
     }
 
     bool same_host() const noexcept
@@ -271,16 +270,33 @@ public:
         return m_dispatch;
     }
 
+    detail::handshake_driver<Policy> &handshake(plexus::detail::inspection_key) noexcept
+    {
+        return m_handshake;
+    }
+
+    const detail::handshake_driver<Policy> &handshake(plexus::detail::inspection_key) const noexcept
+    {
+        return m_handshake;
+    }
+
+    peer_kind kind(detail::engine_internal_t) const noexcept
+    {
+        return m_handshake.kind();
+    }
+
+    void adopt_peer_name(detail::engine_internal_t, const std::string &name)
+    {
+        m_delivery.adopt_peer_name(name);
+    }
+
 private:
     bool m_torn_down;
-    handshake_fsm m_fsm;
     bool m_quiet_teardown;
     log::logger &m_logger;
-    bool m_key_unconfirmed;
     channel_type &m_channel;
     std::uint64_t m_session_id;
     bool m_forwarders_installed;
-    bool m_is_inbound_bootstrap;
     peer_context<Policy> &m_ctx;
     io::detail::pending_ops m_waits;
     handshake_fsm_config m_fsm_cfg;
@@ -297,15 +313,12 @@ private:
     typename clock_type::time_point m_last_admitted;
     io::detail::inbound_delivery<Policy> m_delivery;
     io::detail::session_timer<Policy> m_session_timer;
+    io::detail::handshake_driver<Policy> m_handshake;
     io::detail::subscribe_tracker<Policy> m_subscribes;
     io::detail::inbound_dispatch<Policy> m_dispatch;
     io::detail::rate_limited_warning<clock_type> m_malformed_warning;
     bool m_declines_relay;
 
-    template<typename S>
-    friend void detail::on_handshake_request_received(S &, std::span<const std::byte>);
-    template<typename S>
-    friend void detail::on_handshake_response_received(S &, std::span<const std::byte>);
     template<typename S>
     friend void detail::fold_topic_edge(S &, std::string_view, std::string_view, std::optional<std::uint64_t>, graph::topic_role);
     template<typename S>
@@ -321,49 +334,19 @@ private:
     template<typename S>
     friend void detail::originate_if_pubsub(S &, const wire::frame_header &, std::span<const std::byte>);
     template<typename S>
-    friend void detail::execute(S &, const fsm_step_result &);
-    template<typename S>
-    friend void detail::on_abort(S &, handshake_outcome);
-    template<typename S>
-    friend void detail::on_complete(S &);
-    template<typename S>
-    friend void detail::admit_session(S &);
-    template<typename S>
     friend void detail::establish_session(S &);
-    template<typename S>
-    friend void detail::await_key_confirmation(S &);
-    template<typename S>
-    friend void detail::confirm_key(S &);
     template<typename S>
     friend void detail::resubscribe_all(S &);
     template<typename S>
     friend void detail::redeclare_all(S &);
     template<typename S>
-    friend void detail::record_same_host(S &) noexcept;
-    template<typename S>
-    friend void detail::refuse_posture(S &);
-    template<typename S>
-    friend void detail::refuse_degraded(S &);
-    template<typename S>
-    friend bool detail::channel_is_self_securing(const S &);
-    template<typename S>
     friend void detail::fire_connect_edge(S &);
-    template<typename S>
-    friend peer_kind detail::session_kind(const S &) noexcept;
     template<typename S>
     friend void detail::fire_lifecycle(S &, lifecycle_edge, handshake_outcome);
     template<typename S>
-    friend void detail::adopt_peer_name(S &, const std::string &);
-    template<typename S>
     friend void detail::fire_security(S &, security_kind, security_cause);
     template<typename S>
-    friend wire::handshake_request detail::self_request(const S &) noexcept;
-    template<typename S>
     friend void detail::send_control(S &, wire::msg_type);
-    template<typename S>
-    friend bool detail::send_handshake_request(S &);
-    template<typename S>
-    friend bool detail::send_handshake_response(S &, handshake_outcome);
     template<typename S>
     friend void detail::tear_down_session(S &);
     template<typename S>
@@ -388,8 +371,6 @@ private:
     friend void detail::report_drop(S &, detail::drop_cause, std::uint64_t);
     template<typename S>
     friend void detail::report_malformed(S &);
-    template<typename S>
-    friend void detail::arm_handshake_timer(S &);
     template<typename S>
     friend void detail::note_admitted(S &, const wire::frame_header &);
     template<typename S>
