@@ -38,7 +38,6 @@
 #include "plexus/graph/vector_graph_change_log.h"
 
 #include "plexus/io/detail/pending_ops.h"
-#include "plexus/io/detail/routing_tick.h"
 #include "plexus/io/detail/routing_close.h"
 #include "plexus/io/detail/routing_reach.h"
 #include "plexus/io/detail/routing_sinks.h"
@@ -557,9 +556,6 @@ private:
     friend void detail::install_heartbeat_hooks(E &);
 
     template<typename E>
-    friend void detail::engine_tick(E &, std::uint64_t &);
-
-    template<typename E>
     friend void detail::reach_peer(E &, const node_id &);
 
     template<typename E>
@@ -760,11 +756,14 @@ private:
             added ? m_graph.add_subscriber() : m_graph.remove_subscriber();
     }
 
+    void engine_tick(std::uint64_t &last_emit_ns);
     void sweep_aged_awareness();
+    void sweep_stale_sessions(std::chrono::nanoseconds timeout);
 };
 
 }
 
+#include "plexus/io/detail/routing_tick.h"
 #include "plexus/io/detail/routing_graph_change.h"
 
 #endif

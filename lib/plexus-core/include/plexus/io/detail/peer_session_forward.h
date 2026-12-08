@@ -74,7 +74,7 @@ bool deliver_forwarded_here(Session &s, const wire::forwarded_frame &ff, const w
                 return true;
             return s.m_delivery.deliver_relayed(hdr, body, ff.origin);
         case wire::msg_type::rpc_request:
-            return s.m_procedures.deliver_request(s.rpc_peer(), body, s.m_session_id, &ff.origin);
+            return s.m_procedures.deliver_request(s.rpc_peer(), body, s.m_lifecycle.session_id, &ff.origin);
         case wire::msg_type::rpc_response:
             return s.m_procedures.deliver_forwarded_response(ff.origin, body);
         default:

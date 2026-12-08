@@ -3,9 +3,9 @@
 
 #include "plexus/io/detail/warn_line.h"
 #include "plexus/io/detail/session_timer.h"
+#include "plexus/io/detail/engine_internal.h"
 #include "plexus/io/detail/handshake_replies.h"
 #include "plexus/io/detail/peer_session_complete.h"
-#include "plexus/io/detail/peer_session_lifecycle.h"
 
 #include "plexus/io/peer_kind.h"
 #include "plexus/io/peer_context.h"
@@ -96,7 +96,7 @@ public:
         m_key_unconfirmed = false;
         m_timer.cancel();
         if(m_session.admit_refused(m_session.peer_identity(), kind()))
-            return demote_loser(m_session);
+            return m_session.demote_loser(engine_internal_t{});
         establish_session(m_session);
     }
 
@@ -127,7 +127,7 @@ private:
     {
         const bool held = m_negotiator.engaged() && kind() == peer_kind::accepted;
         if(!held && m_session.admit_refused(m_session.peer_identity(), kind()))
-            return demote_loser(m_session);
+            return m_session.demote_loser(engine_internal_t{});
         if(const install_result result = m_negotiator.install_on_accept(channel_is_self_securing()); result != install_result::installed)
             return result == install_result::no_hook ? m_replies.refuse_posture() : m_replies.refuse_degraded();
         if(held)
@@ -149,7 +149,7 @@ private:
                         line.append_id(m_session.peer_identity());
                         line.append(" closed at the handshake timeout");
                         m_logger.warn(line.view());
-                        quiet_tear_down(m_session);
+                        m_session.quiet_tear_down(engine_internal_t{});
                     });
     }
 

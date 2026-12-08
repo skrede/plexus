@@ -2,7 +2,6 @@
 #define HPP_GUARD_PLEXUS_IO_DETAIL_ROUTING_SINK_INSTALL_H
 
 #include "plexus/io/detail/pending_ops.h"
-#include "plexus/io/detail/routing_tick.h"
 #include "plexus/io/detail/routing_sinks.h"
 #include "plexus/io/detail/routing_lifecycle.h"
 #include "plexus/io/detail/routing_relay_emit.h"
@@ -152,7 +151,7 @@ void install_routing_sinks(Engine &e)
                                 { return detail::forward_rpc(e, origin, destination, hop, frame); });
     e.m_messages.set_on_data_stamp([&e](const node_id &ep, std::uint64_t topic_hash) { e.m_monitor.stamp_data(ep, topic_hash); });
     install_heartbeat_hooks(e);
-    e.m_monitor.on_tick_action([&e, last_emit_ns = std::uint64_t{0}]() mutable { detail::engine_tick(e, last_emit_ns); });
+    e.m_monitor.on_tick_action([&e, last_emit_ns = std::uint64_t{0}]() mutable { e.engine_tick(last_emit_ns); });
     e.m_monitor.start();
 }
 

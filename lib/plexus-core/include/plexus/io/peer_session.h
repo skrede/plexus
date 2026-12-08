@@ -18,16 +18,16 @@
 #include "plexus/io/detail/warn_line.h"
 #include "plexus/io/detail/pending_ops.h"
 #include "plexus/io/detail/session_hooks.h"
-#include "plexus/io/detail/session_timer.h"
+#include "plexus/io/detail/session_intake.h"
 #include "plexus/io/detail/engine_internal.h"
 #include "plexus/io/detail/handshake_driver.h"
 #include "plexus/io/detail/inbound_delivery.h"
 #include "plexus/io/detail/inbound_dispatch.h"
+#include "plexus/io/detail/session_teardown.h"
+#include "plexus/io/detail/session_lifecycle.h"
 #include "plexus/io/detail/subscribe_tracker.h"
-#include "plexus/io/detail/peer_session_start.h"
 #include "plexus/io/detail/peer_session_complete.h"
 #include "plexus/io/detail/peer_session_handshake.h"
-#include "plexus/io/detail/peer_session_lifecycle.h"
 
 #include "plexus/io/security/attach_policy.h"
 
@@ -69,29 +69,21 @@ public:
 
     peer_session(peer_context<Policy> &ctx, executor_type executor, const handshake_fsm_config &fsm_cfg, std::chrono::nanoseconds handshake_timeout, message_forwarder<Policy> &messages,
                  procedure_forwarder<Policy> &procedures, bool is_inbound_bootstrap, log::logger &logger)
-            : m_torn_down(false)
-            , m_quiet_teardown(false)
-            , m_logger(logger)
+            : m_logger(logger)
             , m_channel(*ctx.channel)
-            , m_session_id(0)
-            , m_forwarders_installed(false)
             , m_ctx(ctx)
-            , m_waits()
             , m_fsm_cfg(fsm_cfg)
-            , m_ready_latched_this_cycle(false)
-            , m_peer_session_id(0)
-            , m_closed_for_protocol_error(false)
-            , m_disconnect_cause(disconnect_cause::unspecified)
             , m_messages(messages)
             , m_procedures(procedures)
             , m_handshake_timeout(handshake_timeout)
-            , m_last_admitted()
-            , m_delivery(*this, ctx, messages, procedures, m_payload_scratch, m_last_admitted, logger)
-            , m_session_timer(executor, m_waits)
-            , m_handshake(*this, is_inbound_bootstrap, m_negotiator, m_fsm_cfg, m_payload_scratch, m_session_timer, m_handshake_timeout, m_torn_down, m_session_id, ctx, m_channel,
-                          logger)
-            , m_subscribes(*this, m_torn_down, m_session_timer, messages, ctx, m_channel, logger)
+            , m_lifecycle(executor)
+            , m_delivery(*this, ctx, messages, procedures, m_payload_scratch, m_lifecycle.last_admitted, logger)
+            , m_handshake(*this, is_inbound_bootstrap, m_negotiator, m_fsm_cfg, m_payload_scratch, m_lifecycle.timer, m_handshake_timeout, m_lifecycle.torn_down, m_lifecycle.session_id,
+                          ctx, m_channel, logger)
+            , m_subscribes(*this, m_lifecycle.torn_down, m_lifecycle.timer, messages, ctx, m_channel, logger)
             , m_dispatch(*this, ctx, m_delivery, m_subscribes, m_handshake, messages, logger)
+            , m_teardown(*this, m_lifecycle, m_handshake, m_subscribes, m_negotiator, messages, procedures, m_handshake_timeout, m_channel, logger)
+            , m_intake(*this, m_lifecycle, m_teardown, m_handshake, m_subscribes, m_dispatch, m_delivery, m_negotiator, m_channel, m_on_drop_cb)
             , m_malformed_warning(detail::k_malformed_warning_interval)
             , m_declines_relay(false)
     {
@@ -99,12 +91,12 @@ public:
 
     void start()
     {
-        detail::start_session(*this);
+        m_intake.start();
     }
 
     io::detail::pending_ops &pending() noexcept
     {
-        return m_waits;
+        return m_lifecycle.waits;
     }
 
     void set_declines_relay(bool declines) noexcept
@@ -139,7 +131,7 @@ public:
 
     void on_receive(std::span<const std::byte> frame)
     {
-        detail::receive_frame(*this, frame);
+        m_intake.receive(frame);
     }
 
     void inject_receive(std::span<const std::byte> frame)
@@ -149,17 +141,17 @@ public:
 
     void tear_down()
     {
-        detail::tear_down_session(*this);
+        m_teardown.tear_down();
     }
 
     void on_channel_protocol_close(wire::close_cause cause)
     {
-        detail::protocol_close(*this, cause);
+        m_teardown.protocol_close(cause);
     }
 
     void close_for_protocol_error(wire::close_cause cause)
     {
-        detail::close_for_protocol_error(*this, cause);
+        m_teardown.close_for_protocol_error(cause);
     }
 
     // Set before start(): a subscribe already outstanding is untracked, so its response would be ignored.
@@ -196,16 +188,16 @@ public:
 
     void maybe_fire_ready()
     {
-        if(m_subscribes.idle() && !m_ready_latched_this_cycle)
+        if(m_subscribes.idle() && !m_lifecycle.ready_latched_this_cycle)
         {
-            m_ready_latched_this_cycle = true;
+            m_lifecycle.ready_latched_this_cycle = true;
             detail::fire_lifecycle(*this, lifecycle_edge::ready);
         }
     }
 
     bool is_complete() const noexcept
     {
-        return m_forwarders_installed;
+        return m_lifecycle.forwarders_installed;
     }
 
     // The identity the peer proved in the handshake. It differs from the slot's key on a dial by
@@ -222,12 +214,12 @@ public:
 
     std::uint64_t session_id() const noexcept
     {
-        return m_session_id;
+        return m_lifecycle.session_id;
     }
 
     std::uint64_t peer_session_id() const noexcept
     {
-        return m_peer_session_id;
+        return m_lifecycle.peer_session_id;
     }
 
     const typename message_forwarder<Policy>::peer &msg_peer() const noexcept
@@ -238,6 +230,16 @@ public:
     const typename procedure_forwarder<Policy>::peer &rpc_peer() const noexcept
     {
         return m_delivery.rpc_peer();
+    }
+
+    detail::session_lifecycle<Policy> &lifecycle(plexus::detail::inspection_key) noexcept
+    {
+        return m_lifecycle;
+    }
+
+    const detail::session_lifecycle<Policy> &lifecycle(plexus::detail::inspection_key) const noexcept
+    {
+        return m_lifecycle;
     }
 
     detail::subscribe_tracker<Policy> &subscribes(plexus::detail::inspection_key) noexcept
@@ -290,32 +292,49 @@ public:
         m_delivery.adopt_peer_name(name);
     }
 
+    bool silent(detail::engine_internal_t, std::chrono::nanoseconds window) const
+    {
+        return m_lifecycle.silent(window);
+    }
+
+    bool is_demoted(detail::engine_internal_t) const noexcept
+    {
+        return m_lifecycle.quiet_teardown;
+    }
+
+    void quiet_tear_down(detail::engine_internal_t)
+    {
+        m_teardown.quiet_tear_down();
+    }
+
+    void tear_down_with_cause(detail::engine_internal_t, disconnect_cause cause)
+    {
+        m_teardown.tear_down_with_cause(cause);
+    }
+
+    void demote_loser(detail::engine_internal_t)
+    {
+        m_teardown.demote_loser();
+    }
+
 private:
-    bool m_torn_down;
-    bool m_quiet_teardown;
     log::logger &m_logger;
     channel_type &m_channel;
-    std::uint64_t m_session_id;
-    bool m_forwarders_installed;
     peer_context<Policy> &m_ctx;
-    io::detail::pending_ops m_waits;
     handshake_fsm_config m_fsm_cfg;
-    bool m_ready_latched_this_cycle;
-    std::uint64_t m_peer_session_id;
-    bool m_closed_for_protocol_error;
-    disconnect_cause m_disconnect_cause;
     message_forwarder<Policy> &m_messages;
     attach_negotiator<Policy> m_negotiator;
     std::vector<std::byte> m_frame_scratch;
     std::vector<std::byte> m_payload_scratch;
     procedure_forwarder<Policy> &m_procedures;
     std::chrono::nanoseconds m_handshake_timeout;
-    typename clock_type::time_point m_last_admitted;
+    io::detail::session_lifecycle<Policy> m_lifecycle;
     io::detail::inbound_delivery<Policy> m_delivery;
-    io::detail::session_timer<Policy> m_session_timer;
     io::detail::handshake_driver<Policy> m_handshake;
     io::detail::subscribe_tracker<Policy> m_subscribes;
     io::detail::inbound_dispatch<Policy> m_dispatch;
+    io::detail::session_teardown<Policy> m_teardown;
+    io::detail::session_intake<Policy> m_intake;
     io::detail::rate_limited_warning<clock_type> m_malformed_warning;
     bool m_declines_relay;
 
@@ -348,35 +367,9 @@ private:
     template<typename S>
     friend void detail::send_control(S &, wire::msg_type);
     template<typename S>
-    friend void detail::tear_down_session(S &);
-    template<typename S>
-    friend void detail::tear_down_with_cause(S &, disconnect_cause);
-    template<typename S>
-    friend bool detail::session_silent(const S &, std::chrono::nanoseconds);
-    template<typename S>
-    friend void detail::quiet_tear_down(S &);
-    template<typename S>
-    friend bool detail::is_demoted(const S &) noexcept;
-    template<typename S>
-    friend void detail::demote_loser(S &);
-    template<typename S>
-    friend void detail::close_for_protocol_error(S &, wire::close_cause);
-    template<typename S>
-    friend void detail::protocol_close(S &, wire::close_cause);
-    template<typename S>
-    friend void detail::admit_frame(S &, const wire::frame_header &, std::span<const std::byte>);
-    template<typename S>
-    friend void detail::receive_frame(S &, std::span<const std::byte>);
-    template<typename S>
     friend void detail::report_drop(S &, detail::drop_cause, std::uint64_t);
     template<typename S>
     friend void detail::report_malformed(S &);
-    template<typename S>
-    friend void detail::note_admitted(S &, const wire::frame_header &);
-    template<typename S>
-    friend void detail::wire_channel_seams(S &);
-    template<typename S>
-    friend void detail::start_session(S &);
 };
 
 }

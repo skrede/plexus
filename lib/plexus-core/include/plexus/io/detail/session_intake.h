@@ -1,0 +1,157 @@
+#ifndef HPP_GUARD_PLEXUS_IO_DETAIL_SESSION_INTAKE_H
+#define HPP_GUARD_PLEXUS_IO_DETAIL_SESSION_INTAKE_H
+
+#include "plexus/io/detail/drop_event.h"
+#include "plexus/io/detail/handshake_driver.h"
+#include "plexus/io/detail/inbound_delivery.h"
+#include "plexus/io/detail/inbound_dispatch.h"
+#include "plexus/io/detail/session_teardown.h"
+#include "plexus/io/detail/peer_session_gate.h"
+#include "plexus/io/detail/session_lifecycle.h"
+#include "plexus/io/detail/subscribe_tracker.h"
+
+#include "plexus/io/io_error.h"
+#include "plexus/io/object_carrier.h"
+#include "plexus/io/disconnect_cause.h"
+#include "plexus/io/attach_negotiator.h"
+
+#include "plexus/wire/frame.h"
+#include "plexus/wire/close_cause.h"
+#include "plexus/wire/frame_codec.h"
+
+#include "plexus/policy.h"
+
+#include "plexus/detail/compat.h"
+
+#include <span>
+#include <cstddef>
+
+namespace plexus::io {
+
+template<typename Policy>
+    requires plexus::Policy<Policy>
+class peer_session;
+
+}
+
+namespace plexus::io::detail {
+
+template<typename Policy>
+class session_intake
+{
+    using session_type = peer_session<Policy>;
+    using channel_type = typename Policy::byte_channel_type;
+    using clock_type   = typename session_lifecycle<Policy>::clock_type;
+
+public:
+    session_intake(session_type &session, session_lifecycle<Policy> &lifecycle, session_teardown<Policy> &teardown, handshake_driver<Policy> &handshake,
+                   subscribe_tracker<Policy> &subscribes, inbound_dispatch<Policy> &dispatch, inbound_delivery<Policy> &delivery, attach_negotiator<Policy> &negotiator,
+                   channel_type &channel, plexus::detail::move_only_function<void()> &on_drop)
+            : m_channel(channel)
+            , m_session(session)
+            , m_teardown(teardown)
+            , m_dispatch(dispatch)
+            , m_delivery(delivery)
+            , m_handshake(handshake)
+            , m_lifecycle(lifecycle)
+            , m_subscribes(subscribes)
+            , m_negotiator(negotiator)
+            , m_on_drop_cb(on_drop)
+    {
+    }
+
+    session_intake(const session_intake &)            = delete;
+    session_intake &operator=(const session_intake &) = delete;
+
+    void start()
+    {
+        m_lifecycle.torn_down                 = false;
+        m_lifecycle.quiet_teardown            = false;
+        m_lifecycle.closed_for_protocol_error = false;
+        m_lifecycle.disconnect_cause          = disconnect_cause::unspecified;
+        m_delivery.forget_unsolicited();
+        m_negotiator.prime();
+        wire_channel_seams();
+        m_dispatch.register_session_consumers();
+        m_handshake.start();
+    }
+
+    // The establishment gate runs first, so a refused frame can never latch an epoch.
+    void receive(std::span<const std::byte> frame)
+    {
+        if(m_lifecycle.torn_down)
+            return detail::report_drop(m_session, drop_cause::unestablished);
+        auto hdr = wire::decode_header(frame);
+        if(!hdr)
+        {
+            detail::report_malformed(m_session);
+            return m_teardown.close_for_protocol_error(wire::close_cause::invalid_magic);
+        }
+        m_handshake.confirm_key();
+        switch(detail::classify(m_session.is_complete(), hdr->type))
+        {
+            case gate_verdict::unestablished:
+                return detail::report_drop(m_session, drop_cause::unestablished);
+            case gate_verdict::malformed:
+                return detail::report_malformed(m_session);
+            case gate_verdict::admit:
+                break;
+        }
+        admit_frame(*hdr, frame);
+    }
+
+private:
+    channel_type &m_channel;
+    session_type &m_session;
+    session_teardown<Policy> &m_teardown;
+    inbound_dispatch<Policy> &m_dispatch;
+    inbound_delivery<Policy> &m_delivery;
+    handshake_driver<Policy> &m_handshake;
+    session_lifecycle<Policy> &m_lifecycle;
+    subscribe_tracker<Policy> &m_subscribes;
+    attach_negotiator<Policy> &m_negotiator;
+    plexus::detail::move_only_function<void()> &m_on_drop_cb;
+
+    void wire_channel_seams()
+    {
+        m_channel.on_data([this](std::span<const std::byte> f) { receive(f); });
+        m_channel.on_error(
+                [this](io_error e)
+                {
+                    // Both are refused sends that leave the channel open; only a genuine channel break drives the
+                    // transport-drop reconnect.
+                    if(e == io_error::would_block || e == io_error::message_too_large)
+                        return;
+                    if(m_on_drop_cb && !m_lifecycle.torn_down && !m_lifecycle.closed_for_protocol_error)
+                        m_on_drop_cb();
+                });
+        m_channel.on_protocol_close([this](wire::close_cause cause) { m_teardown.protocol_close(cause); });
+        if constexpr(requires(channel_type &c) { c.on_object([](const object_carrier &) {}); })
+            m_channel.on_object([this](const object_carrier &c) { m_delivery.deliver_object(c); });
+    }
+
+    // A frame whose non-zero session_id differs from the latched epoch is a previous-session straggler; it is dropped and
+    // the session stays open.
+    void admit_frame(const wire::frame_header &hdr, std::span<const std::byte> frame)
+    {
+        if(hdr.session_id != 0 && m_lifecycle.peer_session_id != 0 && hdr.session_id != m_lifecycle.peer_session_id)
+            return detail::report_drop(m_session, drop_cause::foreign_session);
+        note_admitted(hdr);
+        m_dispatch.route(frame);
+    }
+
+    void note_admitted(const wire::frame_header &hdr)
+    {
+        if(!m_session.is_complete())
+            return;
+        m_lifecycle.last_admitted = clock_type::now();
+        if(hdr.session_id != 0 && m_lifecycle.peer_session_id == 0)
+            m_lifecycle.peer_session_id = hdr.session_id;
+        if(hdr.type != wire::msg_type::handshake_req && hdr.type != wire::msg_type::handshake_resp)
+            m_subscribes.redeclare_once();
+    }
+};
+
+}
+
+#endif

@@ -10,7 +10,7 @@
 #include "plexus/io/liveliness_monitor.h"
 #include "plexus/io/liveliness_options.h"
 
-#include "plexus/io/detail/peer_session_lifecycle.h"
+#include "plexus/testing/inspect.h"
 
 #include "plexus/node_id.h"
 #include "plexus/topic_qos.h"
@@ -120,8 +120,8 @@ struct soak_net
         step_until([until] { return manual_clock::now() >= until; });
 
         REQUIRE(connected());
-        REQUIRE(!plexus::io::detail::session_silent(*a.session_for(id_b), live.heartbeat_interval));
-        REQUIRE(!plexus::io::detail::session_silent(*accepted_from_a(), live.heartbeat_interval));
+        REQUIRE(!plexus::testing::inspect(*a.session_for(id_b)).lifecycle().silent(live.heartbeat_interval));
+        REQUIRE(!plexus::testing::inspect(*accepted_from_a()).lifecycle().silent(live.heartbeat_interval));
     }
 
     engine::session_type *accepted_from_a()

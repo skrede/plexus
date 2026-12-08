@@ -23,7 +23,7 @@ void fire_lifecycle(Session &s, lifecycle_edge edge, handshake_outcome reason = 
 {
     if(!s.m_on_lifecycle_cb)
         return;
-    const disconnect_cause cause = edge == lifecycle_edge::disconnected ? s.m_disconnect_cause : disconnect_cause::unspecified;
+    const disconnect_cause cause = edge == lifecycle_edge::disconnected ? s.m_lifecycle.disconnect_cause : disconnect_cause::unspecified;
     if(edge != lifecycle_edge::rejected || s.m_handshake.kind() == peer_kind::dialed)
         return s.m_on_lifecycle_cb(lifecycle_event{edge, s.m_ctx.peer_id, s.m_ctx.node_name, s.m_handshake.kind(), reason, cause});
     const node_id &proven = s.peer_identity();
@@ -73,8 +73,8 @@ void establish_session(Session &s)
 {
     if(s.m_negotiator.engaged() && s.m_handshake.kind() == peer_kind::dialed)
         s.emit_heartbeat();
-    s.m_last_admitted        = Session::clock_type::now();
-    s.m_forwarders_installed = true;
+    s.m_lifecycle.last_admitted        = Session::clock_type::now();
+    s.m_lifecycle.forwarders_installed = true;
     fire_connect_edge(s);
     resubscribe_all(s);
     redeclare_all(s);

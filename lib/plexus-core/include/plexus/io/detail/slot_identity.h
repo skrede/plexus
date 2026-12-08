@@ -4,7 +4,6 @@
 #include "plexus/io/detail/slot_state.h"
 #include "plexus/io/detail/engine_internal.h"
 #include "plexus/io/detail/peer_session_dedup.h"
-#include "plexus/io/detail/peer_session_lifecycle.h"
 
 #include "plexus/io/node_name.h"
 #include "plexus/io/peer_kind.h"
@@ -81,7 +80,7 @@ public:
             return false;
         if(kind == peer_kind::dialed)
             m_state.driver.deny_redial();
-        detail::quiet_tear_down(*m_state.session);
+        m_state.session->quiet_tear_down(engine_internal_t{});
         return true;
     }
 
@@ -94,7 +93,7 @@ public:
         const peer_kind kind = m_state.session->kind(engine_internal_t{});
         if(close_if_superseded(kind))
             return;
-        detail::tear_down_with_cause(*m_state.session, cause);
+        m_state.session->tear_down_with_cause(engine_internal_t{}, cause);
         if(kind == peer_kind::dialed)
             m_state.driver.on_channel_dropped();
     }
@@ -110,7 +109,7 @@ private:
         if(!m_state.session)
             return false;
         const peer_session<Policy> &s = *m_state.session;
-        if(detail::is_demoted(s))
+        if(s.is_demoted(engine_internal_t{}))
             return true;
         bool other = false;
         if(s.is_complete())
@@ -154,7 +153,7 @@ private:
         detail::fold_demand(m_build, loser.msg_peer().node_name, survivor_name);
         if(m_build.on_session_superseded)
             m_build.on_session_superseded(incumbent.record().peer_id, loser.msg_peer().node_name, survivor_name);
-        detail::demote_loser(loser);
+        loser.demote_loser(engine_internal_t{});
         m_table.leave_service(incumbent);
     }
 };
