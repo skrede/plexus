@@ -1,4 +1,4 @@
-// The api-facade -fno-exceptions audit translation unit (FNX-02 / FNX-03).
+// The api-facade -fno-exceptions audit translation unit.
 //
 // This TU compiles the node facade under -fno-exceptions -fno-rtti to exercise the three
 // api-side seams the seam pass converted:

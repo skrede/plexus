@@ -1,4 +1,4 @@
-// The MCU-floor -fno-exceptions audit translation unit (FNX-01 / FNX-03).
+// The MCU-floor -fno-exceptions audit translation unit.
 //
 // This TU pulls the core + wire surface an MCU build needs — the routing engine, the
 // peer table, the security fail-closed ctors, the wire framing/codec — and compiles it
@@ -7,7 +7,7 @@
 // bad_optional_access); grep cannot find them. The TU links plexus::core + plexus::inproc
 // only — never a facade or a backend — so the include path is exactly the MCU floor.
 //
-// FNX-03 is STRUCTURAL here: this TU deliberately does NOT include the api facade or the
+// The exception-free floor is structural here: this TU deliberately does NOT include the api facade or the
 // host-side observability headers (the recording-handle header and the value-projection
 // sink header). Those stay out of the MCU include graph by not being pulled, proven by the
 // absence of those includes (a build that needed them would fail header-not-found). Do not
