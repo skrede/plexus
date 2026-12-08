@@ -3,7 +3,8 @@
 #include "plexus/io/object_carrier.h"
 
 #include "plexus/io/detail/drop_event.h"
-#include "plexus/io/detail/peer_session_deliver.h"
+
+#include "plexus/testing/inspect.h"
 
 #include "plexus/wire/topic_hash.h"
 
@@ -60,7 +61,7 @@ void send_object(lone_session &f, counted_slot &held)
 void hand_object(lone_session &f, counted_slot &held)
 {
     const object_carrier carrier = carrier_for(held, 2);
-    plexus::io::detail::deliver_session_object(*f.subject, carrier);
+    plexus::testing::inspect(*f.subject).delivery().deliver_object(carrier);
     plexus::io::release(carrier);
 }
 

@@ -97,6 +97,8 @@ class session_view
 {
 public:
     using subscribes_type = decltype(std::declval<Session &>().subscribes(inspection_access::key()));
+    using delivery_type   = decltype(std::declval<Session &>().delivery(inspection_access::key()));
+    using dispatch_type   = decltype(std::declval<Session &>().dispatch(inspection_access::key()));
 
     explicit session_view(Session &session) noexcept
             : m_session(session)
@@ -106,6 +108,16 @@ public:
     subscribes_type subscribes() const noexcept
     {
         return m_session.subscribes(inspection_access::key());
+    }
+
+    delivery_type delivery() const noexcept
+    {
+        return m_session.delivery(inspection_access::key());
+    }
+
+    dispatch_type dispatch() const noexcept
+    {
+        return m_session.dispatch(inspection_access::key());
     }
 
 private:

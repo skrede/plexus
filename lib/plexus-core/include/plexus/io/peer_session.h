@@ -2,10 +2,7 @@
 #define HPP_GUARD_PLEXUS_IO_PEER_SESSION_H
 
 #include "plexus/io/io_error.h"
-#include "plexus/io/locality.h"
 #include "plexus/io/peer_kind.h"
-#include "plexus/io/frame_router.h"
-#include "plexus/io/message_info.h"
 #include "plexus/io/peer_context.h"
 #include "plexus/io/handshake_fsm.h"
 #include "plexus/io/security_seam.h"
@@ -23,15 +20,14 @@
 #include "plexus/io/detail/pending_ops.h"
 #include "plexus/io/detail/session_hooks.h"
 #include "plexus/io/detail/session_timer.h"
+#include "plexus/io/detail/inbound_delivery.h"
+#include "plexus/io/detail/inbound_dispatch.h"
 #include "plexus/io/detail/subscribe_tracker.h"
 #include "plexus/io/detail/peer_session_start.h"
 #include "plexus/io/detail/peer_session_confirm.h"
-#include "plexus/io/detail/peer_session_deliver.h"
 #include "plexus/io/detail/peer_session_complete.h"
-#include "plexus/io/detail/peer_session_consumers.h"
 #include "plexus/io/detail/peer_session_handshake.h"
 #include "plexus/io/detail/peer_session_lifecycle.h"
-#include "plexus/io/detail/peer_session_unsolicited.h"
 
 #include "plexus/io/security/attach_policy.h"
 
@@ -75,12 +71,10 @@ public:
                  procedure_forwarder<Policy> &procedures, bool is_inbound_bootstrap, log::logger &logger)
             : m_torn_down(false)
             , m_fsm(fsm_cfg)
-            , m_router(logger)
             , m_quiet_teardown(false)
             , m_logger(logger)
             , m_key_unconfirmed(false)
             , m_channel(*ctx.channel)
-            , m_from_intra_process(tier_of(m_channel.remote_endpoint().scheme) == locality::process)
             , m_session_id(0)
             , m_forwarders_installed(false)
             , m_is_inbound_bootstrap(is_inbound_bootstrap)
@@ -95,12 +89,11 @@ public:
             , m_procedures(procedures)
             , m_handshake_timeout(handshake_timeout)
             , m_last_admitted()
+            , m_delivery(*this, ctx, messages, procedures, m_payload_scratch, m_last_admitted, logger)
             , m_session_timer(executor, m_waits)
             , m_subscribes(*this, m_torn_down, m_session_timer, messages, ctx, m_channel, logger)
-            , m_msg_peer{m_channel, ctx.node_name}
-            , m_unsolicited()
+            , m_dispatch(*this, ctx, m_delivery, m_subscribes, messages, logger)
             , m_malformed_warning(detail::k_malformed_warning_interval)
-            , m_rpc_peer{m_channel, ctx.node_name}
             , m_declines_relay(false)
     {
     }
@@ -178,14 +171,14 @@ public:
 
     void subscribe(std::string_view fqn, const subscriber_qos &qos = subscriber_qos{}, std::optional<std::uint64_t> type_id = std::nullopt, std::string_view type_name = {})
     {
-        if(!m_messages.attach(m_msg_peer, fqn, qos, type_id, type_name))
+        if(!m_messages.attach(m_delivery.msg_peer(), fqn, qos, type_id, type_name))
             return;
         m_subscribes.sent(wire::fqn_topic_hash(fqn));
     }
 
     void unsubscribe(std::string_view fqn)
     {
-        m_messages.detach(m_msg_peer, fqn);
+        m_messages.detach(m_delivery.msg_peer(), fqn);
     }
 
     void declare(const wire::topic_declaration &td)
@@ -240,12 +233,12 @@ public:
 
     const typename message_forwarder<Policy>::peer &msg_peer() const noexcept
     {
-        return m_msg_peer;
+        return m_delivery.msg_peer();
     }
 
     const typename procedure_forwarder<Policy>::peer &rpc_peer() const noexcept
     {
-        return m_rpc_peer;
+        return m_delivery.rpc_peer();
     }
 
     detail::subscribe_tracker<Policy> &subscribes(plexus::detail::inspection_key) noexcept
@@ -258,15 +251,33 @@ public:
         return m_subscribes;
     }
 
+    detail::inbound_delivery<Policy> &delivery(plexus::detail::inspection_key) noexcept
+    {
+        return m_delivery;
+    }
+
+    const detail::inbound_delivery<Policy> &delivery(plexus::detail::inspection_key) const noexcept
+    {
+        return m_delivery;
+    }
+
+    detail::inbound_dispatch<Policy> &dispatch(plexus::detail::inspection_key) noexcept
+    {
+        return m_dispatch;
+    }
+
+    const detail::inbound_dispatch<Policy> &dispatch(plexus::detail::inspection_key) const noexcept
+    {
+        return m_dispatch;
+    }
+
 private:
     bool m_torn_down;
     handshake_fsm m_fsm;
-    frame_router m_router;
     bool m_quiet_teardown;
     log::logger &m_logger;
     bool m_key_unconfirmed;
     channel_type &m_channel;
-    bool m_from_intra_process;
     std::uint64_t m_session_id;
     bool m_forwarders_installed;
     bool m_is_inbound_bootstrap;
@@ -284,18 +295,13 @@ private:
     procedure_forwarder<Policy> &m_procedures;
     std::chrono::nanoseconds m_handshake_timeout;
     typename clock_type::time_point m_last_admitted;
+    io::detail::inbound_delivery<Policy> m_delivery;
     io::detail::session_timer<Policy> m_session_timer;
     io::detail::subscribe_tracker<Policy> m_subscribes;
-    typename message_forwarder<Policy>::peer m_msg_peer;
-    io::detail::unsolicited_resend<clock_type> m_unsolicited;
+    io::detail::inbound_dispatch<Policy> m_dispatch;
     io::detail::rate_limited_warning<clock_type> m_malformed_warning;
-    typename procedure_forwarder<Policy>::peer m_rpc_peer;
     bool m_declines_relay;
 
-    template<typename S>
-    friend void detail::register_session_consumers(S &);
-    template<typename S>
-    friend void detail::register_handshake_consumers(S &);
     template<typename S>
     friend void detail::on_handshake_request_received(S &, std::span<const std::byte>);
     template<typename S>
@@ -304,16 +310,6 @@ private:
     friend void detail::fold_topic_edge(S &, std::string_view, std::string_view, std::optional<std::uint64_t>, graph::topic_role);
     template<typename S>
     friend void detail::on_subscribe_received(S &, std::span<const std::byte>);
-    template<typename S>
-    friend void detail::on_heartbeat_received(S &, std::span<const std::byte>);
-    template<typename S>
-    friend detail::deliver_verdict detail::deliver_session_data(S &, const wire::frame_header &, std::span<const std::byte>);
-    template<typename R, typename S, typename D>
-    friend R detail::deliver_to_sink(S &, const wire::frame_header &, D &&);
-    template<typename S>
-    friend void detail::note_unsolicited(S &, std::uint64_t);
-    template<typename S>
-    friend bool detail::deliver_data_with_source(S &, const wire::frame_header &, std::span<const std::byte>, const node_id &);
     template<typename S>
     friend void detail::deliver_forwarded_frame(S &, const node_id &, std::span<const std::byte>);
     template<typename S>
@@ -324,10 +320,6 @@ private:
     friend void detail::refan_if_pubsub(S &, const wire::forwarded_frame &, const wire::frame_header &);
     template<typename S>
     friend void detail::originate_if_pubsub(S &, const wire::frame_header &, std::span<const std::byte>);
-    template<typename S>
-    friend void detail::deliver_session_object(S &, const object_carrier &);
-    template<typename S>
-    friend message_info detail::assemble_message_info(S &, const wire::frame_header &);
     template<typename S>
     friend void detail::execute(S &, const fsm_step_result &);
     template<typename S>

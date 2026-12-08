@@ -1,12 +1,5 @@
-#ifndef HPP_GUARD_PLEXUS_IO_DETAIL_PEER_SESSION_UNSOLICITED_H
-#define HPP_GUARD_PLEXUS_IO_DETAIL_PEER_SESSION_UNSOLICITED_H
-
-#include "plexus/io/detail/drop_event.h"
-#include "plexus/io/detail/peer_session_gate.h"
-#include "plexus/io/detail/peer_session_handshake.h"
-
-#include "plexus/wire/frame.h"
-#include "plexus/wire/subscribe.h"
+#ifndef HPP_GUARD_PLEXUS_IO_DETAIL_UNSOLICITED_RESEND_H
+#define HPP_GUARD_PLEXUS_IO_DETAIL_UNSOLICITED_RESEND_H
 
 #include <array>
 #include <chrono>
@@ -65,19 +58,6 @@ private:
         return *std::ranges::min_element(m_marks, {}, &mark::sent_at);
     }
 };
-
-// The unsubscribe goes out before the drop is reported, so a drop callback that tears the session down sends nothing after it.
-template<typename Session>
-void note_unsolicited(Session &s, std::uint64_t topic_hash)
-{
-    if(s.m_unsolicited.due(topic_hash, Session::clock_type::now()))
-    {
-        const auto req = wire::encode_unsubscribe_request({.topic_hash = topic_hash});
-        s.m_payload_scratch.assign(req.begin(), req.end());
-        send_control(s, wire::msg_type::unsubscribe);
-    }
-    report_drop(s, drop_cause::unsolicited, topic_hash);
-}
 
 }
 

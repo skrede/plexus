@@ -31,8 +31,8 @@ void tear_down_session(Session &s)
     s.m_torn_down           = true;
     s.m_session_timer.cancel();
     s.m_waits.close();
-    s.m_messages.detach_all(s.m_msg_peer);
-    s.m_procedures.detach_all(s.m_rpc_peer);
+    s.m_messages.detach_all(s.msg_peer());
+    s.m_procedures.detach_all(s.rpc_peer());
     s.m_peer_session_id          = 0;
     s.m_key_unconfirmed          = false;
     s.m_forwarders_installed     = false;
@@ -74,8 +74,8 @@ bool is_demoted(const Session &s) noexcept
 template<typename Session>
 void demote_loser(Session &s)
 {
-    s.m_messages.detach_all(s.m_msg_peer);
-    s.m_procedures.detach_all(s.m_rpc_peer);
+    s.m_messages.detach_all(s.msg_peer());
+    s.m_procedures.detach_all(s.rpc_peer());
     s.m_forwarders_installed = false;
     s.m_quiet_teardown       = true;
     s.m_subscribes.reset();
@@ -127,7 +127,7 @@ void admit_frame(Session &s, const wire::frame_header &hdr, std::span<const std:
     if(hdr.session_id != 0 && s.m_peer_session_id != 0 && hdr.session_id != s.m_peer_session_id)
         return detail::report_drop(s, drop_cause::foreign_session);
     note_admitted(s, hdr);
-    s.m_router.route(frame);
+    s.m_dispatch.route(frame);
 }
 
 // The establishment gate runs first, so a refused frame can never latch an epoch.

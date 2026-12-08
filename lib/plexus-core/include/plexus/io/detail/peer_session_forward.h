@@ -4,7 +4,6 @@
 #include "plexus/io/detail/drop_event.h"
 #include "plexus/io/detail/forward_gate.h"
 #include "plexus/io/detail/peer_session_gate.h"
-#include "plexus/io/detail/peer_session_deliver.h"
 
 #include "plexus/node_id.h"
 
@@ -73,9 +72,9 @@ bool deliver_forwarded_here(Session &s, const wire::forwarded_frame &ff, const w
             // admission so a re-fanning relay still sees a sequenced frame and re-arm stays gap-free.
             if(!s.m_messages.consumes_relayed_from(ff.origin))
                 return true;
-            return deliver_data_with_source(s, hdr, body, ff.origin);
+            return s.m_delivery.deliver_relayed(hdr, body, ff.origin);
         case wire::msg_type::rpc_request:
-            return s.m_procedures.deliver_request(s.m_rpc_peer, body, s.m_session_id, &ff.origin);
+            return s.m_procedures.deliver_request(s.rpc_peer(), body, s.m_session_id, &ff.origin);
         case wire::msg_type::rpc_response:
             return s.m_procedures.deliver_forwarded_response(ff.origin, body);
         default:

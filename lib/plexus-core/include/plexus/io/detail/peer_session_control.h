@@ -63,7 +63,7 @@ void on_subscribe_received(Session &s, std::span<const std::byte> inner)
     if(req->type_hash != 0)
         subscriber_type_id = req->type_hash;
     const subscriber_qos sub_qos = req->has_qos ? from_wire_region(req->qos) : subscriber_qos{};
-    s.m_messages.attach_for_fanout(s.m_msg_peer, req->fqn, subscriber_type_id, sub_qos);
+    s.m_messages.attach_for_fanout(s.msg_peer(), req->fqn, subscriber_type_id, sub_qos);
     fold_topic_edge(s, req->fqn, req->type_name, declared_id(*req), graph::topic_role::subscriber);
 }
 

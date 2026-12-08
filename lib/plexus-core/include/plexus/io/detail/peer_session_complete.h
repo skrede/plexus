@@ -62,8 +62,7 @@ void fire_lifecycle(Session &s, lifecycle_edge edge, handshake_outcome reason = 
 template<typename Session>
 void adopt_peer_name(Session &s, const std::string &name)
 {
-    s.m_msg_peer.node_name = name;
-    s.m_rpc_peer.node_name = name;
+    s.m_delivery.adopt_peer_name(name);
 }
 
 template<typename Session>

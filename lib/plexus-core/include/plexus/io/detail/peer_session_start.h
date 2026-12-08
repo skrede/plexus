@@ -1,9 +1,7 @@
 #ifndef HPP_GUARD_PLEXUS_IO_DETAIL_PEER_SESSION_START_H
 #define HPP_GUARD_PLEXUS_IO_DETAIL_PEER_SESSION_START_H
 
-#include "plexus/io/detail/peer_session_deliver.h"
 #include "plexus/io/detail/peer_session_complete.h"
-#include "plexus/io/detail/peer_session_consumers.h"
 #include "plexus/io/detail/peer_session_lifecycle.h"
 
 #include "plexus/io/io_error.h"
@@ -35,7 +33,7 @@ void wire_channel_seams(Session &s)
             });
     s.m_channel.on_protocol_close([&s](wire::close_cause cause) { detail::protocol_close(s, cause); });
     if constexpr(requires(channel_type &c) { c.on_object([](const object_carrier &) {}); })
-        s.m_channel.on_object([&s](const object_carrier &c) { detail::deliver_session_object(s, c); });
+        s.m_channel.on_object([&s](const object_carrier &c) { s.m_delivery.deliver_object(c); });
 }
 
 template<typename Session>
@@ -45,10 +43,10 @@ void start_session(Session &s)
     s.m_quiet_teardown            = false;
     s.m_closed_for_protocol_error = false;
     s.m_disconnect_cause          = disconnect_cause::unspecified;
-    s.m_unsolicited.clear();
+    s.m_delivery.forget_unsolicited();
     s.m_negotiator.prime();
     wire_channel_seams(s);
-    detail::register_session_consumers(s);
+    s.m_dispatch.register_session_consumers();
     detail::arm_handshake_timer(s);
     if(!s.m_is_inbound_bootstrap)
     {
