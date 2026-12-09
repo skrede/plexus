@@ -2,10 +2,10 @@
 #define HPP_GUARD_PLEXUS_IO_DETAIL_INBOUND_DISPATCH_H
 
 #include "plexus/io/detail/session_events.h"
+#include "plexus/io/detail/topic_delivery.h"
 #include "plexus/io/detail/inbound_control.h"
 #include "plexus/io/detail/handshake_driver.h"
 #include "plexus/io/detail/inbound_delivery.h"
-#include "plexus/io/detail/forwarder_deliver.h"
 #include "plexus/io/detail/inbound_forwarded.h"
 #include "plexus/io/detail/subscribe_tracker.h"
 

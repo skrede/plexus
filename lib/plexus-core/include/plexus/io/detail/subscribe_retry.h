@@ -1,7 +1,7 @@
 #ifndef HPP_GUARD_PLEXUS_IO_DETAIL_SUBSCRIBE_RETRY_H
 #define HPP_GUARD_PLEXUS_IO_DETAIL_SUBSCRIBE_RETRY_H
 
-#include "plexus/io/detail/forwarder_subscribe.h"
+#include "plexus/io/detail/engine_internal.h"
 
 #include "plexus/io/peer_context.h"
 #include "plexus/io/message_forwarder.h"
@@ -133,7 +133,7 @@ private:
     {
         if(const remembered_demand *d = demand_for(entry.topic_hash))
         {
-            detail::send_subscribe(m_messages, m_channel, d->fqn, entry.topic_hash, d->type_id, d->qos, d->type_name);
+            m_messages.send_subscribe(engine_internal_t{}, m_channel, d->fqn, entry.topic_hash, d->type_id, d->qos, d->type_name);
             ++entry.attempts;
         }
     }

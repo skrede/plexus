@@ -4,7 +4,7 @@
 #include "plexus/io/detail/drop_event.h"
 #include "plexus/io/detail/control_sender.h"
 #include "plexus/io/detail/session_events.h"
-#include "plexus/io/detail/forwarder_deliver.h"
+#include "plexus/io/detail/topic_delivery.h"
 #include "plexus/io/detail/peer_session_gate.h"
 #include "plexus/io/detail/unsolicited_resend.h"
 
