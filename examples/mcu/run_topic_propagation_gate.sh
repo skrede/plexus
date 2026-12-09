@@ -12,11 +12,13 @@
 #
 # It never runs `idf.py monitor`: the topic-graph firmware disables the console because plexus owns UART0, and a
 # monitor would hold the port the host gate needs. The onboard firmware has no link and does log, so its console is
-# captured on a controlled reset instead. Run it from anywhere; paths resolve from the script's location.
+# captured on a controlled reset instead, and its lowest stack_hwm reading must leave at least 15 percent of the plexus
+# task's configured stack. The topic-graph and serial images own UART0 and print no reading, so no on-board headroom
+# check covers them. Run it from anywhere; paths resolve from the script's location.
 #
 # Usage: run_topic_propagation_gate.sh [RUNS] [PORT]
 #   RUNS  number of flash+assert iterations (default 3, clamped to a minimum of 3)
-#   PORT  the serial device the board enumerates as (default /dev/ttyUSB0)
+#   PORT  the serial device the board enumerates as (default /dev/ttyUSB1)
 #
 # Environment:
 #   PLEXUS_BUILD_DIR  the host build tree that holds the gate binary and receives the logs (default build)
@@ -24,7 +26,7 @@
 set -euo pipefail
 
 RUNS="${1:-3}"
-PORT="${2:-/dev/ttyUSB0}"
+PORT="${2:-/dev/ttyUSB1}"
 
 if [[ "${RUNS}" -lt 3 ]]; then
     echo "run count ${RUNS} is below the minimum of 3 reproducible runs; clamping to 3"
@@ -38,6 +40,9 @@ ONBOARD_PROJECT="${REPO_ROOT}/examples/mcu/esp-idf-onboard"
 BUILD_DIR="${PLEXUS_BUILD_DIR:-${REPO_ROOT}/build}"
 HOST_GATE="${BUILD_DIR}/examples/mcu/topic_propagation_gate_host"
 LOG_DIR="${BUILD_DIR}/examples/mcu/topic_propagation_gate_logs"
+
+# shellcheck source=stack_headroom.sh
+. "${SCRIPT_DIR}/stack_headroom.sh"
 
 if [[ ! -x "${HOST_GATE}" ]]; then
     echo "host gate binary not found at ${HOST_GATE}"
@@ -130,6 +135,11 @@ for ((run = 1; run <= RUNS; ++run)); do
     # The ROM boot banner puts NUL bytes in the log, so -a makes grep treat it as text.
     if ! grep -aq "onboard participants snapshot: count=0 truncated=0" "${devlog}"; then
         echo "GATE: run ${run}/${RUNS} did NOT report the direct-only baseline (device serial: ${devlog})"
+        echo "GATE: ${passes}/${RUNS} runs passed — FAIL"
+        exit 1
+    fi
+    if ! assert_stack_headroom "${devlog}" "${ONBOARD_PROJECT}/main/app_main.cpp"; then
+        echo "GATE: run ${run}/${RUNS} failed the onboard stack headroom check (device serial: ${devlog})"
         echo "GATE: ${passes}/${RUNS} runs passed — FAIL"
         exit 1
     fi

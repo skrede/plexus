@@ -172,6 +172,7 @@ void plexus_task(void *)
         [](const reading &v, const plexus::io::message_info &)
         {
             ESP_LOGI(k_tag, "onboard self-delivery: count=%u", static_cast<unsigned>(v.count));
+            ESP_LOGI(k_tag, "onboard stack_hwm=%u", static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
         }};
     plexus::publisher<reading_codec> pub{node, "telemetry"};
 

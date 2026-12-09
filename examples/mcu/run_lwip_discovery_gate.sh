@@ -3,8 +3,10 @@
 # then loops N>=3 times. The device is the server: it boots, joins the AP, takes a DHCP lease, announces tcp:7447 on
 # the multicast group and binds the lwIP acceptor. Each iteration flashes the device first, drives the auto-reset
 # lines into RUN and captures its serial log; then the host program discovers the device over multicast, dials the
-# advertised tcp:7447, subscribes and asserts an accepted session (the heartbeat flows). Any iteration that misses
-# fails the whole gate; one lucky accept is no claim that the device serves.
+# advertised tcp:7447, subscribes and asserts an accepted session (the heartbeat flows). After the accept the capture
+# runs out its 75-second window, and the iteration also fails when the lowest stack_hwm the task printed leaves under
+# 15 percent of its configured stack. Any iteration that misses fails the whole gate; one lucky accept is no claim that
+# the device serves.
 #
 # The SSID and password live in main/wifi_credentials.h (gitignored, operator-supplied); this script never reads,
 # hardcodes or echoes them. Create it from the .example before running. Run it from anywhere; paths resolve from the
@@ -12,12 +14,12 @@
 #
 # Usage: run_lwip_discovery_gate.sh [RUNS] [PORT]
 #   RUNS  number of flash+dial+assert iterations (default 3, clamped to a minimum of 3)
-#   PORT  the flash serial device the board enumerates as (default /dev/ttyUSB0)
+#   PORT  the flash serial device the board enumerates as (default /dev/ttyUSB1)
 
 set -euo pipefail
 
 RUNS="${1:-3}"
-PORT="${2:-/dev/ttyUSB0}"
+PORT="${2:-/dev/ttyUSB1}"
 
 if [[ "${RUNS}" -lt 3 ]]; then
     echo "run count ${RUNS} is below the minimum of 3 reproducible runs; clamping to 3"
@@ -30,6 +32,9 @@ IDF_PROJECT="${REPO_ROOT}/examples/mcu/esp-idf-lwip-discovery"
 HOST_GATE="${REPO_ROOT}/build/examples/mcu/lwip_discovery_dial_host"
 CREDENTIALS="${IDF_PROJECT}/main/wifi_credentials.h"
 LOG_DIR="${REPO_ROOT}/build/examples/mcu/lwip_discovery_gate_logs"
+
+# shellcheck source=stack_headroom.sh
+. "${SCRIPT_DIR}/stack_headroom.sh"
 
 if [[ ! -x "${HOST_GATE}" ]]; then
     echo "host gate binary not found at ${HOST_GATE}"
@@ -102,10 +107,14 @@ for ((run = 1; run <= RUNS; ++run)); do
 
     echo "=== run ${run}/${RUNS}: host discovers + dials the device's advertised tcp:7447 ==="
     if "${HOST_GATE}" >"${log}" 2>&1; then
-        passes=$((passes + 1))
         echo "=== run ${run}/${RUNS}: host accepted session (host log: ${log}; device serial: ${devlog}) ==="
-        kill "${cap_pid}" 2>/dev/null || true
         wait "${cap_pid}" 2>/dev/null || true
+        if ! assert_stack_headroom "${devlog}" "${IDF_PROJECT}/main/app_main.cpp"; then
+            echo "GATE: run ${run}/${RUNS} failed the stack headroom check (device serial: ${devlog})"
+            echo "GATE: ${passes}/${RUNS} runs accepted — FAIL"
+            exit 1
+        fi
+        passes=$((passes + 1))
         # The capture held the port; without this pause esptool races the tty release ("multiple access on port").
         sleep 3
     else
