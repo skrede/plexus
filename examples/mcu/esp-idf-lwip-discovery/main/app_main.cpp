@@ -48,9 +48,9 @@ using mcast_discovery = plexus::discovery::multicast_discovery<lwip_mcast, lwip_
 constexpr const char *k_group  = "239.255.0.7";
 constexpr std::uint16_t k_port = 7447;
 constexpr std::uint8_t k_ttl   = 4;
-// The executor, discovery socket, transport and node are locals of plexus_task, so its own static frame
-// (-fstack-usage) is ~20.8 KB before any callee runs; 24 KB leaves headroom for the handshake path.
-constexpr std::uint32_t k_plexus_task_stack = 24576; // bytes
+// The executor, discovery socket, transport and node are locals of plexus_task (~20.8 KB static frame); the Wi-Fi join
+// and the handshake path peak the task at ~25.1 KB (measured stack high-water on an ESP32-D0WD-V3), so 32 KB keeps ~30%.
+constexpr std::uint32_t k_plexus_task_stack = 32768; // bytes
 constexpr UBaseType_t k_plexus_task_prio    = 5;
 
 // A discovery decorator the node consumes: it forwards the abstract surface to the borrowed native
