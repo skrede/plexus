@@ -48,9 +48,9 @@ using mcast_discovery = plexus::discovery::multicast_discovery<lwip_mcast, lwip_
 constexpr const char *k_group  = "239.255.0.7";
 constexpr std::uint16_t k_port = 7447;
 constexpr std::uint8_t k_ttl   = 4;
-// The accept -> session -> handshake path on the P1 single-task policy peaks ~12.6 KB (measured
-// stack high-water); 20 KB holds it with margin. 12 KB overflowed the task and panicked on connect.
-constexpr std::uint32_t k_plexus_task_stack = 20480; // bytes
+// The executor, discovery socket, transport and node are locals of plexus_task, so its own static frame
+// (-fstack-usage) is ~20.8 KB before any callee runs; 24 KB leaves headroom for the handshake path.
+constexpr std::uint32_t k_plexus_task_stack = 24576; // bytes
 constexpr UBaseType_t k_plexus_task_prio    = 5;
 
 // A discovery decorator the node consumes: it forwards the abstract surface to the borrowed native
