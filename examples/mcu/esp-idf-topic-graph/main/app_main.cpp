@@ -47,10 +47,9 @@
 
 namespace {
 
-// Sized as the serial example's: its measured peak under live host traffic was ~3968 bytes, and
-// this composition adds only the table sweep. ESP32 services peripheral ISRs on the active task's
-// stack, so the budget absorbs worst-case interrupt nesting on top of the deepest plexus path.
-constexpr std::uint32_t k_plexus_task_stack = 8192; // bytes (ESP-IDF xTaskCreate takes bytes)
+// The handshake, the topic exchange and the table sweep under live host traffic peak the task at ~7.9 KB (measured
+// stack high-water on an ESP32-D0WD-V3), so 12 KB keeps ~35% for the peripheral ISRs ESP32 runs on the active task's stack.
+constexpr std::uint32_t k_plexus_task_stack = 12288; // bytes (ESP-IDF xTaskCreate takes bytes)
 constexpr UBaseType_t k_plexus_task_prio    = 5;
 
 // The device sits on both its own topics and the host's, so the sweep must hold every edge the

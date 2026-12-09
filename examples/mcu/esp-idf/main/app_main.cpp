@@ -49,11 +49,9 @@ namespace {
 // reproducible multi-run gate assert. Configure it as a plain input ONCE before sampling.
 constexpr gpio_num_t k_sample_pin = GPIO_NUM_0;
 
-// Sized to the measured running peak: under live host-gate traffic (the full handshake + the
-// telemetry publish) uxTaskGetStackHighWaterMark reported ~3968 bytes used, stable across runs.
-// This doubles that for headroom — ESP32 services peripheral ISRs on the active task's stack, so
-// the budget must absorb worst-case interrupt nesting on top of the deepest plexus path.
-constexpr std::uint32_t k_plexus_task_stack = 8192; // bytes (ESP-IDF xTaskCreate takes bytes)
+// The handshake and the telemetry publish under live host traffic peak the task at ~7.3 KB (measured stack
+// high-water on an ESP32-D0WD-V3), so 12 KB keeps ~40% for the peripheral ISRs ESP32 runs on the active task's stack.
+constexpr std::uint32_t k_plexus_task_stack = 12288; // bytes (ESP-IDF xTaskCreate takes bytes)
 constexpr UBaseType_t k_plexus_task_prio    = 5;
 
 void configure_sample_pin()

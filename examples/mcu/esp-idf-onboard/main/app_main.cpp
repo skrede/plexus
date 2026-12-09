@@ -53,10 +53,9 @@ namespace {
 
 constexpr const char *k_tag = "plexus-onboard";
 
-// Sized with headroom over the engine's self-route footprint (no wire stack, no handshake on this
-// path). ESP32 services peripheral ISRs on the active task's stack, so the budget absorbs
-// worst-case interrupt nesting on top of the deepest plexus path.
-constexpr std::uint32_t k_plexus_task_stack = 8192; // bytes (ESP-IDF xTaskCreate takes bytes)
+// The self-route publish and delivery peak the task at ~7.3 KB (measured stack high-water on an ESP32-D0WD-V3),
+// so 12 KB keeps ~40% for the peripheral ISRs ESP32 runs on the active task's stack.
+constexpr std::uint32_t k_plexus_task_stack = 12288; // bytes (ESP-IDF xTaskCreate takes bytes)
 constexpr UBaseType_t k_plexus_task_prio    = 5;
 
 // The onboard payload: a single incrementing counter, the minimal typed value to witness
