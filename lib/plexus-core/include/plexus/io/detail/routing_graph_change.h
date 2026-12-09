@@ -1,8 +1,6 @@
 #ifndef HPP_GUARD_PLEXUS_IO_DETAIL_ROUTING_GRAPH_CHANGE_H
 #define HPP_GUARD_PLEXUS_IO_DETAIL_ROUTING_GRAPH_CHANGE_H
 
-#include "plexus/io/detail/routing_relay_emit.h"
-
 #include "plexus/io/routing_engine.h"
 
 #include "plexus/graph/graph_change.h"
@@ -30,7 +28,7 @@ void routing_engine<Policy, Transport, Clock, Peers, Topics, Liveliness, GraphLo
                                        {
                                            m_routes.release_all_reporter_load(id);
                                            m_messages.forward_dedup().reset_origin(id);
-                                           detail::relay_withdraw(*this, id);
+                                           m_relay.withdraw(id);
                                            m_routes.forget_reported(id);
                                            bump_graph_generation(true, id, graph::change_kind::disappeared);
                                            // After the bump, so observers see the disappearance before the lost edge.

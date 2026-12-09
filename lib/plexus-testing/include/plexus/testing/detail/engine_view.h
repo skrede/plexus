@@ -16,6 +16,7 @@ public:
     using announcer_type = decltype(std::declval<Engine &>().announcer(std::declval<plexus::detail::inspection_key>()));
     using routes_type    = decltype(std::declval<Engine &>().routes(std::declval<plexus::detail::inspection_key>()));
     using sequencer_type = decltype(std::declval<Engine &>().sequencer(std::declval<plexus::detail::inspection_key>()));
+    using relay_type     = decltype(std::declval<Engine &>().relay(std::declval<plexus::detail::inspection_key>()));
 
     engine_view(Engine &engine, plexus::detail::inspection_key key) noexcept
             : m_engine(engine)
@@ -46,6 +47,11 @@ public:
     sequencer_type sequencer() const noexcept
     {
         return m_engine.sequencer(m_key);
+    }
+
+    relay_type relay() const noexcept
+    {
+        return m_engine.relay(m_key);
     }
 
 private:

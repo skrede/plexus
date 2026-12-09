@@ -16,7 +16,7 @@ bool any_session_for(Engine &e, const node_id &proven)
 }
 
 // A live session for a PROVEN identity — an accepted session's slot key is provisional, so the table
-// is scanned by handshake-proven identity, mirroring relay_broadcast's loop guard.
+// is scanned by handshake-proven identity, mirroring relay_role::broadcast's loop guard.
 template<typename Engine>
 typename Engine::session_type *session_by_identity(Engine &e, const node_id &proven)
 {

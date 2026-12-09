@@ -4,7 +4,6 @@
 #include "plexus/io/detail/pending_ops.h"
 #include "plexus/io/detail/routing_sinks.h"
 #include "plexus/io/detail/routing_lifecycle.h"
-#include "plexus/io/detail/routing_relay_emit.h"
 
 #include "plexus/io/locality.h"
 #include "plexus/io/observer.h"
@@ -94,7 +93,7 @@ void install_heartbeat_hooks(Engine &e)
     };
     // A peer's heartbeat also carries its cooperative decline posture; the engine honors the transition
     // (withdraw an emitted report / re-lift on un-decline), a no-op on a non-relay node's null twin.
-    e.m_build.on_decline_seen = [&e](const node_id &ep, bool declines) { detail::note_decline(e, ep, declines); };
+    e.m_build.on_decline_seen = [&e](const node_id &ep, bool declines) { e.m_relay.note_decline(e, ep, declines); };
     e.m_monitor.on_liveness([&e](const liveness_event &ev) { e.m_fanout.post_counted([&e, ev](auto &) { e.fan_liveness(ev); }); });
     e.m_peer_liveliness.on_verdict([&e](const peer_liveliness_event &ev) { e.m_fanout.post_liveliness(ev); });
 }
@@ -128,7 +127,7 @@ void install_routing_sinks(Engine &e)
             [&e](const graph::topic_edge &edge)
             {
                 e.bump_graph_generation(e.m_routes.topics().upsert(edge).changed, edge.node, graph::change_kind::appeared);
-                detail::relay_maybe_refresh(e, edge.node);
+                e.m_relay.maybe_refresh(e, edge.node);
             });
     // The receive half of transitive propagation: a decoded peer_report about a third-party origin
     // enters the engine gate chain (origin-universe fail-closed, self-guard, hop budget, per-origin

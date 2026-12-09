@@ -2,7 +2,6 @@
 #define HPP_GUARD_PLEXUS_IO_DETAIL_ROUTING_TICK_H
 
 #include "plexus/io/detail/engine_internal.h"
-#include "plexus/io/detail/routing_relay_emit.h"
 
 #include "plexus/io/routing_engine.h"
 #include "plexus/io/disconnect_cause.h"
@@ -47,7 +46,7 @@ void routing_engine<Policy, Transport, Clock, Peers, Topics, Liveliness, GraphLo
     if(now - last_emit_ns >= interval)
     {
         m_registry.for_each_connected([](const node_id &, session_type &s) { s.emit_heartbeat(); });
-        detail::relay_reassert(*this);
+        m_relay.reassert();
         last_emit_ns = now;
     }
     sweep_aged_awareness();

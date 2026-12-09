@@ -1,7 +1,6 @@
 #ifndef HPP_GUARD_PLEXUS_IO_DETAIL_ROUTING_LIFECYCLE_H
 #define HPP_GUARD_PLEXUS_IO_DETAIL_ROUTING_LIFECYCLE_H
 
-#include "plexus/io/detail/routing_relay_emit.h"
 #include "plexus/io/detail/routing_session_scan.h"
 
 #include "plexus/io/lifecycle_event.h"
@@ -76,8 +75,8 @@ void forget_topics_on_teardown(Engine &e, const lifecycle_event &ev)
     const node_id who                   = torn != nullptr && torn->peer_identity() != node_id{} ? torn->peer_identity() : ev.id;
     if(!any_session_for(e, who))
     {
-        detail::relay_withdraw(e, who);
-        e.m_emitter.clear_decline(who);
+        e.m_relay.withdraw(who);
+        e.m_relay.clear_decline(who);
         e.mark_reports_via_unreachable(who);
         e.m_messages.resume_relayed_from(who);
         e.m_messages.forward_dedup().reset_via(who);
@@ -93,7 +92,7 @@ inline bool is_session_live_edge(lifecycle_edge edge) noexcept
 
 // A direct session to a currently-reported (relayed) origin just went live: retire its relayed
 // delivery so the dual-homed consumer stops double-delivering. A dial by endpoint reports under the
-// endpoint's id, so the proven identity is read off the session the way relay_on_ready does.
+// endpoint's id, so the proven identity is read off the session the way relay_role::on_ready does.
 template<typename Engine>
 void arm_relayed_suppression(Engine &e, const node_id &slot_id)
 {
@@ -135,7 +134,7 @@ void dispatch_lifecycle(Engine &e, const lifecycle_event &ev)
     if(ev.edge == lifecycle_edge::connected || ev.edge == lifecycle_edge::reconnected)
     {
         e.reset_windows_for_reporter(ev.id);
-        detail::relay_on_ready(e, ev.id);
+        e.m_relay.on_ready(e, ev.id);
     }
     if(is_session_live_edge(ev.edge))
         arm_relayed_suppression(e, ev.id);

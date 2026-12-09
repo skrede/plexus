@@ -37,19 +37,19 @@
 #include "plexus/graph/topic_type_table.h"
 #include "plexus/graph/vector_graph_change_log.h"
 
+#include "plexus/io/detail/relay_role.h"
 #include "plexus/io/detail/pending_ops.h"
 #include "plexus/io/detail/route_table.h"
 #include "plexus/io/detail/routing_close.h"
 #include "plexus/io/detail/routing_reach.h"
 #include "plexus/io/detail/routing_sinks.h"
 #include "plexus/io/detail/forward_splice.h"
+#include "plexus/io/detail/null_relay_role.h"
 #include "plexus/io/detail/observer_fanout.h"
 #include "plexus/io/detail/graph_change_hub.h"
 #include "plexus/io/detail/forward_sequencer.h"
 #include "plexus/io/detail/routing_lifecycle.h"
-#include "plexus/io/detail/routing_relay_emit.h"
 #include "plexus/io/detail/lifecycle_announcer.h"
-#include "plexus/io/detail/routing_relay_demand.h"
 #include "plexus/io/detail/routing_sink_install.h"
 #include "plexus/io/detail/peer_report_consumers.h"
 
@@ -66,6 +66,7 @@
 #include <optional>
 #include <algorithm>
 #include <string_view>
+#include <type_traits>
 
 namespace plexus::io {
 
@@ -84,6 +85,9 @@ template<typename Policy, typename Transport, typename Clock = std::chrono::stea
 class routing_engine
 {
     using fanout_type = detail::observer_fanout<Policy>;
+    using relay_type  = std::conditional_t<
+            std::is_same_v<PeerReportEmitter, null_peer_report_emitter> && std::is_same_v<ForwardSplice, null_forward_splice>, detail::null_relay_role,
+            detail::relay_role<Policy, peer_session_registry<Policy, Transport, Clock>, detail::route_table<PeerStorage, TopicStorage>, PeerReportEmitter, ForwardSplice>>;
 
 public:
     using policy_type              = Policy;
@@ -135,18 +139,18 @@ public:
             , m_routes(m_report)
             , m_sequencer()
             , m_graph()
+            , m_relay(m_messages, m_registry, m_routes, m_report, m_ops, m_build.fsm_cfg.self_id, io::make_forward_ctx(forward))
             , m_monitor(m_executor)
             , m_peer_liveliness(m_liveliness)
             , m_coordinator(m_registry)
             , m_retry_timer(executor)
-            , m_splice(io::make_forward_ctx(forward))
     {
         m_fanout.on_interest_changed([this](const observer &o, bool added) { note_interest(o, added); });
         m_messages.set_forward_options(forward);
         m_messages.set_consume_relayed(routes.usage != route_usage::never);
         detail::install_routing_sinks(*this);
         detail::install_upgrade_retry(m_coordinator, m_retry_timer, m_ops);
-        detail::install_splice_refan(*this);
+        m_relay.install(m_coordinator);
     }
 
     ~routing_engine()
@@ -253,8 +257,8 @@ public:
         const bool changed = m_routes.peers().forget(id);
         m_registry.deny_redial(id);
         m_messages.forward_dedup().reset_origin(id);
-        detail::relay_withdraw(*this, id);
-        m_emitter.clear_decline(id);
+        m_relay.withdraw(id);
+        m_relay.clear_decline(id);
         m_routes.forget_reported(id);
         bump_graph_generation(changed, id, graph::change_kind::disappeared);
         // After the bump, so observers see the disappearance before the lost edge, as an expiry orders them.
@@ -395,7 +399,7 @@ public:
 
     std::size_t reported_origin_count() const noexcept
     {
-        return m_emitter.reported_count();
+        return m_relay.reported_count();
     }
 
     std::size_t reported_dropped_count() const noexcept
@@ -405,14 +409,14 @@ public:
 
     bool reports_origin(const node_id &origin) const noexcept
     {
-        return m_emitter.reports(origin);
+        return m_relay.reports(origin);
     }
 
     // Whether a peer has asserted its cooperative decline posture — the relay skips offering it any
     // relayed path. Always false on a non-relay node's null twin.
     bool peer_declines(const node_id &peer) const noexcept
     {
-        return m_emitter.declines(peer);
+        return m_relay.declines(peer);
     }
 
     std::size_t forward_rpc_dropped_count() const noexcept
@@ -512,6 +516,16 @@ public:
         return m_sequencer;
     }
 
+    relay_type &relay(plexus::detail::inspection_key) noexcept
+    {
+        return m_relay;
+    }
+
+    const relay_type &relay(plexus::detail::inspection_key) const noexcept
+    {
+        return m_relay;
+    }
+
     void post_participant(const participant_event &ev)
     {
         m_fanout.post_participant(ev);
@@ -545,13 +559,12 @@ private:
     detail::route_table<PeerStorage, TopicStorage> m_routes;
     detail::forward_sequencer m_sequencer;
     detail::graph_change_hub<GraphChangeLog> m_graph;
-    PeerReportEmitter m_emitter;
+    [[no_unique_address]] relay_type m_relay;
     liveliness_monitor<Policy, Clock, typename LivelinessStorage::monitor> m_monitor;
     peer_liveliness<typename LivelinessStorage::arbiter> m_peer_liveliness;
     upgrade_coordinator<registry_type, channel_type> m_coordinator;
     typename Policy::timer_type m_retry_timer;
     plexus::detail::move_only_function<void(const liveness_event &)> m_on_liveness_cb;
-    ForwardSplice m_splice;
 
     template<typename E>
     friend void detail::install_routing_sinks(E &);
@@ -609,39 +622,6 @@ private:
 
     template<typename E>
     friend typename E::session_type *detail::session_by_identity(E &, const node_id &);
-
-    template<typename E>
-    friend void detail::relay_send(E &, typename E::session_type &, const wire::peer_report &);
-
-    template<typename E>
-    friend void detail::relay_broadcast(E &, const wire::peer_report &);
-
-    template<typename E>
-    friend void detail::relay_note_origin(E &, const node_id &);
-
-    template<typename E>
-    friend void detail::relay_withdraw(E &, const node_id &);
-
-    template<typename E>
-    friend void detail::relay_reassert(E &);
-
-    template<typename E>
-    friend void detail::relay_on_ready(E &, const node_id &);
-
-    template<typename E>
-    friend void detail::relay_maybe_refresh(E &, const node_id &);
-
-    template<typename E>
-    friend void detail::note_decline(E &, const node_id &, bool);
-
-    template<typename E>
-    friend void detail::relay_propagate_demand(E &, std::string_view, demand_transition, demand_role);
-
-    template<typename E>
-    friend void detail::install_originate(E &);
-
-    template<typename E>
-    friend void detail::install_splice_refan(E &);
 
     template<typename E>
     friend void detail::detach_transport(E &);
