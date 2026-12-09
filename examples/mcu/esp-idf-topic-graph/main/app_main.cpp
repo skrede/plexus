@@ -1,16 +1,8 @@
-// The on-device half of the topic-propagation example: a node over the real UART link that
-// PRODUCES a typed topic and CONSUMES the host's, then answers the graph question about its own
-// peer — which topics does the far side produce, and under which declared type name. The device
-// publishes that answer back over the same link, so the host gate can assert the device's view
-// without a console (plexus owns UART0 here, as in the serial example).
-//
-// Nothing about enumeration is device-specific: the query surface, the records, and the table the
-// declarations fold into are the same core headers the host compiles, selected by template
-// parameter and never by a platform #ifdef. That is what this firmware's cross-compile proves.
-//
-// The node lives off the task stack — heap-allocated once at setup so the constrained main stack
-// need not carry the engine. The composition runs in a task the example creates and drives through
-// the device facade; there is no background plexus thread.
+// A node over the real UART link that produces a typed topic, consumes the host's, and publishes back
+// the type name it enumerates for the host's topic, so the host gate asserts the device's view without
+// a console. The enumeration surface is the same core headers the host compiles, selected by template
+// parameter, never by a platform #ifdef. The node is heap-allocated once at setup so the task stack
+// need not carry the engine.
 
 #include "serial_link.h"
 #include "uart_transport.h"
@@ -58,11 +50,9 @@ constexpr std::size_t k_edge_scratch = 8;
 
 using device_node = plexus::node<plexus::bounded<example::uart_policy, 2, 4>, example::uart_transport>;
 
-// The periodic report loop: sweep the node's own enumeration surface for the type name the HOST
-// declared on its topic, and publish that name back. An empty name means the device enumerates no
-// such producer — the host gate reads that as the propagation miss it is, rather than a timeout it
-// has to guess about. arm() installs a FRESH handler each cycle (each async_wait move-constructs a
-// new lambda, the move-only-safe analog of the host's steady_timer loop).
+// An empty reported name means the device enumerates no such producer, which the host gate reads as a
+// propagation miss rather than a timeout. arm() installs a fresh handler each cycle because each
+// async_wait move-constructs a new handler and a move-only handler cannot be copied into the next wait.
 struct report_loop
 {
     plexus::freertos::freertos_timer &timer;
@@ -92,42 +82,41 @@ struct report_loop
     }
 };
 
-// The user's one task: it owns the executor and the transport, then hands the executor to the
-// device facade to drive. ex/transport/disc/opts are task-scope locals declared ABOVE the node —
-// the node borrows them by reference, so they must outlive it.
-void plexus_task(void *)
+plexus::node_options topic_graph_options()
 {
     using namespace std::chrono_literals;
 
-    plexus::freertos::freertos_executor ex;
-    example::uart_transport transport{ex};
-
-    // Point-at-port discovery: the serial link is the only peer, so the table is empty.
-    plexus::discovery::static_discovery disc{{}};
-
-    // The message cap is dialed small for the target.
     plexus::node_options opts;
     opts.name              = "esp32-topic-graph";
     opts.max_message_bytes = example::k_gate_link_max_payload;
     opts.reconnect         = plexus::io::reconnect_options{200ms, 5s, std::nullopt, std::nullopt};
     opts.redial_seed       = 0x32C0DE;
+    return opts;
+}
+
+// ex, transport, disc and opts are declared above the node, which borrows them by reference and must
+// not outlive them.
+void plexus_task(void *)
+{
+    plexus::freertos::freertos_executor ex;
+    example::uart_transport transport{ex};
+    // The serial link is the only peer, so the discovery table is empty.
+    plexus::discovery::static_discovery disc{{}};
+    const plexus::node_options opts = topic_graph_options();
 
     auto node = std::make_unique<device_node>(ex, disc, "esp32-topic-graph", transport, opts);
-    // This device LISTENS; by convention the dialing peer (the host gate) drives the handshake.
+    // The device listens; by convention the dialing host gate drives the handshake.
     node->listen({"serial", "uart0"});
 
     plexus::publisher<example::reading_codec> telemetry{*node, example::k_device_topic};
     plexus::publisher<void> report{*node, example::k_report_topic};
-    plexus::subscriber<example::command_codec> commands{
-        *node, example::k_host_topic,
-        [](const example::counter &, const plexus::io::message_info &) {}};
+    plexus::subscriber<example::command_codec> commands{*node, example::k_host_topic, [](const example::counter &, const plexus::io::message_info &) {}};
 
     plexus::freertos::freertos_timer timer(ex);
     report_loop loop{timer, *node, telemetry, report};
     loop.arm();
 
-    // The facade owns the cooperative loop discipline: poll the UART into ready work, drain the
-    // executor, then park watchdog-safe — never returning.
+    // The facade polls the UART, drains the executor and parks watchdog-safe; it never returns.
     plexus::freertos::run(ex, transport);
 }
 

@@ -1,11 +1,7 @@
-// The on-device onboard intra-node zero-copy bench firmware: a single node whose SOLE transport is
-// the intra-node self-route. The device publishes a typed request to its OWN "request" subscriber;
-// that subscriber echoes the payload to "reply"; the "reply" subscriber stops the round-trip clock
-// and issues the next request. All on-chip with ZERO link — no UART, no Wi-Fi, no lwIP, no second
-// node, no wire. The typed lane delivers each message BY ADDRESS, so the codec's encode is never
-// invoked on the path; the firmware shares one encode counter across every endpoint and emits it as
-// the zero-copy witness alongside the per-tier latency samples. This is the on-device counterpart to
-// the host intra-node loopback number.
+// A single node whose only transport is the intra-node self-route: it publishes a typed request to its
+// own "request" subscriber, which echoes it on "reply", whose subscriber stops the round-trip clock and
+// issues the next request. The typed lane delivers each message by address, so the shared encode
+// counter, emitted beside the per-tier latency samples, witnesses that no serialization ran.
 
 #include "bench_workload.h"
 #include "onboard_policy.h"
@@ -35,6 +31,7 @@
 #include <memory>
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 #include <system_error>
 
 namespace {
@@ -47,13 +44,21 @@ constexpr const char *k_policy = "intra-onboard";
 constexpr std::uint32_t k_plexus_task_stack = 16384; // bytes (xTaskCreate takes bytes)
 constexpr UBaseType_t k_plexus_task_prio    = 5;
 
-using codec_t = example::message_codec;
+using codec_t      = example::message_codec;
+using onboard_host = plexus::loopback_host<example::onboard_policy>;
+using onboard_node = plexus::loopback_node<example::onboard_policy>;
 
-// The reply leg: the "request" subscriber receives the request message BY ADDRESS on the typed
-// lane, then republishes the same bytes on "reply" through a borrowed loan (zero-copy out as well).
+// Republishes each request on "reply" through a borrowed loan, so the reply leg is zero-copy too.
 struct echo_leg
 {
     plexus::publisher<codec_t> &reply;
+
+    plexus::subscriber<codec_t> subscribe(onboard_node &node, const codec_t &codec)
+    {
+        auto on_message = [this](const example::message &req, const plexus::io::message_info &)
+        { on_request(req); };
+        return plexus::subscriber<codec_t>{node, "request", plexus::typed_subscriber_options{}, std::move(on_message), codec};
+    }
 
     void on_request(const example::message &req)
     {
@@ -69,10 +74,8 @@ struct echo_leg
     }
 };
 
-// The cell sweep: it issues one tier-sized request at a time, stamping the send time and a sequence
-// tag, and on the matching reply records the round trip then issues the next. Once every tier drains
-// it emits the zero-copy witness (the shared encode count) and the free-heap resource line, then
-// stops issuing.
+// Issues one tier-sized request at a time and records the round trip on the matching reply. Once every
+// tier drains it emits the zero-copy witness and the free-heap resource line, then stops issuing.
 struct bench_runner
 {
     plexus::publisher<codec_t> &request;
@@ -83,6 +86,13 @@ struct bench_runner
     std::int64_t sent_us{0};
     bool awaiting{false};
     bool done{false};
+
+    plexus::subscriber<codec_t> subscribe(onboard_node &node, const codec_t &codec)
+    {
+        auto on_message = [this](const example::message &echo, const plexus::io::message_info &)
+        { on_reply(echo); };
+        return plexus::subscriber<codec_t>{node, "reply", plexus::typed_subscriber_options{}, std::move(on_message), codec};
+    }
 
     void issue()
     {
@@ -129,10 +139,7 @@ struct bench_runner
     }
 };
 
-// The no-op poll handle the borrow-only device facade drives. The onboard node owns no transport to
-// poll, but the facade's run loop carries the watchdog-safe park discipline (drain, then yield the
-// core for a bounded interval); reusing it with an inert poll keeps that discipline without
-// hand-rolling a super-loop.
+// The node has no transport to poll; the facade's run loop still drains and parks watchdog-safe.
 struct idle_poll
 {
     void poll() noexcept
@@ -140,46 +147,37 @@ struct idle_poll
     }
 };
 
-// The user's one task: it owns the executor and the loopback host, then hands the executor to the
-// device facade to drive. The engine is heap-allocated so it does not sit on this task's stack;
-// ex/disc are task-scope locals declared ABOVE the host — the host borrows them by reference, so
-// they must outlive it. One shared codec instance backs all four endpoints, so its single encode
-// counter witnesses every serialization anywhere on the round-trip path.
-void plexus_task(void *)
+plexus::node_options bench_options()
 {
     using namespace std::chrono_literals;
-
-    plexus::freertos::freertos_executor ex;
-    plexus::discovery::static_discovery disc{{}};
 
     plexus::node_options opts;
     opts.name              = "esp32-onboard-bench";
     opts.max_message_bytes = example::k_max_tier_bytes;
     opts.reconnect         = plexus::io::reconnect_options{200ms, 5s, std::nullopt, std::nullopt};
     opts.redial_seed       = 0x0B0AB0DEu;
+    return opts;
+}
 
-    auto host  = std::make_unique<plexus::loopback_host<example::onboard_policy>>(ex, disc, plexus::node_id_from_name("esp32-onboard-bench"), opts);
+// ex and disc are declared above the host, which borrows them by reference and must not outlive them.
+// Every endpoint takes a copy of one codec, so its shared encode counter sees every serialization.
+void plexus_task(void *)
+{
+    plexus::freertos::freertos_executor ex;
+    plexus::discovery::static_discovery disc{{}};
+    const plexus::node_options opts = bench_options();
+
+    auto host  = std::make_unique<onboard_host>(ex, disc, plexus::node_id_from_name("esp32-onboard-bench"), opts);
     auto &node = host->node();
-
     codec_t codec;
-    auto encodes = codec.encodes;
 
     plexus::publisher<codec_t> reply_pub{node, "reply", plexus::typed_publisher_options{}, codec};
     echo_leg echo{reply_pub};
-    plexus::subscriber<codec_t> request_sub{
-        node, "request", plexus::typed_subscriber_options{},
-        [&](const example::message &req, const plexus::io::message_info &)
-        { echo.on_request(req); },
-        codec};
+    plexus::subscriber<codec_t> request_sub = echo.subscribe(node, codec);
 
     plexus::publisher<codec_t> request_pub{node, "request", plexus::typed_publisher_options{}, codec};
-    bench_runner runner{request_pub, encodes};
-    plexus::subscriber<codec_t> reply_sub{
-        node, "reply", plexus::typed_subscriber_options{},
-        [&](const example::message &echo_msg, const plexus::io::message_info &)
-        { runner.on_reply(echo_msg); },
-        codec};
-
+    bench_runner runner{request_pub, codec.encodes};
+    plexus::subscriber<codec_t> reply_sub = runner.subscribe(node, codec);
     runner.issue();
 
     idle_poll idle;

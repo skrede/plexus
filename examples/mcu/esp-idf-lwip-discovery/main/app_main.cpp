@@ -53,10 +53,8 @@ constexpr std::uint8_t k_ttl   = 4;
 constexpr std::uint32_t k_plexus_task_stack = 32768; // bytes
 constexpr UBaseType_t k_plexus_task_prio    = 5;
 
-// A discovery decorator the node consumes: it forwards the abstract surface to the borrowed native
-// discovery and tees browse so the node's own awareness wiring AND the gate marker both fire on a
-// resolved peer. The decorator owns no mechanism — the false-green guard is the underlying
-// multicast_discovery<lwip_multicast_socket, lwip_policy>, constructed below over the lwIP leaf.
+// Tees browse so the node's own awareness wiring and the gate marker both fire on a resolved peer. The
+// decorator owns no mechanism: the false-green guard is the native multicast_discovery it wraps.
 class gate_discovery final : public plexus::discovery::discovery
 {
 public:
@@ -103,9 +101,9 @@ private:
     bool m_marked;
 };
 
-// A 1-byte counter published on the served topic so a dialing-and-subscribing host observes the
-// established session. At ~10ms/park, every 100 polls is ~1s — slow enough not to flood the link,
-// fast enough that the host gate's accept deadline always covers at least one publish.
+// Lets a dialing-and-subscribing host observe the established session. At ~10 ms per park, every 100
+// polls is ~1 s: slow enough not to flood the link, fast enough that the host gate's accept deadline
+// always covers at least one publish.
 struct heartbeat
 {
     plexus::publisher<void> &topic;
@@ -122,9 +120,8 @@ struct heartbeat
     }
 };
 
-// Steady-state heap watch as a pollable: at ~10ms/park, every 500 polls is ~5s. The
-// settled free-heap reading must not drift over a sustained RX + discovery window (a zero
-// delta proves the lwIP RX + announce/expiry path holds no per-message allocation).
+// At ~10 ms per park, every 500 polls is ~5 s. A zero free-heap drift over a sustained RX and discovery
+// window proves the lwIP RX and announce/expiry path holds no per-message allocation.
 struct heap_watch
 {
     std::uint32_t ticks{0};
@@ -138,10 +135,18 @@ struct heap_watch
     }
 };
 
-void plexus_task(void *)
+plexus::node_options discovery_options()
 {
     using namespace std::chrono_literals;
 
+    plexus::node_options opts;
+    opts.name      = "esp32-lwip-discovery";
+    opts.reconnect = plexus::io::reconnect_options{200ms, 5s, std::nullopt, std::nullopt};
+    return opts;
+}
+
+void plexus_task(void *)
+{
     if(!example::wifi_connect_sta())
         return;
 
@@ -152,10 +157,7 @@ void plexus_task(void *)
     gate_discovery disc{native};
 
     lwip_transport transport{ex};
-
-    plexus::node_options opts;
-    opts.name      = "esp32-lwip-discovery";
-    opts.reconnect = plexus::io::reconnect_options{200ms, 5s, std::nullopt, std::nullopt};
+    const plexus::node_options opts = discovery_options();
 
     plexus::node<lwip_policy, lwip_transport> node{ex, disc, "esp32-lwip-discovery", transport, opts};
     node.listen({"tcp", "0.0.0.0:7447"});

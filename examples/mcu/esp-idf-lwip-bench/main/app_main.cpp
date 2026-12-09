@@ -1,13 +1,7 @@
-// The on-device bench firmware: a request/echo round-trip workload at fixed payload tiers over one
-// of three transports (serial, lwIP-P1 poll-drive, lwIP-P2 RX task), selected at build time. For
-// each tier the device publishes a tier-sized request stamped with the send time and awaits the
-// host's echo on the reply topic, recording the round-trip microseconds; it also samples the RX
-// task's stack high-water and the free heap so P2's RAM/stack cost is measured, not estimated. Each
-// sample is emitted as a machine-parseable line on the console (UART0); the runner parses them.
-//
-// The same workload runs over all three transports — only the transport+policy and the receive
-// policy (P1 poll vs P2 RX task) differ per build. The console stays on UART0 for the sample lines;
-// the serial cell's plexus link rides UART1 (bench_uart.h) so the two never share a port.
+// A request/echo round-trip workload at fixed payload tiers over one of three transports (serial,
+// lwIP-P1 poll-drive, lwIP-P2 RX task), selected at build time. Each sample, the RX task's stack
+// high-water and the free heap are emitted as machine-parseable lines on the console (UART0); the
+// serial cell's plexus link rides UART1 (bench_uart.h) so the two never share a port.
 
 #include "bench_uart.h"
 #include "wifi_netif.h"
@@ -87,41 +81,52 @@ void plexus_task(void *)
     example::drive<example::bench_uart_policy>("serial", transport, ex, "serial", "uart1");
     #endif
 }
+#elif defined(BENCH_WORKLOAD_ONEWAY)
+    #if defined(BENCH_DEEP_EGRESS)
+constexpr std::size_t k_oneway_egress_cap = k_deep_egress_bytes;
+constexpr const char *k_oneway_policy     = "lwip-p1-deep";
+    #else
+constexpr std::size_t k_oneway_egress_cap = plexus::freertos::lwip_channel_limits::egress_cap_bytes;
+constexpr const char *k_oneway_policy     = "lwip-p1";
+    #endif
+
+// The one-way stream is device->host only: no ingress, so the poll-drive (P1) receive policy fits and
+// avoids an idle RX task; transport.poll() drains egress each run-loop tick, completing large frames.
+void plexus_task(void *)
+{
+    if(!example::wifi_connect_sta())
+        return;
+    using lim = plexus::freertos::lwip_channel_limits;
+    plexus::freertos::freertos_executor ex;
+    lwip_transport transport{ex, lim::read_buffer_bytes, lim::max_message_bytes, lim::reassembly_bytes, k_oneway_egress_cap, plexus::io::congestion::drop_newest};
+    example::drive_oneway<lwip_policy>(k_oneway_policy, transport, ex, "tcp", k_host_endpoint);
+}
+#elif defined(BENCH_WORKLOAD_PIPELINE)
+// Request/reply has ingress, so the P2 RX task drives receipt; congestion=block never sheds a request
+// (a shed request would silently vanish and wedge a slot). The egress cap holds the primed window.
+void plexus_task(void *)
+{
+    if(!example::wifi_connect_sta())
+        return;
+    using lim                             = plexus::freertos::lwip_channel_limits;
+    constexpr const char *pipeline_policy = "lwip-p2-k" PP_STR(BENCH_WINDOW_K);
+    plexus::freertos::freertos_executor ex;
+    lwip_transport transport{ex, lim::read_buffer_bytes, lim::max_message_bytes, lim::reassembly_bytes, k_pipeline_egress_bytes, plexus::io::congestion::block};
+    transport.use_rx_task(plexus::freertos::task_options{k_rx_task_stack});
+    example::drive_pipeline<lwip_policy>(pipeline_policy, BENCH_WINDOW_K, transport, ex, "tcp", k_host_endpoint);
+}
 #else
 void plexus_task(void *)
 {
     if(!example::wifi_connect_sta())
         return;
     plexus::freertos::freertos_executor ex;
-    #if defined(BENCH_WORKLOAD_ONEWAY)
-    // The one-way stream is device->host only: no ingress, so the poll-drive (P1) receive policy fits and
-    // avoids an idle RX task; transport.poll() drains egress each run-loop tick, completing large frames.
-    using lim = plexus::freertos::lwip_channel_limits;
-        #if defined(BENCH_DEEP_EGRESS)
-    constexpr std::size_t oneway_egress_cap = k_deep_egress_bytes;
-    constexpr const char *oneway_policy     = "lwip-p1-deep";
-        #else
-    constexpr std::size_t oneway_egress_cap = lim::egress_cap_bytes;
-    constexpr const char *oneway_policy     = "lwip-p1";
-        #endif
-    lwip_transport transport{ex, lim::read_buffer_bytes, lim::max_message_bytes, lim::reassembly_bytes, oneway_egress_cap, plexus::io::congestion::drop_newest};
-    example::drive_oneway<lwip_policy>(oneway_policy, transport, ex, "tcp", k_host_endpoint);
-    #elif defined(BENCH_WORKLOAD_PIPELINE)
-    // Request/reply has ingress, so the P2 RX task drives receipt; congestion=block never sheds a request
-    // (a shed request would silently vanish and wedge a slot). The egress cap holds the primed window.
-    using lim                             = plexus::freertos::lwip_channel_limits;
-    constexpr const char *pipeline_policy = "lwip-p2-k" PP_STR(BENCH_WINDOW_K);
-    lwip_transport transport{ex, lim::read_buffer_bytes, lim::max_message_bytes, lim::reassembly_bytes, k_pipeline_egress_bytes, plexus::io::congestion::block};
-    transport.use_rx_task(plexus::freertos::task_options{k_rx_task_stack});
-    example::drive_pipeline<lwip_policy>(pipeline_policy, BENCH_WINDOW_K, transport, ex, "tcp", k_host_endpoint);
-    #else
     lwip_transport transport{ex};
-        #if defined(BENCH_LWIP_P2)
+    #if defined(BENCH_LWIP_P2)
     transport.use_rx_task(plexus::freertos::task_options{k_rx_task_stack});
     example::drive<lwip_policy>("lwip-p2", transport, ex, "tcp", k_host_endpoint);
-        #else
+    #else
     example::drive<lwip_policy>("lwip-p1", transport, ex, "tcp", k_host_endpoint);
-        #endif
     #endif
 }
 #endif

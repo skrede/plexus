@@ -6,11 +6,7 @@
 // per run is written to UART2 (telemetry, GPIO5/GPIO4) and to the UART0 console; the host parses
 // the telemetry, takes the per-cell median latency, and checks flaps == 0.
 
-#include "plexus/io/peer_liveliness.h"
-#include "plexus/io/liveliness_options.h"
-#include "plexus/io/liveliness_peer_storage.h"
-
-#include "plexus/node_id.h"
+#include "sweep_cell.h"
 
 #include "freertos/FreeRTOS.h"
 // task.h requires FreeRTOS.h to have been included before it.
@@ -19,12 +15,11 @@
 #include "driver/uart.h"
 
 #include "esp_log.h"
-#include "esp_timer.h"
 #include "esp_heap_caps.h"
 
+#include <span>
 #include <array>
 #include <cstdio>
-#include <cstddef>
 #include <cstdint>
 #include <cstring>
 
@@ -40,9 +35,7 @@ constexpr int k_tlm_baud = 115200;
 
 constexpr std::array<std::uint32_t, 3> k_intervals_ms{50, 100, 200};
 constexpr std::array<std::uint32_t, 3> k_miss_limits{3, 5, 8};
-constexpr int k_runs_per_cell          = 3;
-constexpr int k_warmup_beats           = 3;
-constexpr std::uint32_t k_eval_tick_ms = 10;
+constexpr int k_runs_per_cell = 3;
 
 void tlm_open()
 {
@@ -68,86 +61,17 @@ void tlm_line(const char *line)
     ESP_LOGI(k_tag, "%s", line);
 }
 
-std::uint64_t now_ns()
+void tlm_heap(std::span<char> line, const char *phase)
 {
-    return static_cast<std::uint64_t>(esp_timer_get_time()) * 1000ull;
+    std::snprintf(line.data(), line.size(), "SWEEP %s heap_free=%u", phase, static_cast<unsigned>(esp_get_free_heap_size()));
+    tlm_line(line.data());
 }
 
-plexus::node_id peer_id(std::uint8_t tag)
+void tlm_cell(std::span<char> line, std::uint32_t interval_ms, std::uint32_t miss, int run, const example::run_result &r)
 {
-    plexus::node_id id{};
-    id[0] = static_cast<std::byte>(tag);
-    return id;
-}
-
-struct run_result
-{
-    std::int64_t latency_ms;
-    int flaps;
-};
-
-// One sweep cell run: heartbeat to alive, then silence until the lost verdict. eval_ns feeds the
-// callback the timestamp of the evaluate that fired the verdict, so first_lost_ns is the arbiter's
-// own detection instant rather than a post-hoc read.
-run_result run_cell(std::uint32_t interval_ms, std::uint32_t miss_limit)
-{
-    plexus::io::liveliness_options opts;
-    opts.heartbeat_interval   = std::chrono::milliseconds(interval_ms);
-    opts.heartbeat_miss_limit = miss_limit;
-
-    plexus::io::peer_liveliness<plexus::io::fixed_liveliness_peer_storage<8>> arbiter{opts};
-
-    int alive_count             = 0;
-    int lost_count              = 0;
-    bool got_lost               = false;
-    std::uint64_t eval_ns       = 0;
-    std::uint64_t first_lost_ns = 0;
-    arbiter.on_verdict(
-        [&](const plexus::io::peer_liveliness_event &ev)
-        {
-            if(ev.verdict == plexus::io::liveliness_verdict::alive)
-            {
-                ++alive_count;
-            }
-            else
-            {
-                ++lost_count;
-                if(!got_lost)
-                {
-                    got_lost      = true;
-                    first_lost_ns = eval_ns;
-                }
-            }
-        });
-    arbiter.add_subscriber();
-
-    const plexus::node_id id = peer_id(0x01);
-
-    std::uint64_t last_hb_ns = 0;
-    for(int i = 0; i < k_warmup_beats; ++i)
-    {
-        vTaskDelay(pdMS_TO_TICKS(interval_ms));
-        last_hb_ns = now_ns();
-        eval_ns    = last_hb_ns;
-        arbiter.note_heartbeat(id, last_hb_ns);
-        arbiter.evaluate(last_hb_ns);
-    }
-
-    const std::uint64_t deadline_ns =
-        last_hb_ns + static_cast<std::uint64_t>(miss_limit) * interval_ms * 4ull * 1'000'000ull;
-    while(!got_lost)
-    {
-        vTaskDelay(pdMS_TO_TICKS(k_eval_tick_ms));
-        eval_ns = now_ns();
-        arbiter.evaluate(eval_ns);
-        if(eval_ns > deadline_ns)
-            break;
-    }
-
-    const std::int64_t latency_ms =
-        got_lost ? static_cast<std::int64_t>((first_lost_ns - last_hb_ns) / 1'000'000ull) : -1;
-    const int flaps = (alive_count > 0 ? alive_count - 1 : 0) + (lost_count > 0 ? lost_count - 1 : 0);
-    return run_result{latency_ms, flaps};
+    std::snprintf(line.data(), line.size(), "cell interval=%u miss=%u run=%d latency_ms=%lld flaps=%d", static_cast<unsigned>(interval_ms),
+                  static_cast<unsigned>(miss), run, static_cast<long long>(r.latency_ms), r.flaps);
+    tlm_line(line.data());
 }
 
 void sweep_task(void *)
@@ -156,25 +80,12 @@ void sweep_task(void *)
     vTaskDelay(pdMS_TO_TICKS(300));
 
     char line[160];
-    std::snprintf(line, sizeof(line), "SWEEP START heap_free=%u",
-                  static_cast<unsigned>(esp_get_free_heap_size()));
-    tlm_line(line);
-
+    tlm_heap(line, "START");
     for(std::uint32_t interval_ms : k_intervals_ms)
         for(std::uint32_t miss : k_miss_limits)
             for(int run = 0; run < k_runs_per_cell; ++run)
-            {
-                const run_result r = run_cell(interval_ms, miss);
-                std::snprintf(line, sizeof(line),
-                              "cell interval=%u miss=%u run=%d latency_ms=%lld flaps=%d",
-                              static_cast<unsigned>(interval_ms), static_cast<unsigned>(miss), run,
-                              static_cast<long long>(r.latency_ms), r.flaps);
-                tlm_line(line);
-            }
-
-    std::snprintf(line, sizeof(line), "SWEEP DONE heap_free=%u",
-                  static_cast<unsigned>(esp_get_free_heap_size()));
-    tlm_line(line);
+                tlm_cell(line, interval_ms, miss, run, example::run_cell(interval_ms, miss));
+    tlm_heap(line, "DONE");
 
     for(;;)
         vTaskDelay(pdMS_TO_TICKS(1000));

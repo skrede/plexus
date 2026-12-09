@@ -1,17 +1,7 @@
-// The on-device serial example: the engine running on the constrained-target
-// substrate through example application code. It constructs the cooperative executor, the
-// real UART byte_channel (delivered by the example-side uart_transport), a node, and a
-// timer that samples the BOOT button (GPIO0) and publishes the reading through the real
-// handshake + framing + CRC + pub/sub engine. The HAL touch — the pin read and its
-// driver/gpio.h include — lives ONLY here in the example component, never in lib/ (the
-// pure-comms-library invariant): plexus sees opaque bytes, no HAL/policy leaks into core.
-//
-// The node lives off the task stack — heap-allocated once at setup (a one-time allocation, not
-// a hot-path one) so the constrained main stack does not have to carry the engine object. The
-// composition runs in a dedicated task the example creates and sizes to the engine's measured
-// footprint; the user owns that task and drives the executor in it through the device facade,
-// with no background plexus thread. plexus owns UART0 (console NONE); the magic-byte resync in
-// the framing layer absorbs the un-suppressable boot-ROM preamble.
+// A node over the real UART link that samples the BOOT button and publishes the reading. The pin read
+// and its driver/gpio.h include live only in this example, never in lib/: plexus sees opaque bytes.
+// The node is heap-allocated once at setup so the task stack need not carry the engine. plexus owns
+// UART0 (console NONE); the framing layer's magic-byte resync absorbs the boot-ROM preamble.
 
 #include "serial_link.h"
 #include "uart_transport.h"
@@ -45,8 +35,7 @@
 
 namespace {
 
-// GPIO0 is the BOOT button: released = 1, pressed = 0 — a deterministic digital level for a
-// reproducible multi-run gate assert. Configure it as a plain input ONCE before sampling.
+// GPIO0 is the BOOT button: released = 1, pressed = 0, a deterministic level for a reproducible gate assert.
 constexpr gpio_num_t k_sample_pin = GPIO_NUM_0;
 
 // The handshake and the telemetry publish under live host traffic peak the task at ~7.3 KB (measured stack
@@ -66,18 +55,14 @@ void configure_sample_pin()
     gpio_config(&cfg);
 }
 
-// The HAL boundary — the one hardware touch. Read the pin level (example code only) and hand
-// the single byte to plexus as opaque payload — plexus never sees the HAL, only the bytes.
 std::array<std::byte, 1> sample_reading()
 {
     const int level = gpio_get_level(k_sample_pin);
     return {static_cast<std::byte>(level & 0xff)};
 }
 
-// The periodic sample-and-publish loop. arm() installs a FRESH handler each cycle that
-// samples the pin, publishes the byte, and re-arms via arm() again — a self-rescheduling
-// timer without copying a move-only handler (each async_wait move-constructs a new lambda,
-// the move-only-function-safe analog of the host steady_timer publish loop).
+// arm() installs a fresh handler each cycle that samples, publishes and re-arms, because each
+// async_wait move-constructs a new handler and a move-only handler cannot be copied into the next wait.
 struct sample_loop
 {
     plexus::freertos::freertos_timer &timer;
@@ -96,44 +81,39 @@ struct sample_loop
     }
 };
 
-// The user's one task: it owns the executor and hands it to the device facade to drive. The
-// engine object is heap-allocated here so it does not sit on this task's stack; ex/transport/disc/opts
-// are task-scope locals declared ABOVE the node — the node borrows them by reference, so they
-// must outlive it. This is the example's own task, not a plexus-spawned thread.
-void plexus_task(void *)
+plexus::node_options telemetry_options()
 {
     using namespace std::chrono_literals;
 
-    plexus::freertos::freertos_executor ex;
-    example::uart_transport transport{ex};
-
-    // Point-at-port discovery: the serial link is the only peer, so the table is empty (no
-    // IP discovery). The node is discoverable from birth and the serial channel is the link.
-    plexus::discovery::static_discovery disc{{}};
-
-    // The message cap is dialed small for the target.
     plexus::node_options opts;
     opts.name              = "esp32-telemetry";
     opts.max_message_bytes = example::k_gate_link_max_payload;
     opts.reconnect         = plexus::io::reconnect_options{200ms, 5s, std::nullopt, std::nullopt};
     opts.redial_seed       = 0x32C0DE;
+    return opts;
+}
+
+// ex, transport, disc and opts are declared above the node, which borrows them by reference and must
+// not outlive them.
+void plexus_task(void *)
+{
+    plexus::freertos::freertos_executor ex;
+    example::uart_transport transport{ex};
+    // The serial link is the only peer, so the discovery table is empty.
+    plexus::discovery::static_discovery disc{{}};
+    const plexus::node_options opts = telemetry_options();
 
     auto node = std::make_unique<plexus::node<example::uart_policy, example::uart_transport>>(ex, disc, "esp32-telemetry", transport, opts);
-    // This device LISTENS; by convention the dialing peer (the host gate) drives the
-    // handshake request. The endpoint scheme matches the transport's "serial" advertisement.
+    // The device listens; by convention the dialing host gate drives the handshake.
     node->listen({"serial", "uart0"});
 
     plexus::publisher<void> telemetry{*node, "telemetry"};
-
-    // The cooperative timer samples the pin and publishes, then re-arms itself.
     plexus::freertos::freertos_timer timer(ex);
     sample_loop loop{timer, telemetry};
     configure_sample_pin();
     loop.arm();
 
-    // The facade owns the cooperative loop discipline: it polls the UART into ready work,
-    // drains the executor, then parks watchdog-safe — never returning. The park floor keeps
-    // the idle task fed, so the loop cannot collapse into the spin that trips a watchdog reset.
+    // The facade polls the UART, drains the executor and parks watchdog-safe; it never returns.
     plexus::freertos::run(ex, transport);
 }
 
@@ -141,7 +121,5 @@ void plexus_task(void *)
 
 extern "C" void app_main()
 {
-    // Spawn the user's plexus task with a stack sized to the engine's footprint, then return —
-    // the spawned task runs the example for the lifetime of the device.
     xTaskCreate(plexus_task, "plexus", k_plexus_task_stack, nullptr, k_plexus_task_prio, nullptr);
 }

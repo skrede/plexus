@@ -1,17 +1,6 @@
-// The onboard intra-node self-delivery example: a single node whose SOLE transport is the
-// intra-node self-route. It publishes a typed value to its OWN subscriber on-device — the
-// publication is posted onto the cooperative executor and delivered to the subscriber on the
-// next drain, all on-chip with ZERO link. There is no UART, no Wi-Fi, no lwIP, no second node
-// and no wire: the loopback channel never touches a peripheral. This is the "MCU as a
-// self-contained data-plane node" case — onboard plexus compute, the engine fanning a producer
-// to a consumer inside one device.
-//
-// The payload is a plain in-process counter — no HAL, no pin: the point is onboard self-delivery,
-// not sensor IO, so no driver dependency is pulled in (the pure-comms invariant stays trivial).
-// The node lives off the task stack — heap-allocated once at setup so the constrained main stack
-// need not carry the engine. The composition runs in a dedicated task the example creates; the
-// user owns that task and drives the executor in it through the device facade, with no background
-// plexus thread.
+// A single node whose only transport is the intra-node self-route: it publishes a counter to its own
+// subscriber, delivered on the next executor drain with no peripheral and no wire. The node is
+// heap-allocated once at setup so the task stack need not carry the engine.
 
 #include "onboard_policy.h"
 
@@ -58,17 +47,15 @@ constexpr const char *k_tag = "plexus-onboard";
 constexpr std::uint32_t k_plexus_task_stack = 12288; // bytes (ESP-IDF xTaskCreate takes bytes)
 constexpr UBaseType_t k_plexus_task_prio    = 5;
 
-// The onboard payload: a single incrementing counter, the minimal typed value to witness
-// self-delivery. No pin, no HAL — a pure in-process datum.
+using onboard_host = plexus::loopback_host<example::onboard_policy>;
+
 struct reading
 {
     std::uint32_t count{};
 };
 
-// A trivial little-endian codec for `reading`. On the onboard typed lane encode() is NEVER
-// invoked — the self-route delivers the object zero-copy by address — so the heap-backed encode
-// body below stays off the hot path; it exists only to satisfy the typed_codec concept and the
-// (unused) serialize fallback. decode() is the wire-receive leg, equally unused on the self-route.
+// The self-route delivers the object by address, so encode() and decode() never run here; they exist
+// to satisfy the typed_codec concept.
 struct reading_codec
 {
     using value_type = reading;
@@ -101,10 +88,8 @@ struct reading_codec
 
 static_assert(plexus::typed_codec<reading_codec>);
 
-// The periodic publish loop. arm() installs a FRESH handler each cycle that publishes the next
-// counter value then re-arms via arm() — a self-rescheduling timer without copying a move-only
-// handler (each async_wait move-constructs a new lambda, the move-only-function-safe analog of the
-// host steady_timer publish loop).
+// arm() installs a fresh handler each cycle that publishes and re-arms, because each async_wait
+// move-constructs a new handler and a move-only handler cannot be copied into the next wait.
 struct publish_loop
 {
     plexus::freertos::freertos_timer &timer;
@@ -123,11 +108,7 @@ struct publish_loop
     }
 };
 
-// The no-op poll handle the borrow-only device facade drives. The onboard node owns no transport
-// to poll, but the facade's run loop carries the watchdog-safe park discipline (drain, then yield
-// the core for a bounded interval) — reusing it with an inert poll keeps that discipline without
-// hand-rolling a super-loop. The timer fires from inside the executor's pump(), so the periodic
-// publish and its self-delivery both ride the drain the facade already runs.
+// The node has no transport to poll; the facade's run loop still drains and parks watchdog-safe.
 struct idle_poll
 {
     void poll() noexcept
@@ -135,55 +116,51 @@ struct idle_poll
     }
 };
 
-// The user's one task: it owns the executor and the loopback host, then hands the executor to the
-// device facade to drive. The engine is heap-allocated here so it does not sit on this task's
-// stack; ex/disc are task-scope locals declared ABOVE the host — the host borrows them by
-// reference, so they must outlive it. This is the example's own task, not a plexus-spawned thread.
-void plexus_task(void *)
+plexus::node_options onboard_options()
 {
     using namespace std::chrono_literals;
 
-    plexus::freertos::freertos_executor ex;
-
-    // No peers, no seeds: the only delivery path is the node's own self-route, so the discovery
-    // table is empty. The node is discoverable from birth; there is nothing to discover.
-    plexus::discovery::static_discovery disc{{}};
-
     plexus::node_options opts;
     opts.name = "esp32-onboard";
-    // Dial the per-message ceiling DOWN for the target — the self-route payload is a 4-byte
-    // counter; a PC-sized default would over-provision the loan pools the engine carries.
+    // The self-route payload is a 4-byte counter; a PC-sized default would over-provision the loan pools.
     opts.max_message_bytes = 64;
     // The self-route never dials, so this cadence and seed are inert; they stay to show the knobs.
     opts.reconnect   = plexus::io::reconnect_options{200ms, 5s, std::nullopt, std::nullopt};
     opts.redial_seed = 0x0B0AC0DEu;
+    return opts;
+}
 
-    auto host  = std::make_unique<plexus::loopback_host<example::onboard_policy>>(ex, disc, plexus::node_id_from_name("esp32-onboard"), opts);
+void report_participants(plexus::loopback_node<example::onboard_policy> &node, std::span<plexus::graph::participant_record> peers)
+{
+    const auto snapshot = node.participants(peers);
+    ESP_LOGI(k_tag, "onboard participants snapshot: count=%u truncated=%d", static_cast<unsigned>(snapshot.count), static_cast<int>(snapshot.truncated));
+}
+
+void on_reading(const reading &v, const plexus::io::message_info &)
+{
+    ESP_LOGI(k_tag, "onboard self-delivery: count=%u", static_cast<unsigned>(v.count));
+    ESP_LOGI(k_tag, "onboard stack_hwm=%u", static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
+}
+
+// ex and disc are declared above the host, which borrows them by reference and must not outlive them.
+void plexus_task(void *)
+{
+    plexus::freertos::freertos_executor ex;
+    plexus::discovery::static_discovery disc{{}};
+    const plexus::node_options opts = onboard_options();
+
+    auto host  = std::make_unique<onboard_host>(ex, disc, plexus::node_id_from_name("esp32-onboard"), opts);
     auto &node = host->node();
 
-    // The same public enumeration surface on-target: the peerless onboard node yields an
-    // empty snapshot, but the identical header-only participants() path runs byte-identically on xtensa.
     std::array<plexus::graph::participant_record, 4> peers{};
-    const auto snapshot = node.participants(std::span<plexus::graph::participant_record>{peers});
-    ESP_LOGI(k_tag, "onboard participants snapshot: count=%u truncated=%d", static_cast<unsigned>(snapshot.count), static_cast<int>(snapshot.truncated));
+    report_participants(node, peers);
 
-    plexus::subscriber<reading_codec> sub{
-        node, "telemetry",
-        [](const reading &v, const plexus::io::message_info &)
-        {
-            ESP_LOGI(k_tag, "onboard self-delivery: count=%u", static_cast<unsigned>(v.count));
-            ESP_LOGI(k_tag, "onboard stack_hwm=%u", static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
-        }};
+    plexus::subscriber<reading_codec> sub{node, "telemetry", on_reading};
     plexus::publisher<reading_codec> pub{node, "telemetry"};
-
     plexus::freertos::freertos_timer timer(ex);
     publish_loop loop{timer, pub};
     loop.arm();
 
-    // The facade owns the cooperative loop discipline: it drains the executor (running the timer
-    // fire, the posted self-delivery, and the subscriber callback), then parks watchdog-safe —
-    // never returning. The inert poll handle carries no transport; the park floor keeps the idle
-    // task fed so the loop cannot collapse into a watchdog-tripping spin.
     idle_poll idle;
     plexus::freertos::run(ex, idle);
 }
@@ -192,7 +169,5 @@ void plexus_task(void *)
 
 extern "C" void app_main()
 {
-    // Spawn the user's plexus task with a stack sized to the engine's footprint, then return —
-    // the spawned task runs the example for the lifetime of the device.
     xTaskCreate(plexus_task, "plexus", k_plexus_task_stack, nullptr, k_plexus_task_prio, nullptr);
 }
