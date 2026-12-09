@@ -5,7 +5,6 @@
 #include "plexus/io/detail/routing_sinks.h"
 #include "plexus/io/detail/routing_lifecycle.h"
 #include "plexus/io/detail/routing_relay_emit.h"
-#include "plexus/io/detail/routing_forward_rpc.h"
 
 #include "plexus/io/locality.h"
 #include "plexus/io/observer.h"
@@ -90,7 +89,7 @@ void install_heartbeat_hooks(Engine &e)
     e.m_build.on_stamp_seen = [&e](const node_id &ep)
     {
         e.m_monitor.stamp_seen(ep);
-        e.m_known_peers.refresh(ep, e.now_for_aging());
+        e.m_routes.peers().refresh(ep, e.now_for_aging());
         e.m_peer_liveliness.note_heartbeat(ep, e.now_for_aging());
     };
     // A peer's heartbeat also carries its cooperative decline posture; the engine honors the transition
@@ -128,7 +127,7 @@ void install_routing_sinks(Engine &e)
     e.m_messages.on_topic_edge(
             [&e](const graph::topic_edge &edge)
             {
-                e.bump_graph_generation(e.m_topics.upsert(edge).changed, edge.node, graph::change_kind::appeared);
+                e.bump_graph_generation(e.m_routes.topics().upsert(edge).changed, edge.node, graph::change_kind::appeared);
                 detail::relay_maybe_refresh(e, edge.node);
             });
     // The receive half of transitive propagation: a decoded peer_report about a third-party origin
@@ -146,9 +145,9 @@ void install_routing_sinks(Engine &e)
     // as this node's identity through the procedure forwarder, while a transiting relay hop preserves the
     // frame's origin through the message forwarder — both re-resolving the destination via route_select.
     e.m_procedures.on_forward_rpc([&e](const node_id &destination, std::span<const std::byte> frame)
-                                  { return detail::forward_rpc(e, e.m_build.fsm_cfg.self_id, destination, 0, frame); });
+                                  { return e.m_sequencer.forward(e, e.m_build.fsm_cfg.self_id, destination, 0, frame); });
     e.m_messages.on_forward_rpc([&e](const node_id &origin, const node_id &destination, std::uint8_t hop, std::span<const std::byte> frame)
-                                { return detail::forward_rpc(e, origin, destination, hop, frame); });
+                                { return e.m_sequencer.forward(e, origin, destination, hop, frame); });
     e.m_messages.set_on_data_stamp([&e](const node_id &ep, std::uint64_t topic_hash) { e.m_monitor.stamp_data(ep, topic_hash); });
     install_heartbeat_hooks(e);
     e.m_monitor.on_tick_action([&e, last_emit_ns = std::uint64_t{0}]() mutable { e.engine_tick(last_emit_ns); });

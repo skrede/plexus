@@ -38,17 +38,17 @@
 #include "plexus/graph/vector_graph_change_log.h"
 
 #include "plexus/io/detail/pending_ops.h"
+#include "plexus/io/detail/route_table.h"
 #include "plexus/io/detail/routing_close.h"
 #include "plexus/io/detail/routing_reach.h"
 #include "plexus/io/detail/routing_sinks.h"
 #include "plexus/io/detail/forward_splice.h"
 #include "plexus/io/detail/observer_fanout.h"
-#include "plexus/io/detail/routing_reports.h"
 #include "plexus/io/detail/graph_change_hub.h"
+#include "plexus/io/detail/forward_sequencer.h"
 #include "plexus/io/detail/routing_lifecycle.h"
 #include "plexus/io/detail/routing_relay_emit.h"
 #include "plexus/io/detail/lifecycle_announcer.h"
-#include "plexus/io/detail/routing_forward_rpc.h"
 #include "plexus/io/detail/routing_relay_demand.h"
 #include "plexus/io/detail/routing_sink_install.h"
 #include "plexus/io/detail/peer_report_consumers.h"
@@ -58,12 +58,9 @@
 #include "plexus/wire/topic_hash.h"
 #include "plexus/wire/frame_codec.h"
 
-#include <map>
-#include <set>
 #include <span>
 #include <chrono>
 #include <memory>
-#include <vector>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -135,9 +132,8 @@ public:
                       {},
                       subscribe_retry}
             , m_registry(transport, m_build)
-            , m_report_dropped(0)
-            , m_forward_rpc_dropped(0)
-            , m_forward_rpc_seq(0)
+            , m_routes(m_report)
+            , m_sequencer()
             , m_graph()
             , m_monitor(m_executor)
             , m_peer_liveliness(m_liveliness)
@@ -240,9 +236,9 @@ public:
 
     void note_peer(const node_id &id, const endpoint &ep, std::uint64_t now)
     {
-        const bool changed = m_known_peers.note_peer(id, ep, now);
+        const bool changed = m_routes.peers().note_peer(id, ep, now);
         // A refused card leaves no arbiter row: the table's expiry never sees it, so nothing would clear it.
-        if(m_known_peers.contains(id))
+        if(m_routes.peers().contains(id))
             m_peer_liveliness.note_awareness(id, now);
         bump_graph_generation(changed, id, graph::change_kind::appeared);
         if(m_dial_eagerly)
@@ -253,14 +249,13 @@ public:
     // than left to resurrect it. An established session ends on its own teardown; one awaiting its redial ends here.
     void forget(const node_id &id)
     {
-        detail::release_all_reporter_load(*this, id);
-        const bool changed = m_known_peers.forget(id);
+        m_routes.release_all_reporter_load(id);
+        const bool changed = m_routes.peers().forget(id);
         m_registry.deny_redial(id);
         m_messages.forward_dedup().reset_origin(id);
         detail::relay_withdraw(*this, id);
         m_emitter.clear_decline(id);
-        if(m_reported.erase(id) != 0)
-            m_topics.remove_node(id);
+        m_routes.forget_reported(id);
         bump_graph_generation(changed, id, graph::change_kind::disappeared);
         // After the bump, so observers see the disappearance before the lost edge, as an expiry orders them.
         m_peer_liveliness.withdraw_awareness(id, now_for_aging());
@@ -275,7 +270,7 @@ public:
             return;
         if(pr.origin == m_build.fsm_cfg.self_id || pr.origin == reporter)
             return;
-        detail::note_reported_candidate(*this, reporter, pr);
+        note_reported_candidate(reporter, pr);
     }
 
     void reach(const node_id &id)
@@ -331,13 +326,13 @@ public:
     // disagreement included, answers for the whole graph. No wire verb rides this: peers learn it from declare/subscribe.
     void note_local_topic(std::string_view fqn, std::string_view type_name, std::optional<std::uint64_t> type_id, graph::topic_role role)
     {
-        const bool changed = m_topics.upsert(graph::topic_edge{m_build.fsm_cfg.self_id, fqn, type_name, type_id, role}).changed;
+        const bool changed = m_routes.topics().upsert(graph::topic_edge{m_build.fsm_cfg.self_id, fqn, type_name, type_id, role}).changed;
         bump_graph_generation(changed, m_build.fsm_cfg.self_id, graph::change_kind::appeared);
     }
 
     void forget_local_topic(std::string_view fqn, graph::topic_role role)
     {
-        const bool changed = m_topics.remove_edge(m_build.fsm_cfg.self_id, fqn, role);
+        const bool changed = m_routes.topics().remove_edge(m_build.fsm_cfg.self_id, fqn, role);
         bump_graph_generation(changed, m_build.fsm_cfg.self_id, graph::change_kind::disappeared);
     }
 
@@ -368,12 +363,12 @@ public:
 
     const basic_known_peers<PeerStorage> &known() const noexcept
     {
-        return m_known_peers;
+        return m_routes.peers();
     }
 
     const graph::basic_topic_type_table<TopicStorage> &topic_table() const noexcept
     {
-        return m_topics;
+        return m_routes.topics();
     }
 
     io::route_options route_opts() const noexcept
@@ -403,11 +398,9 @@ public:
         return m_emitter.reported_count();
     }
 
-    // Reports dropped at the receiver's flood bound (a per-reporter origin ceiling or a per-origin
-    // topic ceiling) — the honest drop accounting a bounded ingress keeps against a hostile relay.
     std::size_t reported_dropped_count() const noexcept
     {
-        return m_report_dropped;
+        return m_routes.dropped();
     }
 
     bool reports_origin(const node_id &origin) const noexcept
@@ -422,12 +415,9 @@ public:
         return m_emitter.declines(peer);
     }
 
-    // Forwarded request/response frames dropped for want of a route (route_select over empty candidates,
-    // or a chosen via with no live session) — the honest count behind a reply-fail that no route is
-    // manufactured to paper over.
     std::size_t forward_rpc_dropped_count() const noexcept
     {
-        return m_forward_rpc_dropped;
+        return m_sequencer.dropped();
     }
 
     // How often a same-host lane was declined, demoted or lost, indexed by fallback_reason.
@@ -502,6 +492,26 @@ public:
         return m_announcer;
     }
 
+    detail::route_table<PeerStorage, TopicStorage> &routes(plexus::detail::inspection_key) noexcept
+    {
+        return m_routes;
+    }
+
+    const detail::route_table<PeerStorage, TopicStorage> &routes(plexus::detail::inspection_key) const noexcept
+    {
+        return m_routes;
+    }
+
+    detail::forward_sequencer &sequencer(plexus::detail::inspection_key) noexcept
+    {
+        return m_sequencer;
+    }
+
+    const detail::forward_sequencer &sequencer(plexus::detail::inspection_key) const noexcept
+    {
+        return m_sequencer;
+    }
+
     void post_participant(const participant_event &ev)
     {
         m_fanout.post_participant(ev);
@@ -532,14 +542,8 @@ private:
     procedure_forwarder<Policy> m_procedures;
     session_build_context<Policy> m_build;
     registry_type m_registry;
-    basic_known_peers<PeerStorage> m_known_peers;
-    graph::basic_topic_type_table<TopicStorage> m_topics;
-    std::set<node_id> m_reported;
-    std::map<node_id, std::size_t> m_reporter_load;
-    std::size_t m_report_dropped;
-    std::size_t m_forward_rpc_dropped;
-    std::uint16_t m_forward_rpc_seq;
-    std::vector<std::byte> m_forward_rpc_scratch;
+    detail::route_table<PeerStorage, TopicStorage> m_routes;
+    detail::forward_sequencer m_sequencer;
     detail::graph_change_hub<GraphChangeLog> m_graph;
     PeerReportEmitter m_emitter;
     liveliness_monitor<Policy, Clock, typename LivelinessStorage::monitor> m_monitor;
@@ -580,42 +584,6 @@ private:
     friend auto detail::make_rpc_sink(E &, Edge);
 
     template<typename E>
-    friend void detail::note_reported_candidate(E &, const node_id &, const wire::peer_report &);
-
-    template<typename E>
-    friend void detail::recover_reachable_via(E &, const node_id &, const node_id &);
-
-    template<typename E>
-    friend bool detail::reporter_at_capacity(const E &, const node_id &, const node_id &);
-
-    template<typename E>
-    friend bool detail::has_row_via(const E &, const node_id &, const node_id &);
-
-    template<typename E>
-    friend void detail::dec_reporter_load(E &, const node_id &);
-
-    template<typename E>
-    friend void detail::release_all_reporter_load(E &, const node_id &);
-
-    template<typename E>
-    friend void detail::mark_reports_via_unreachable(E &, const node_id &);
-
-    template<typename E>
-    friend route_candidate detail::reported_candidate(const E &, const node_id &, const wire::peer_report &);
-
-    template<typename E>
-    friend void detail::fold_report_topics(E &, const wire::peer_report &);
-
-    template<typename E>
-    friend void detail::retire_reported(E &, const node_id &, const node_id &);
-
-    template<typename E>
-    friend void detail::retire_reported_if_fresh(E &, const node_id &, const node_id &, std::uint16_t);
-
-    template<typename E>
-    friend void detail::reset_windows_for_reporter(E &, const node_id &);
-
-    template<typename E>
     friend bool detail::any_session_for(E &, const node_id &);
 
     template<typename E>
@@ -643,15 +611,6 @@ private:
     friend typename E::session_type *detail::session_by_identity(E &, const node_id &);
 
     template<typename E>
-    friend typename E::session_type *detail::forward_session_for(E &, std::span<const route_candidate>, std::size_t, const node_id &);
-
-    template<typename E>
-    friend void detail::send_forwarded_rpc(E &, typename E::session_type &, const node_id &, const node_id &, std::uint8_t, std::span<const std::byte>);
-
-    template<typename E>
-    friend bool detail::forward_rpc(E &, const node_id &, const node_id &, std::uint8_t, std::span<const std::byte>);
-
-    template<typename E>
     friend void detail::relay_send(E &, typename E::session_type &, const wire::peer_report &);
 
     template<typename E>
@@ -676,9 +635,6 @@ private:
     friend void detail::note_decline(E &, const node_id &, bool);
 
     template<typename E>
-    friend bool detail::publishes_topic(const E &, const node_id &, std::string_view);
-
-    template<typename E>
     friend void detail::relay_propagate_demand(E &, std::string_view, demand_transition, demand_role);
 
     template<typename E>
@@ -700,7 +656,7 @@ private:
     {
         if(reach_mask == locality::any)
             return true;
-        auto ep = m_known_peers.lookup(id);
+        auto ep = m_routes.peers().lookup(id);
         if(!ep)
             return false;
         return any_set(reach_mask, tier_of(ep->scheme));
@@ -710,7 +666,7 @@ private:
     {
         if(require == reliability_requirement::any)
             return true;
-        auto ep = m_known_peers.lookup(id);
+        auto ep = m_routes.peers().lookup(id);
         if(!ep)
             return false;
         return scheme_is_reliable(ep->scheme);
@@ -759,11 +715,18 @@ private:
     void engine_tick(std::uint64_t &last_emit_ns);
     void sweep_aged_awareness();
     void sweep_stale_sessions(std::chrono::nanoseconds timeout);
+    void recover_reachable_via(const node_id &origin, const node_id &via);
+    void mark_reports_via_unreachable(const node_id &via);
+    void fold_report_topics(const wire::peer_report &pr);
+    void retire_reported_if_fresh(const node_id &origin, const node_id &via, std::uint16_t seq);
+    void reset_windows_for_reporter(const node_id &id);
+    void note_reported_candidate(const node_id &reporter, const wire::peer_report &pr);
 };
 
 }
 
 #include "plexus/io/detail/routing_tick.h"
+#include "plexus/io/detail/routing_reports.h"
 #include "plexus/io/detail/routing_graph_change.h"
 
 #endif

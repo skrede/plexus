@@ -27,7 +27,7 @@ void reach_peer(Engine &e, const node_id &id)
 {
     if(e.m_registry.is_connected(id) || detail::any_session_for(e, id))
         return;
-    auto ep = e.m_known_peers.dial_target(id);
+    auto ep = e.m_routes.peers().dial_target(id);
     if(!ep)
         return;
     if(!e.m_registry.ensure_slot(id, *ep, node_name_of(id)) || detail::has_live_session(e, id))

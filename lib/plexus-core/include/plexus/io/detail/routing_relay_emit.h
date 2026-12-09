@@ -37,7 +37,7 @@ void relay_broadcast(Engine &e, const wire::peer_report &pr)
 template<typename Engine>
 void relay_note_origin(Engine &e, const node_id &origin)
 {
-    e.m_emitter.note_origin(e.m_report, origin, e.m_report.universe, e.m_topics, [&e](const wire::peer_report &pr) { relay_broadcast(e, pr); });
+    e.m_emitter.note_origin(e.m_report, origin, e.m_report.universe, e.m_routes.topics(), [&e](const wire::peer_report &pr) { relay_broadcast(e, pr); });
 }
 
 template<typename Engine>

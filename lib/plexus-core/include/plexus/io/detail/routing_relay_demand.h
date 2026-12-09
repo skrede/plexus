@@ -5,8 +5,6 @@
 
 #include "plexus/io/demand_transition.h"
 
-#include "plexus/graph/topic_record.h"
-
 #include "plexus/wire/frame_reassembler.h"
 
 #include "plexus/node_id.h"
@@ -18,19 +16,6 @@
 #include <type_traits>
 
 namespace plexus::io::detail {
-
-template<typename Engine>
-bool publishes_topic(const Engine &e, const node_id &node, std::string_view fqn)
-{
-    bool found = false;
-    e.m_topics.for_each(
-            [&](const graph::topic_record &r)
-            {
-                if(!found && r.node == node && r.role == graph::topic_role::publisher && r.fqn == fqn)
-                    found = true;
-            });
-    return found;
-}
 
 // A downstream consumer subscribed a topic on the relay (an incoming subscribe folds as demand
 // up on the serving side): confine the constrained leg to demanded, in-scope topics by
@@ -47,7 +32,7 @@ void relay_propagate_demand(Engine &e, std::string_view fqn, demand_transition d
         e.m_registry.for_each_connected(
                 [&](const node_id &, typename Engine::session_type &s)
                 {
-                    if(s.is_complete() && publishes_topic(e, s.peer_identity(), fqn))
+                    if(s.is_complete() && e.m_routes.publishes(s.peer_identity(), fqn))
                         s.subscribe(fqn);
                 });
     }

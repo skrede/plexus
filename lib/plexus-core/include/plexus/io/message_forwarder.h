@@ -18,6 +18,7 @@
 #include "plexus/io/detail/forward_gate.h"
 #include "plexus/io/detail/topic_egress.h"
 #include "plexus/io/detail/latch_history.h"
+#include "plexus/io/detail/forward_intake.h"
 #include "plexus/io/detail/topic_delivery.h"
 #include "plexus/io/detail/engine_internal.h"
 #include "plexus/io/detail/topic_publisher.h"
@@ -41,7 +42,6 @@
 #include "plexus/wire/forwarded_frame.h"
 #include "plexus/wire/topic_declaration.h"
 
-#include <set>
 #include <span>
 #include <string>
 #include <vector>
@@ -63,7 +63,7 @@ public:
     using peer          = typename endpoint_type::peer;
 
     explicit message_forwarder(log::logger &logger, std::size_t global_default = io::global_default_max_message_bytes)
-            : m_consume_relayed(true)
+            : m_intake()
             , m_events()
             , m_demand(m_endpoint, m_events)
             , m_latch(m_endpoint)
@@ -375,57 +375,44 @@ public:
             m_on_peer_report_cb(reporter, pr);
     }
 
-    // The node-wide forwarded-frame admission verdict, run against the shared per-(origin, arrival-relay)
-    // dedup state so a duplicate never double-delivers regardless of which session carried it. Pure — the
-    // gate mutates the dedup window only on an admit; the caller delivers only on admit.
     detail::forward_admission admit_forwarded(const wire::forwarded_frame &ff, const node_id &local_id, const node_id &arrival_relay)
     {
-        return detail::forward_gate(ff, local_id, arrival_relay, m_forward_ctx.hop_budget, m_forward_ctx.dedup_depth, m_forward_dedup);
+        return m_intake.admit(ff, local_id, arrival_relay);
     }
 
     void set_forward_options(const forward_options &opts)
     {
-        m_forward_ctx = make_forward_ctx(opts);
+        m_intake.set_options(opts);
     }
 
-    // Whether this node consumes a relayed publish addressed to it. A node that never uses relayed
-    // routes still admits a forwarded frame through the shared dedup gate (so a relay re-fanning it
-    // stays sequenced) but never delivers it to its own subscribers — the receive-side half of the
-    // never posture, the send/reply half living at the forward_rpc and call-fallback selection sites.
-    // The per-origin overload additionally retires relayed delivery for a single origin because a live
-    // direct session to that origin supersedes the relayed one.
     void set_consume_relayed(bool consume) noexcept
     {
-        m_consume_relayed = consume;
+        m_intake.set_consume(consume);
     }
 
     bool consumes_relayed() const noexcept
     {
-        return m_consume_relayed;
+        return m_intake.consumes();
     }
 
-    // Cold path (direct-session lifecycle only): retire / restore relayed delivery for one origin whose
-    // direct session supersedes / has lost the relayed path. A suppressed origin's frame is still admitted
-    // through the shared dedup window and only dropped at local delivery, so the window stays sequenced and
-    // resume delivers the next frame with no gap.
     void suppress_relayed_from(const node_id &origin)
     {
-        m_relayed_suppressed.insert(origin);
+        m_intake.suppress(origin);
     }
 
     void resume_relayed_from(const node_id &origin)
     {
-        m_relayed_suppressed.erase(origin);
+        m_intake.resume(origin);
     }
 
     detail::forward_dedup_table &forward_dedup() noexcept
     {
-        return m_forward_dedup;
+        return m_intake.dedup();
     }
 
     bool consumes_relayed_from(const node_id &origin) const noexcept
     {
-        return m_consume_relayed && m_relayed_suppressed.find(origin) == m_relayed_suppressed.end();
+        return m_intake.consumes_from(origin);
     }
 
     void fetch_latched(const peer &p, std::uint64_t topic_hash, std::uint32_t max_samples)
@@ -499,11 +486,18 @@ public:
         return m_fan;
     }
 
+    detail::forward_intake &intake(plexus::detail::inspection_key) noexcept
+    {
+        return m_intake;
+    }
+
+    const detail::forward_intake &intake(plexus::detail::inspection_key) const noexcept
+    {
+        return m_intake;
+    }
+
 private:
-    forward_ctx m_forward_ctx;
-    bool m_consume_relayed;
-    std::set<node_id> m_relayed_suppressed;
-    detail::forward_dedup_table m_forward_dedup;
+    detail::forward_intake m_intake;
     endpoint_type m_endpoint;
     detail::subscription_events m_events;
     detail::demand_book<Policy> m_demand;

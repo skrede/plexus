@@ -1,7 +1,6 @@
 #ifndef HPP_GUARD_PLEXUS_IO_DETAIL_ROUTING_LIFECYCLE_H
 #define HPP_GUARD_PLEXUS_IO_DETAIL_ROUTING_LIFECYCLE_H
 
-#include "plexus/io/detail/routing_reports.h"
 #include "plexus/io/detail/routing_relay_emit.h"
 #include "plexus/io/detail/routing_session_scan.h"
 
@@ -79,10 +78,10 @@ void forget_topics_on_teardown(Engine &e, const lifecycle_event &ev)
     {
         detail::relay_withdraw(e, who);
         e.m_emitter.clear_decline(who);
-        mark_reports_via_unreachable(e, who);
+        e.mark_reports_via_unreachable(who);
         e.m_messages.resume_relayed_from(who);
         e.m_messages.forward_dedup().reset_via(who);
-        const bool changed = e.m_topics.remove_node(who);
+        const bool changed = e.m_routes.topics().remove_node(who);
         e.bump_graph_generation(changed, who, graph::change_kind::disappeared);
     }
 }
@@ -102,7 +101,7 @@ void arm_relayed_suppression(Engine &e, const node_id &slot_id)
     if(s == nullptr)
         return;
     const node_id proven = s->peer_identity();
-    if(e.m_reported.count(proven) != 0)
+    if(e.m_routes.is_reported(proven))
         e.m_messages.suppress_relayed_from(proven);
 }
 
@@ -130,12 +129,12 @@ template<typename Engine>
 void dispatch_lifecycle(Engine &e, const lifecycle_event &ev)
 {
     if(is_misidentified_dial(ev))
-        e.m_known_peers.invalidate_binding(ev.id);
+        e.m_routes.peers().invalidate_binding(ev.id);
     feed_liveliness_session(e, ev);
     forget_topics_on_teardown(e, ev);
     if(ev.edge == lifecycle_edge::connected || ev.edge == lifecycle_edge::reconnected)
     {
-        reset_windows_for_reporter(e, ev.id);
+        e.reset_windows_for_reporter(ev.id);
         detail::relay_on_ready(e, ev.id);
     }
     if(is_session_live_edge(ev.edge))

@@ -15,6 +15,7 @@ public:
     using latch_type  = decltype(std::declval<Forwarder &>().latch(std::declval<plexus::detail::inspection_key>()));
     using egress_type = decltype(std::declval<Forwarder &>().egress(std::declval<plexus::detail::inspection_key>()));
     using fan_type    = decltype(std::declval<Forwarder &>().fan(std::declval<plexus::detail::inspection_key>()));
+    using intake_type = decltype(std::declval<Forwarder &>().intake(std::declval<plexus::detail::inspection_key>()));
 
     forwarder_view(Forwarder &forwarder, plexus::detail::inspection_key key) noexcept
             : m_forwarder(forwarder)
@@ -40,6 +41,11 @@ public:
     fan_type fan() const noexcept
     {
         return m_forwarder.fan(m_key);
+    }
+
+    intake_type intake() const noexcept
+    {
+        return m_forwarder.intake(m_key);
     }
 
 private:

@@ -1,7 +1,6 @@
 #ifndef HPP_GUARD_PLEXUS_IO_DETAIL_ROUTING_GRAPH_CHANGE_H
 #define HPP_GUARD_PLEXUS_IO_DETAIL_ROUTING_GRAPH_CHANGE_H
 
-#include "plexus/io/detail/routing_reports.h"
 #include "plexus/io/detail/routing_relay_emit.h"
 
 #include "plexus/io/routing_engine.h"
@@ -26,18 +25,17 @@ void routing_engine<Policy, Transport, Clock, Peers, Topics, Liveliness, GraphLo
     const std::uint64_t now      = now_for_aging();
     const std::uint64_t ttl      = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(m_liveliness.awareness_ttl).count());
     const std::uint64_t deadline = now > ttl ? now - ttl : 0;
-    m_known_peers.expire_older_than(deadline,
-                                    [this, now](const node_id &id)
-                                    {
-                                        detail::release_all_reporter_load(*this, id);
-                                        m_messages.forward_dedup().reset_origin(id);
-                                        detail::relay_withdraw(*this, id);
-                                        if(m_reported.erase(id) != 0)
-                                            m_topics.remove_node(id);
-                                        bump_graph_generation(true, id, graph::change_kind::disappeared);
-                                        // After the bump, so observers see the disappearance before the lost edge.
-                                        m_peer_liveliness.withdraw_awareness(id, now);
-                                    });
+    m_routes.peers().expire_older_than(deadline,
+                                       [this, now](const node_id &id)
+                                       {
+                                           m_routes.release_all_reporter_load(id);
+                                           m_messages.forward_dedup().reset_origin(id);
+                                           detail::relay_withdraw(*this, id);
+                                           m_routes.forget_reported(id);
+                                           bump_graph_generation(true, id, graph::change_kind::disappeared);
+                                           // After the bump, so observers see the disappearance before the lost edge.
+                                           m_peer_liveliness.withdraw_awareness(id, now);
+                                       });
 }
 
 }
