@@ -97,3 +97,14 @@ endif()
 plexus_add_catch_test(test_forwarded_dedup_delivery
     SOURCES test_forwarded_dedup_delivery.cpp
     LINKS plexus::core plexus::wire plexus::inproc)
+
+plexus_add_catch_test(test_null_relay_role
+    SOURCES test_null_relay_role.cpp
+    LINKS plexus::core plexus::wire plexus::inproc plexus::testing)
+
+# A leaf engine holds the empty relay twin: nm over the leaf-only binary finds no relay role, report emitter, splice or
+# report-encode symbol.
+add_test(NAME integration.null_relay_no_relay_symbol
+    COMMAND ${CMAKE_COMMAND}
+        -DBINARY=$<TARGET_FILE:test_null_relay_role>
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/null_relay_symbol_guard.cmake)
