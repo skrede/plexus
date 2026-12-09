@@ -116,7 +116,7 @@ void routing_engine<Policy, Transport, Clock, Peers, Topics, Liveliness, GraphLo
     if(oc == detail::report_admit::noted_new)
     {
         m_routes.record_origin(reporter, pr.origin);
-        if(detail::any_session_for(*this, pr.origin))
+        if(detail::any_session_for(m_registry, pr.origin))
             m_messages.suppress_relayed_from(pr.origin);
         bump_graph_generation(true, pr.origin, graph::change_kind::appeared);
     }

@@ -3,6 +3,7 @@
 
 #include "plexus/io/detail/routing_session_scan.h"
 
+#include "plexus/io/routing_engine.h"
 #include "plexus/io/lifecycle_event.h"
 #include "plexus/io/handshake_protocol.h"
 
@@ -15,49 +16,59 @@
 #include <string>
 #include <string_view>
 
-namespace plexus::io::detail {
+namespace plexus::io {
 
-template<typename Engine>
-void register_endpoint(Engine &e, const node_id &id, const std::string &node_name)
+template<typename Policy, typename Transport, typename Clock, typename Peers, typename Topics, typename Liveliness, typename GraphLog, typename Emitter, typename Splice>
+    requires plexus::Policy<Policy> && transport_backend<Transport, Policy>
+bool routing_engine<Policy, Transport, Clock, Peers, Topics, Liveliness, GraphLog, Emitter, Splice>::is_session_live_edge(lifecycle_edge edge) noexcept
 {
-    for(const auto &demand : e.m_messages.remembered_topics(node_name))
-        e.m_monitor.register_endpoint(id, wire::fqn_topic_hash(demand.fqn), demand.qos.requested_deadline_ns, demand.qos.requested_lease_ns);
+    return edge == lifecycle_edge::ready || edge == lifecycle_edge::connected || edge == lifecycle_edge::reconnected;
+}
+
+template<typename Policy, typename Transport, typename Clock, typename Peers, typename Topics, typename Liveliness, typename GraphLog, typename Emitter, typename Splice>
+    requires plexus::Policy<Policy> && transport_backend<Transport, Policy>
+void routing_engine<Policy, Transport, Clock, Peers, Topics, Liveliness, GraphLog, Emitter, Splice>::register_endpoint(const node_id &id, const std::string &node_name)
+{
+    for(const auto &demand : m_messages.remembered_topics(node_name))
+        m_monitor.register_endpoint(id, wire::fqn_topic_hash(demand.fqn), demand.qos.requested_deadline_ns, demand.qos.requested_lease_ns);
 }
 
 // A down edge leaves the tables alone while another complete session for the identity survives.
-template<typename Engine>
-void note_identity_down(Engine &e, const lifecycle_event &ev)
+template<typename Policy, typename Transport, typename Clock, typename Peers, typename Topics, typename Liveliness, typename GraphLog, typename Emitter, typename Splice>
+    requires plexus::Policy<Policy> && transport_backend<Transport, Policy>
+void routing_engine<Policy, Transport, Clock, Peers, Topics, Liveliness, GraphLog, Emitter, Splice>::note_identity_down(const lifecycle_event &ev)
 {
-    if(any_session_for(e, ev.id))
+    if(detail::any_session_for(m_registry, ev.id))
         return;
-    e.m_monitor.deregister_endpoint(ev.id);
-    e.m_coordinator.on_peer_dead(ev.node_name);
-    e.m_peer_liveliness.note_session_down(ev.id, e.now_for_aging());
+    m_monitor.deregister_endpoint(ev.id);
+    m_coordinator.on_peer_dead(ev.node_name);
+    m_peer_liveliness.note_session_down(ev.id, now_for_aging());
 }
 
 // A rejected handshake is an un-established session: tear_down's prior-complete guard suppresses
 // the disconnected edge, so a dead/disconnected feed is NOT guaranteed to follow. Mapping rejected
 // to session-down settles the peer as not-alive rather than leaving a stuck session state. An
 // accepted session refused before it proved an identity names node_id{}, which no table tracks.
-template<typename Engine>
-void feed_liveliness_session(Engine &e, const lifecycle_event &ev)
+template<typename Policy, typename Transport, typename Clock, typename Peers, typename Topics, typename Liveliness, typename GraphLog, typename Emitter, typename Splice>
+    requires plexus::Policy<Policy> && transport_backend<Transport, Policy>
+void routing_engine<Policy, Transport, Clock, Peers, Topics, Liveliness, GraphLog, Emitter, Splice>::feed_liveliness_session(const lifecycle_event &ev)
 {
     if(ev.id == node_id{})
         return;
     switch(ev.edge)
     {
         case lifecycle_edge::ready:
-            register_endpoint(e, ev.id, ev.node_name);
-            return e.m_peer_liveliness.note_session_up(ev.id);
+            register_endpoint(ev.id, ev.node_name);
+            return m_peer_liveliness.note_session_up(ev.id);
         case lifecycle_edge::connected:
         case lifecycle_edge::reconnected:
-            return e.m_peer_liveliness.note_session_up(ev.id);
+            return m_peer_liveliness.note_session_up(ev.id);
         case lifecycle_edge::disconnected:
         case lifecycle_edge::dead:
-            return note_identity_down(e, ev);
+            return note_identity_down(ev);
         case lifecycle_edge::rejected:
-            if(!any_session_for(e, ev.id))
-                e.m_peer_liveliness.note_session_down(ev.id, e.now_for_aging());
+            if(!detail::any_session_for(m_registry, ev.id))
+                m_peer_liveliness.note_session_down(ev.id, now_for_aging());
             return;
     }
 }
@@ -66,79 +77,70 @@ void feed_liveliness_session(Engine &e, const lifecycle_event &ev)
 // last of them — mirroring how the registry drops its fan-out entries. Awareness is untouched:
 // a peer that goes down stays discovered, it just stops asserting topics. The dedup windows of
 // frames it relayed leave too, because a relay that returns restarts its splice sequence at 0.
-template<typename Engine>
-void forget_topics_on_teardown(Engine &e, const lifecycle_event &ev)
+template<typename Policy, typename Transport, typename Clock, typename Peers, typename Topics, typename Liveliness, typename GraphLog, typename Emitter, typename Splice>
+    requires plexus::Policy<Policy> && transport_backend<Transport, Policy>
+void routing_engine<Policy, Transport, Clock, Peers, Topics, Liveliness, GraphLog, Emitter, Splice>::forget_topics_on_teardown(const lifecycle_event &ev)
 {
     if(ev.edge != lifecycle_edge::disconnected && ev.edge != lifecycle_edge::dead)
         return;
-    typename Engine::session_type *torn = e.m_registry.session_for(ev.id);
-    const node_id who                   = torn != nullptr && torn->peer_identity() != node_id{} ? torn->peer_identity() : ev.id;
-    if(!any_session_for(e, who))
+    session_type *torn = m_registry.session_for(ev.id);
+    const node_id who  = torn != nullptr && torn->peer_identity() != node_id{} ? torn->peer_identity() : ev.id;
+    if(!detail::any_session_for(m_registry, who))
     {
-        e.m_relay.withdraw(who);
-        e.m_relay.clear_decline(who);
-        e.mark_reports_via_unreachable(who);
-        e.m_messages.resume_relayed_from(who);
-        e.m_messages.forward_dedup().reset_via(who);
-        const bool changed = e.m_routes.topics().remove_node(who);
-        e.bump_graph_generation(changed, who, graph::change_kind::disappeared);
+        m_relay.withdraw(who);
+        m_relay.clear_decline(who);
+        mark_reports_via_unreachable(who);
+        m_messages.resume_relayed_from(who);
+        m_messages.forward_dedup().reset_via(who);
+        const bool changed = m_routes.topics().remove_node(who);
+        bump_graph_generation(changed, who, graph::change_kind::disappeared);
     }
-}
-
-inline bool is_session_live_edge(lifecycle_edge edge) noexcept
-{
-    return edge == lifecycle_edge::ready || edge == lifecycle_edge::connected || edge == lifecycle_edge::reconnected;
 }
 
 // A direct session to a currently-reported (relayed) origin just went live: retire its relayed
 // delivery so the dual-homed consumer stops double-delivering. A dial by endpoint reports under the
 // endpoint's id, so the proven identity is read off the session the way relay_role::on_ready does.
-template<typename Engine>
-void arm_relayed_suppression(Engine &e, const node_id &slot_id)
+template<typename Policy, typename Transport, typename Clock, typename Peers, typename Topics, typename Liveliness, typename GraphLog, typename Emitter, typename Splice>
+    requires plexus::Policy<Policy> && transport_backend<Transport, Policy>
+void routing_engine<Policy, Transport, Clock, Peers, Topics, Liveliness, GraphLog, Emitter, Splice>::arm_relayed_suppression(const node_id &slot_id)
 {
-    typename Engine::session_type *s = detail::live_session_for(e, slot_id);
+    session_type *s = detail::live_session_for(*this, slot_id);
     if(s == nullptr)
         return;
     const node_id proven = s->peer_identity();
-    if(e.m_routes.is_reported(proven))
-        e.m_messages.suppress_relayed_from(proven);
-}
-
-// Matched by label, not key: an accepted survivor waiting under a provisional key carries its label.
-template<typename Engine>
-bool carries_label(Engine &e, std::string_view node_name)
-{
-    bool found = false;
-    e.registry().for_each_connected([&](const node_id &, typename Engine::session_type &s) { found = found || s.msg_peer().node_name == node_name; });
-    return found;
+    if(m_routes.is_reported(proven))
+        m_messages.suppress_relayed_from(proven);
 }
 
 // The loser closes without an edge, so an id its survivor does not carry is announced down here.
-template<typename Engine>
-void retire_superseded(Engine &e, const node_id &id, std::string_view node_name, std::string_view survivor_name)
+template<typename Policy, typename Transport, typename Clock, typename Peers, typename Topics, typename Liveliness, typename GraphLog, typename Emitter, typename Splice>
+    requires plexus::Policy<Policy> && transport_backend<Transport, Policy>
+void routing_engine<Policy, Transport, Clock, Peers, Topics, Liveliness, GraphLog, Emitter, Splice>::retire_superseded(const node_id &id, std::string_view node_name,
+                                                                                                                       std::string_view survivor_name)
 {
-    e.m_monitor.deregister_endpoint(id);
-    e.m_coordinator.on_peer_dead(node_name);
-    e.m_peer_liveliness.retire_session(id);
+    m_monitor.deregister_endpoint(id);
+    m_coordinator.on_peer_dead(node_name);
+    m_peer_liveliness.retire_session(id);
     if(node_name != survivor_name)
-        e.m_announcer.release_identity(id, node_name);
+        m_announcer.release_identity(id, node_name);
 }
 
-template<typename Engine>
-void dispatch_lifecycle(Engine &e, const lifecycle_event &ev)
+template<typename Policy, typename Transport, typename Clock, typename Peers, typename Topics, typename Liveliness, typename GraphLog, typename Emitter, typename Splice>
+    requires plexus::Policy<Policy> && transport_backend<Transport, Policy>
+void routing_engine<Policy, Transport, Clock, Peers, Topics, Liveliness, GraphLog, Emitter, Splice>::dispatch_lifecycle(const lifecycle_event &ev)
 {
-    if(is_misidentified_dial(ev))
-        e.m_routes.peers().invalidate_binding(ev.id);
-    feed_liveliness_session(e, ev);
-    forget_topics_on_teardown(e, ev);
+    if(detail::is_misidentified_dial(ev))
+        m_routes.peers().invalidate_binding(ev.id);
+    feed_liveliness_session(ev);
+    forget_topics_on_teardown(ev);
     if(ev.edge == lifecycle_edge::connected || ev.edge == lifecycle_edge::reconnected)
     {
-        e.reset_windows_for_reporter(ev.id);
-        e.m_relay.on_ready(e, ev.id);
+        reset_windows_for_reporter(ev.id);
+        m_relay.on_ready(*this, ev.id);
     }
     if(is_session_live_edge(ev.edge))
-        arm_relayed_suppression(e, ev.id);
-    e.m_announcer.post_identity_edge(ev, [&e](std::string_view node_name) { return carries_label(e, node_name); });
+        arm_relayed_suppression(ev.id);
+    m_announcer.post_identity_edge(ev, [this](std::string_view node_name) { return detail::carries_label(m_registry, node_name); });
 }
 
 }

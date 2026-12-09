@@ -36,13 +36,11 @@ struct null_relay_role
     {
     }
 
-    template<typename Engine>
-    void maybe_refresh(Engine &, const node_id &) noexcept
+    void maybe_refresh(const node_id &) noexcept
     {
     }
 
-    template<typename Engine>
-    void note_decline(Engine &, const node_id &, bool) noexcept
+    void note_decline(const node_id &, bool) noexcept
     {
     }
 

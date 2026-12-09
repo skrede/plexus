@@ -37,20 +37,17 @@
 #include "plexus/graph/topic_type_table.h"
 #include "plexus/graph/vector_graph_change_log.h"
 
+#include "plexus/io/detail/peer_links.h"
 #include "plexus/io/detail/relay_role.h"
 #include "plexus/io/detail/pending_ops.h"
 #include "plexus/io/detail/route_table.h"
-#include "plexus/io/detail/routing_close.h"
-#include "plexus/io/detail/routing_reach.h"
-#include "plexus/io/detail/routing_sinks.h"
 #include "plexus/io/detail/forward_splice.h"
 #include "plexus/io/detail/null_relay_role.h"
 #include "plexus/io/detail/observer_fanout.h"
 #include "plexus/io/detail/graph_change_hub.h"
 #include "plexus/io/detail/forward_sequencer.h"
-#include "plexus/io/detail/routing_lifecycle.h"
+#include "plexus/io/detail/observation_sinks.h"
 #include "plexus/io/detail/lifecycle_announcer.h"
-#include "plexus/io/detail/routing_sink_install.h"
 #include "plexus/io/detail/peer_report_consumers.h"
 
 #include "plexus/log/logger.h"
@@ -60,7 +57,7 @@
 
 #include <span>
 #include <chrono>
-#include <memory>
+#include <string>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -112,6 +109,7 @@ public:
             , m_executor(executor)
             , m_ops()
             , m_fanout(executor, m_ops)
+            , m_sinks(m_fanout, m_capture)
             , m_announcer(m_fanout)
             , m_messages(logger, global_default)
             , m_procedures(executor, handshake_timeout, logger)
@@ -137,6 +135,7 @@ public:
                       subscribe_retry}
             , m_registry(transport, m_build)
             , m_routes(m_report)
+            , m_links(transport, m_registry, m_routes, m_sinks)
             , m_sequencer()
             , m_graph()
             , m_relay(m_messages, m_registry, m_routes, m_report, m_ops, m_build.fsm_cfg.self_id, io::make_forward_ctx(forward))
@@ -148,16 +147,14 @@ public:
         m_fanout.on_interest_changed([this](const observer &o, bool added) { note_interest(o, added); });
         m_messages.set_forward_options(forward);
         m_messages.set_consume_relayed(routes.usage != route_usage::never);
-        detail::install_routing_sinks(*this);
-        detail::install_upgrade_retry(m_coordinator, m_retry_timer, m_ops);
-        m_relay.install(m_coordinator);
+        install_routing_sinks();
     }
 
     ~routing_engine()
     {
         // close() detached first, and the transport it closed may since carry another owner's sinks.
         if(!m_ops.closing())
-            detail::detach_transport(*this);
+            m_links.detach_transport();
     }
 
     void add_observer(observer &o)
@@ -172,7 +169,7 @@ public:
 
     auto drop_sink()
     {
-        return detail::make_drop_sink(*this);
+        return m_sinks.make_drop_sink();
     }
 
     void on_liveness(plexus::detail::move_only_function<void(const liveness_event &)> cb)
@@ -208,19 +205,35 @@ public:
     // minted from the endpoint and stays under it after the handshake names the real peer.
     void dial(const endpoint &ep)
     {
-        detail::dial_endpoint(*this, ep);
+        m_links.dial_endpoint(ep);
     }
 
     void hang_up(const endpoint &ep)
     {
-        detail::hang_up_endpoint(*this, ep);
+        m_links.hang_up_endpoint(ep);
     }
 
     // Detaches from the transport, closes its timers and pending calls, then every slot and the transport without arming
     // a redial. pending() settles once the last of them, and every observation posted meanwhile, has completed.
     void close()
     {
-        detail::close_engine(*this);
+        if(m_ops.closing())
+            return;
+        // The sequence is itself one operation, so nothing it completes synchronously settles the engine before it ends, and a
+        // completion that closes again finds the engine closing. With its callbacks detached first, whatever the closing
+        // transport still completes or fails reaches no slot: the transport retires it. The liveliness tick, the pending calls
+        // and each slot count as one operation of the engine until they hold nothing.
+        m_ops.begin();
+        m_ops.close();
+        m_links.detach_transport();
+        detail::hold_until_settled(m_ops, m_monitor.pending());
+        m_monitor.shutdown();
+        detail::hold_until_settled(m_ops, m_procedures.pending());
+        m_procedures.close();
+        m_retry_timer.cancel();
+        m_registry.close(m_ops);
+        m_transport.close();
+        m_ops.end();
     }
 
     bool closing() const noexcept
@@ -279,7 +292,7 @@ public:
 
     void reach(const node_id &id)
     {
-        detail::reach_peer(*this, id);
+        m_links.reach_peer(id);
     }
 
     void subscribe(const node_id &id, std::string_view fqn, locality reach_mask = locality::any, reliability_requirement require = reliability_requirement::any)
@@ -551,12 +564,14 @@ private:
     capture_policy m_capture;
     io::detail::pending_ops m_ops;
     fanout_type m_fanout;
+    detail::observation_sinks<Policy> m_sinks;
     detail::lifecycle_announcer<Policy> m_announcer;
     message_forwarder<Policy> m_messages;
     procedure_forwarder<Policy> m_procedures;
     session_build_context<Policy> m_build;
     registry_type m_registry;
     detail::route_table<PeerStorage, TopicStorage> m_routes;
+    detail::peer_links<Policy, Transport, registry_type, detail::route_table<PeerStorage, TopicStorage>> m_links;
     detail::forward_sequencer m_sequencer;
     detail::graph_change_hub<GraphChangeLog> m_graph;
     [[no_unique_address]] relay_type m_relay;
@@ -565,72 +580,6 @@ private:
     upgrade_coordinator<registry_type, channel_type> m_coordinator;
     typename Policy::timer_type m_retry_timer;
     plexus::detail::move_only_function<void(const liveness_event &)> m_on_liveness_cb;
-
-    template<typename E>
-    friend void detail::install_routing_sinks(E &);
-
-    template<typename E>
-    friend void detail::install_heartbeat_hooks(E &);
-
-    template<typename E>
-    friend void detail::reach_peer(E &, const node_id &);
-
-    template<typename E>
-    friend void detail::dial_endpoint(E &, const endpoint &);
-
-    template<typename E>
-    friend auto detail::make_drop_sink(E &);
-
-    template<typename E>
-    friend auto detail::make_wire_sink(E &, const node_id &);
-
-    template<typename E>
-    friend auto detail::make_publish_sink(E &);
-
-    template<typename E>
-    friend auto detail::make_deliver_sink(E &);
-
-    template<typename E>
-    friend auto detail::make_qos_change_sink(E &);
-
-    template<typename E, typename Edge>
-    friend auto detail::make_rpc_sink(E &, Edge);
-
-    template<typename E>
-    friend bool detail::any_session_for(E &, const node_id &);
-
-    template<typename E>
-    friend void detail::register_endpoint(E &, const node_id &, const std::string &);
-
-    template<typename E>
-    friend void detail::note_identity_down(E &, const lifecycle_event &);
-
-    template<typename E>
-    friend void detail::feed_liveliness_session(E &, const lifecycle_event &);
-
-    template<typename E>
-    friend void detail::forget_topics_on_teardown(E &, const lifecycle_event &);
-
-    template<typename E>
-    friend void detail::arm_relayed_suppression(E &, const node_id &);
-
-    template<typename E>
-    friend void detail::dispatch_lifecycle(E &, const lifecycle_event &);
-
-    template<typename E>
-    friend void detail::retire_superseded(E &, const node_id &, std::string_view, std::string_view);
-
-    template<typename E>
-    friend typename E::session_type *detail::session_by_identity(E &, const node_id &);
-
-    template<typename E>
-    friend void detail::detach_transport(E &);
-
-    template<typename E>
-    friend void detail::close_engine(E &);
-
-    template<typename E>
-    friend void detail::hang_up_endpoint(E &, const endpoint &);
 
     bool demand_in_scope(const node_id &id, locality reach_mask) const
     {
@@ -650,19 +599,6 @@ private:
         if(!ep)
             return false;
         return scheme_is_reliable(ep->scheme);
-    }
-
-    void on_dialed(std::unique_ptr<channel_type> channel, const endpoint &dialed)
-    {
-        detail::wire_channel_drop(*this, *channel);
-        detail::wire_channel_peer_sinks(*this, m_fanout, *channel, m_registry.id_for_endpoint(dialed).value_or(node_id{}));
-        m_registry.build_session_for_endpoint(dialed, std::move(channel));
-    }
-
-    void on_accepted(std::unique_ptr<channel_type> channel)
-    {
-        detail::wire_channel_drop(*this, *channel);
-        m_registry.accept_session(std::move(channel), [this](channel_type &ch, const node_id &peer) { detail::wire_channel_peer_sinks(*this, m_fanout, ch, peer); });
     }
 
     std::uint64_t now_for_aging() const
@@ -692,6 +628,18 @@ private:
             added ? m_graph.add_subscriber() : m_graph.remove_subscriber();
     }
 
+    void install_upgrade_retry();
+    void install_companion_sinks();
+    void install_routing_sinks();
+    void install_heartbeat_hooks();
+    void register_endpoint(const node_id &id, const std::string &node_name);
+    void note_identity_down(const lifecycle_event &ev);
+    void feed_liveliness_session(const lifecycle_event &ev);
+    void forget_topics_on_teardown(const lifecycle_event &ev);
+    static bool is_session_live_edge(lifecycle_edge edge) noexcept;
+    void arm_relayed_suppression(const node_id &slot_id);
+    void retire_superseded(const node_id &id, std::string_view node_name, std::string_view survivor_name);
+    void dispatch_lifecycle(const lifecycle_event &ev);
     void engine_tick(std::uint64_t &last_emit_ns);
     void sweep_aged_awareness();
     void sweep_stale_sessions(std::chrono::nanoseconds timeout);
@@ -707,6 +655,8 @@ private:
 
 #include "plexus/io/detail/routing_tick.h"
 #include "plexus/io/detail/routing_reports.h"
+#include "plexus/io/detail/routing_lifecycle.h"
 #include "plexus/io/detail/routing_graph_change.h"
+#include "plexus/io/detail/routing_sink_install.h"
 
 #endif

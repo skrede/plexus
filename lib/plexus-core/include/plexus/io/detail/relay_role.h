@@ -76,10 +76,9 @@ public:
     // Re-lift an already-attached origin whose topic table changed, so a late or updated declaration
     // re-announces downstream. Only a directly-attached origin (never self, never a via-only reported
     // candidate) is a relay source.
-    template<typename Engine>
-    void maybe_refresh(Engine &e, const node_id &node)
+    void maybe_refresh(const node_id &node)
     {
-        if(node == m_self || !detail::any_session_for(e, node))
+        if(node == m_self || !detail::any_session_for(m_registry, node))
             return;
         note_origin(node);
     }
@@ -87,15 +86,14 @@ public:
     // A peer's heartbeat carries its cooperative decline posture. Only a transition acts (the carrier is
     // level): a fresh decline withdraws an already-emitted report and, held in the emitter, keeps a later
     // note_origin from re-announcing it; an un-decline re-lifts the origin so its offer returns for free.
-    template<typename Engine>
-    void note_decline(Engine &e, const node_id &peer, bool declines)
+    void note_decline(const node_id &peer, bool declines)
     {
         if(!m_emitter.mark_decline(peer, declines))
             return;
         if(declines)
             withdraw(peer);
         else
-            maybe_refresh(e, peer);
+            maybe_refresh(peer);
     }
 
     void clear_decline(const node_id &peer)
