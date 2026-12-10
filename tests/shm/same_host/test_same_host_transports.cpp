@@ -72,6 +72,48 @@ std::string slab_name(const std::string &fqn)
 
 constexpr std::uint32_t k_payload = 0x5A4E0FEEu;
 
+bool read_value(region_handle &ctrl, region_handle &slab, coord &c)
+{
+    pio::broadcast_ring ring;
+    std::uint32_t idx = 0;
+    if(pio::broadcast_ring::attach(ctrl.bytes(), slab.bytes(), plexus::testing::test_publisher(), ring) != pio::loan_status::ok || !ring.register_cursor(idx))
+        return false;
+    std::uint64_t cursor = ring.tail_position();
+    c.consumer_armed.store(1, std::memory_order_release);
+
+    bool ok = false;
+    for(;;)
+    {
+        pio::broadcast_ring::consume_result out;
+        const auto st = ring.consume(cursor, out);
+        if(st == pio::loan_status::ok)
+        {
+            std::uint32_t got = 0;
+            std::memcpy(&got, out.slab.data(), sizeof(got));
+            ok = (got == k_payload);
+            break;
+        }
+        if(st == pio::loan_status::congested)
+            ++cursor;
+    }
+    ring.unregister_cursor(idx);
+    return ok;
+}
+
+bool run_consumer(coord &c, const std::string &fqn)
+{
+    while(c.regions_ready.load(std::memory_order_acquire) == 0)
+        ;
+
+    posix_shm_region_broker broker;
+    region_handle ctrl, slab;
+    const bool ok = broker.attach(control_name(fqn), ctrl) == pio::region_status::ok && broker.attach(slab_name(fqn), slab) == pio::region_status::ok && read_value(ctrl, slab, c);
+    c.value_seen.store(ok ? 1u : 0u, std::memory_order_release);
+    c.consumer_armed.store(1, std::memory_order_release);
+    c.consumer_done.store(1, std::memory_order_release);
+    return ok;
+}
+
 }
 
 TEST_CASE("shm.same_host_transports the portable composition stands up a live node", "[shm][mux][node][same_host_transports]")
@@ -106,49 +148,7 @@ TEST_CASE("shm.same_host_transports two independent brokers share an shm ring by
         REQUIRE(pid >= 0);
 
         if(pid == 0)
-        {
-            bool ok = false;
-            while(c->regions_ready.load(std::memory_order_acquire) == 0)
-                ;
-
-            posix_shm_region_broker broker;
-            region_handle ctrl, slab;
-            if(broker.attach(control_name(fqn), ctrl) == pio::region_status::ok && broker.attach(slab_name(fqn), slab) == pio::region_status::ok)
-            {
-                pio::broadcast_ring ring;
-                if(pio::broadcast_ring::attach(ctrl.bytes(), slab.bytes(), plexus::testing::test_publisher(), ring) == pio::loan_status::ok)
-                {
-                    std::uint32_t idx = 0;
-                    if(ring.register_cursor(idx))
-                    {
-                        std::uint64_t cursor = ring.tail_position();
-                        c->consumer_armed.store(1, std::memory_order_release);
-
-                        for(;;)
-                        {
-                            pio::broadcast_ring::consume_result out;
-                            const auto st = ring.consume(cursor, out);
-                            if(st == pio::loan_status::ok)
-                            {
-                                std::uint32_t got = 0;
-                                std::memcpy(&got, out.slab.data(), sizeof(got));
-                                ok = (got == k_payload);
-                                break;
-                            }
-                            if(st == pio::loan_status::congested)
-                                ++cursor;
-                        }
-                        ring.unregister_cursor(idx);
-                    }
-                    else
-                        c->consumer_armed.store(1, std::memory_order_release);
-                }
-            }
-            c->value_seen.store(ok ? 1u : 0u, std::memory_order_release);
-            c->consumer_armed.store(1, std::memory_order_release);
-            c->consumer_done.store(1, std::memory_order_release);
-            ::_exit(ok ? 0 : 1);
-        }
+            ::_exit(run_consumer(*c, fqn) ? 0 : 1);
 
         posix_shm_region_broker broker;
         region_handle ctrl, slab;

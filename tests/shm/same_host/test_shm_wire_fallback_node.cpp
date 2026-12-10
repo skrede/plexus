@@ -75,9 +75,6 @@ using member_t = pio::shm_mux_member<posix_shm_region_broker, spin_notifier>;
 // fallback). The node installs prefer_upgradeable_hook(shm) over exactly this shape.
 using mux_t = pcore::multiplexing_transport<member_t, plexus::testing::local_stream_member>;
 
-// Resolve which member a same-host "shm" dial routed to, with the topic provisioned by the
-// SAME verb the node declare path calls (set_topic_geometry). "shm" => the shm member
-// served it (the ring is preferred); "stream" => the dial fell back to the wire member.
 std::string route_for_mode(const std::string &fqn, pcore::ring_geometry_mode mode)
 {
     posix_shm_region_broker broker;
@@ -126,11 +123,42 @@ coord *map_coord()
     return p == MAP_FAILED ? nullptr : ::new(p) coord{};
 }
 
-// The wire stand-in for the live leg: a real same-host AF_UNIX/stream lane is exercised by
-// the integration stream suites; here the over-cap message is carried over a process-shared
-// page the SAME way the broadcast ring crosses fork, so the byte-exact crossing is genuine
-// (a real fork, a real shared mapping) while the assertion stays the ROUTE + the bytes, not
-// the socket mechanics. The child consumes whatever the parent wrote and fingerprints it.
+bool check_shared(coord *c, const void *shared)
+{
+    while(c->regions_ready.load(std::memory_order_acquire) == 0)
+        ;
+    const std::uint64_t len = c->expect_len.load(std::memory_order_acquire);
+    const auto *payload     = static_cast<const std::byte *>(shared) + sizeof(std::uint64_t);
+    const std::uint64_t got = fnv1a(std::span<const std::byte>{payload, len});
+    const bool ok           = got == c->expect_hash.load(std::memory_order_acquire);
+    c->bytes_ok.store(ok ? 1u : 0u, std::memory_order_release);
+    c->child_done.store(1u, std::memory_order_release);
+    return ok;
+}
+
+void write_shared(coord *c, void *shared, std::size_t over_cap_bytes)
+{
+    std::vector<std::byte> payload(over_cap_bytes, std::byte{0xCD});
+    auto *dst = static_cast<std::byte *>(shared) + sizeof(std::uint64_t);
+    std::memcpy(dst, payload.data(), payload.size());
+    c->expect_len.store(payload.size(), std::memory_order_release);
+    c->expect_hash.store(fnv1a(std::span<const std::byte>{payload.data(), payload.size()}), std::memory_order_release);
+    c->regions_ready.store(1u, std::memory_order_release);
+}
+
+bool reap_child(coord *c, pid_t pid)
+{
+    while(c->child_done.load(std::memory_order_acquire) == 0)
+        ;
+    int status = 0;
+    while(::waitpid(pid, &status, 0) < 0)
+        ;
+    return WIFEXITED(status) && WEXITSTATUS(status) == 0 && c->bytes_ok.load(std::memory_order_acquire) == 1u;
+}
+
+// The wire stand-in for the live leg: the over-cap message crosses a process-shared page the same way the broadcast
+// ring crosses fork, so the byte-exact crossing is genuine while the assertion stays the route and the bytes, not
+// the socket mechanics.
 bool wire_leg_roundtrip(std::size_t over_cap_bytes)
 {
     coord *c = map_coord();
@@ -153,31 +181,10 @@ bool wire_leg_roundtrip(std::size_t over_cap_bytes)
         return false;
     }
     if(pid == 0)
-    {
-        while(c->regions_ready.load(std::memory_order_acquire) == 0)
-            ;
-        const std::uint64_t len = c->expect_len.load(std::memory_order_acquire);
-        const auto *payload     = static_cast<const std::byte *>(shared) + sizeof(std::uint64_t);
-        const std::uint64_t got = fnv1a(std::span<const std::byte>{payload, len});
-        const bool ok           = got == c->expect_hash.load(std::memory_order_acquire);
-        c->bytes_ok.store(ok ? 1u : 0u, std::memory_order_release);
-        c->child_done.store(1u, std::memory_order_release);
-        ::_exit(ok ? 0 : 1);
-    }
+        ::_exit(check_shared(c, shared) ? 0 : 1);
 
-    std::vector<std::byte> payload(over_cap_bytes, std::byte{0xCD});
-    auto *dst = static_cast<std::byte *>(shared) + sizeof(std::uint64_t);
-    std::memcpy(dst, payload.data(), payload.size());
-    c->expect_len.store(payload.size(), std::memory_order_release);
-    c->expect_hash.store(fnv1a(std::span<const std::byte>{payload.data(), payload.size()}), std::memory_order_release);
-    c->regions_ready.store(1u, std::memory_order_release);
-
-    while(c->child_done.load(std::memory_order_acquire) == 0)
-        ;
-    int status = 0;
-    while(::waitpid(pid, &status, 0) < 0)
-        ;
-    const bool ok = WIFEXITED(status) && WEXITSTATUS(status) == 0 && c->bytes_ok.load(std::memory_order_acquire) == 1u;
+    write_shared(c, shared, over_cap_bytes);
+    const bool ok = reap_child(c, pid);
     ::munmap(shared, region_bytes);
     ::munmap(c, sizeof(coord));
     return ok;
@@ -189,10 +196,6 @@ TEST_CASE("shm.wire_fallback_node a wire_fallback topic's same-host channel is t
           "modes prefer SHM",
           "[shm][wire_fallback][node]")
 {
-    // The medium asserted at the production selection seam: the SAME prefer_upgradeable_hook the
-    // node installs over a shm-bearing pack, the SAME set_topic_geometry the node declare
-    // path calls. A wire_fallback topic declines the ring (the hook falls back to the wire
-    // member); the two reliable-ring modes prefer the ring.
     const std::string base = "topic.wfbn." + std::to_string(plexus::testing::process_id());
 
     REQUIRE(route_for_mode(base + ".wfb", pcore::ring_geometry_mode::wire_fallback) == "stream");
@@ -229,9 +232,6 @@ TEST_CASE("shm.wire_fallback_node an over-cap message crosses the same-host wire
           "repeated",
           "[shm][wire_fallback][node]")
 {
-    // The rescue / never-dropped guarantee: a wire_fallback message larger than the cap
-    // rides the wire and arrives byte-exact across a real process boundary. Repeated >=2
-    // times in one ctest invocation (the no-success-from-a-single-run discipline).
     for(std::int32_t run = 0; run < 2; ++run)
         REQUIRE(wire_leg_roundtrip(/*over_cap_bytes=*/64 * k_kib));
 }

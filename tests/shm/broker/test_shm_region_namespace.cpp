@@ -62,10 +62,36 @@ coord *map_coord()
 
 constexpr std::uint32_t k_payload = 0x7E57DA7Au;
 
-// The consumer side: attach the (fqn, ns) region the producer minted and read the one value.
-// attach_ok records whether the region was found under THIS namespace; value_seen records a
-// byte-equal read. A namespace that does not match the producer's CANNOT attach (the region
-// name differs), so attach_ok stays 0 and no value is ever seen.
+bool read_value(region_handle &ctrl, region_handle &slab, coord &c)
+{
+    pio::broadcast_ring ring;
+    std::uint32_t idx = 0;
+    if(pio::broadcast_ring::attach(ctrl.bytes(), slab.bytes(), plexus::testing::test_publisher(), ring) != pio::loan_status::ok || !ring.register_cursor(idx))
+        return false;
+    std::uint64_t cursor = ring.tail_position();
+    c.consumer_armed.store(1, std::memory_order_release);
+
+    bool ok = false;
+    for(;;)
+    {
+        pio::broadcast_ring::consume_result out;
+        const auto st = ring.consume(cursor, out);
+        if(st == pio::loan_status::ok)
+        {
+            std::uint32_t got = 0;
+            std::memcpy(&got, out.slab.data(), sizeof(got));
+            ok = (got == k_payload);
+            break;
+        }
+        if(st == pio::loan_status::congested)
+            ++cursor;
+    }
+    ring.unregister_cursor(idx);
+    return ok;
+}
+
+// attach_ok records whether the region was found under THIS namespace; value_seen records a byte-equal read. A
+// namespace that does not match the producer's CANNOT attach (the region name differs), so attach_ok stays 0.
 void run_consumer(coord *c, const std::string &fqn, std::string_view ns)
 {
     while(c->regions_ready.load(std::memory_order_acquire) == 0)
@@ -76,35 +102,7 @@ void run_consumer(coord *c, const std::string &fqn, std::string_view ns)
     const bool attached = broker.attach(control_name(fqn, ns), ctrl) == pio::region_status::ok && broker.attach(slab_name(fqn, ns), slab) == pio::region_status::ok;
     c->attach_ok.store(attached ? 1u : 0u, std::memory_order_release);
 
-    bool ok = false;
-    if(attached)
-    {
-        pio::broadcast_ring ring;
-        if(pio::broadcast_ring::attach(ctrl.bytes(), slab.bytes(), plexus::testing::test_publisher(), ring) == pio::loan_status::ok)
-        {
-            std::uint32_t idx = 0;
-            if(ring.register_cursor(idx))
-            {
-                std::uint64_t cursor = ring.tail_position();
-                c->consumer_armed.store(1, std::memory_order_release);
-                for(;;)
-                {
-                    pio::broadcast_ring::consume_result out;
-                    const auto st = ring.consume(cursor, out);
-                    if(st == pio::loan_status::ok)
-                    {
-                        std::uint32_t got = 0;
-                        std::memcpy(&got, out.slab.data(), sizeof(got));
-                        ok = (got == k_payload);
-                        break;
-                    }
-                    if(st == pio::loan_status::congested)
-                        ++cursor;
-                }
-                ring.unregister_cursor(idx);
-            }
-        }
-    }
+    const bool ok = attached && read_value(ctrl, slab, *c);
     c->value_seen.store(ok ? 1u : 0u, std::memory_order_release);
     c->consumer_armed.store(1, std::memory_order_release);
     c->consumer_done.store(1, std::memory_order_release);

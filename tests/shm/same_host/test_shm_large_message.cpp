@@ -129,9 +129,6 @@ std::vector<std::byte> make_payload(std::size_t n)
     return v;
 }
 
-// The subscriber process: attach the converged ring (the deterministic name both ends
-// derive from the fqn alone), register a cursor at the tail, spin-consume the one
-// published message, and compare every byte against the expected pattern.
 bool subscribe_and_check(const std::string &fqn, coord *c, const std::vector<std::byte> &expected)
 {
     while(c->publisher_ready.load(std::memory_order_acquire) == 0)
@@ -168,19 +165,8 @@ bool subscribe_and_check(const std::string &fqn, coord *c, const std::vector<std
     return ok;
 }
 
-// One large-message round-trip over the LIVE mux path for a notifier variant. The parent
-// builds an shm_mux_member, records the sizing geometry for the topic
-// (set_topic_geometry), and listen()s — minting + sizing the ring through the member's
-// acquire path — then send()s the payload over the handed-up shm_byte_channel. The child
-// attaches and verifies byte-exact. Returns whether the bytes crossed intact.
-template<typename Notifier>
-bool live_mux_roundtrip(const std::string &fqn, std::size_t payload_bytes, plexus::io::ring_geometry_mode mode, std::uint32_t capacity)
+pid_t fork_subscriber(const std::string &fqn, coord *c, const std::vector<std::byte> &payload)
 {
-    const std::vector<std::byte> payload = make_payload(payload_bytes);
-
-    coord *c = map_coord();
-    REQUIRE(c != nullptr);
-
     const pid_t pid = ::fork();
     REQUIRE(pid >= 0);
     if(pid == 0)
@@ -190,26 +176,49 @@ bool live_mux_roundtrip(const std::string &fqn, std::size_t payload_bytes, plexu
         c->subscriber_armed.store(1, std::memory_order_release);
         ::_exit(ok ? 0 : 1);
     }
+    return pid;
+}
 
-    using member_t  = pio::shm_mux_member<posix_shm_region_broker, Notifier>;
-    using channel_t = typename member_t::channel_type;
-
-    posix_shm_region_broker broker;
-    // The binder constructs each ring's notifier over the in-region generation word, so a
-    // futex variant's signal() wakes across address spaces (the spin variant ignores it).
-    typename member_t::notifier_binder binder = [](std::optional<Notifier> &slot, pio::control_header_t &header, std::string_view)
+// The binder constructs each ring's notifier over the in-region generation word, so a futex variant's signal() wakes
+// across address spaces (the spin variant ignores it).
+template<typename Notifier>
+typename pio::shm_mux_member<posix_shm_region_broker, Notifier>::notifier_binder generation_binder()
+{
+    return [](std::optional<Notifier> &slot, pio::control_header_t &header, std::string_view)
     {
         if constexpr(std::is_constructible_v<Notifier, std::atomic<std::uint32_t> *>)
             slot.emplace(&header.notify_generation);
         else
             slot.emplace();
     };
-    plexus::testing::posted_queue posted;
-    member_t member{broker, posted.post(), plexus::io::reliability::reliable, plexus::io::congestion::block, std::move(binder)};
-    plexus::testing::bind_test_publisher(member);
+}
 
-    // The producer-side provisioning: the publisher's effective payload width + mode +
-    // capacity reach ring_geometry_for through the live acquire (not the unit registry).
+bool reap_subscriber(coord *c, pid_t pid, bool sent)
+{
+    int status = 0;
+    while(::waitpid(pid, &status, 0) < 0)
+        ;
+    const bool ok = sent && WIFEXITED(status) && WEXITSTATUS(status) == 0 && c->bytes_ok.load(std::memory_order_acquire) == 1u;
+    ::munmap(c, sizeof(coord));
+    return ok;
+}
+
+template<typename Notifier>
+bool live_mux_roundtrip(const std::string &fqn, std::size_t payload_bytes, plexus::io::ring_geometry_mode mode, std::uint32_t capacity)
+{
+    const std::vector<std::byte> payload = make_payload(payload_bytes);
+
+    coord *c = map_coord();
+    REQUIRE(c != nullptr);
+    const pid_t pid = fork_subscriber(fqn, c, payload);
+
+    using member_t  = pio::shm_mux_member<posix_shm_region_broker, Notifier>;
+    using channel_t = typename member_t::channel_type;
+
+    posix_shm_region_broker broker;
+    plexus::testing::posted_queue posted;
+    member_t member{broker, posted.post(), plexus::io::reliability::reliable, plexus::io::congestion::block, generation_binder<Notifier>()};
+    plexus::testing::bind_test_publisher(member);
     member.set_topic_geometry(fqn, payload_bytes, plexus::io::same_host_geometry{capacity, mode});
 
     std::unique_ptr<channel_t> channel;
@@ -225,17 +234,10 @@ bool live_mux_roundtrip(const std::string &fqn, std::size_t payload_bytes, plexu
             ;
         channel->send(std::span<const std::byte>{payload.data(), payload.size()});
     }
-    int status = 0;
-    while(::waitpid(pid, &status, 0) < 0)
-        ;
-    const bool ok = channel && WIFEXITED(status) && WEXITSTATUS(status) == 0 && c->bytes_ok.load(std::memory_order_acquire) == 1u;
-    ::munmap(c, sizeof(coord));
-    return ok;
+    return reap_subscriber(c, pid, static_cast<bool>(channel));
 }
 
-// Whether the live mux member can mint the ring for (payload, mode, capacity) at all —
-// the fail-closed probe. Drives the member's acquire path; no fork. Returns true iff a
-// channel was handed up (the ring acquired), and the registry's bound diagnostic.
+// The fail-closed probe: whether the member's acquire path mints the ring at all, and the registry's bound diagnostic.
 struct acquire_probe
 {
     bool channel_minted      = false;
@@ -267,9 +269,7 @@ acquire_probe probe_acquire(const std::string &fqn, std::size_t payload_bytes, p
 
 TEMPLATE_TEST_CASE("shm.large_message a >1 MiB and the 16 MiB payload round-trip over the live mux path", "[shm][large_message]", futex_signal_notifier, spin_notifier)
 {
-    // The large cells run twice in one ctest invocation: the timing/transport
-    // reproducibility discipline (no success declared from a single run). A typical
-    // (small) fan-out holds depth > capacity under reliable_preserving.
+    // A typical (small) fan-out holds depth > capacity under reliable_preserving.
     const std::string base = "topic.large." + std::to_string(plexus::testing::process_id());
 
     for(int run = 0; run < 2; ++run)

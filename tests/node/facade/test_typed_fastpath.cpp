@@ -136,6 +136,110 @@ struct net
     }
 };
 
+constexpr std::size_t k_pool_depth = 4;
+
+// Either an eligible typed subscriber (object fast path) or an ineligible bytes subscriber (byte path always). Only
+// one is alive per iteration so the path of a borrowed publish is unambiguous.
+void subscribe(net &n, bool eligible, std::optional<typed_subscriber> &ts, std::optional<bytes_subscriber> &bs, std::vector<std::uint32_t> &values, std::vector<const void *> &addrs)
+{
+    if(eligible)
+        ts.emplace(n.a, "topic",
+                   [&seen = values, &at = addrs](const sample &v)
+                   {
+                       seen.push_back(v.value);
+                       at.push_back(&v);
+                   });
+    else
+        bs.emplace(n.a, "topic",
+                   [&seen = values, &at = addrs](std::span<const std::byte> b)
+                   {
+                       std::uint32_t v = 0;
+                       for(int i = 0; i < 4 && i < static_cast<int>(b.size()); ++i)
+                           v |= static_cast<std::uint32_t>(static_cast<std::uint8_t>(b[i])) << (8 * i);
+                       seen.push_back(v);
+                       at.push_back(nullptr);
+                   });
+}
+
+// Returns the borrowed object address, or null when the pool was exhausted and the publish serialized.
+const void *borrow_publish(typed_publisher &p, std::uint32_t value)
+{
+    auto loan = p.borrow();
+    if(!loan)
+    {
+        p.publish(sample{value});
+        return nullptr;
+    }
+    loan->value      = value;
+    const void *addr = &*loan;
+    p.publish(std::move(loan));
+    return addr;
+}
+
+// One in-flight borrow per drive keeps the pool from exhausting, so the path is purely the subscriber-kind flip.
+void publish_one_per_drive(net &n, typed_publisher &p, const std::atomic<int> &encodes, bool eligible, std::vector<std::uint32_t> &expected_value,
+                           std::vector<const void *> &expected_addr)
+{
+    for(int i = 0; i < 3; ++i)
+    {
+        const std::uint32_t value = 0x1000u + static_cast<std::uint32_t>(i);
+        const int before          = encodes.load();
+        const void *addr          = borrow_publish(p, value);
+        n.drive(); // delivers + releases the slot before the next borrow
+        const int delta = encodes.load() - before;
+
+        expected_value.push_back(value);
+        if(eligible)
+        {
+            REQUIRE(delta == 0);           // fast path: no encode
+            expected_addr.push_back(addr); // delivered by the borrowed address
+        }
+        else
+        {
+            REQUIRE(delta == 1); // byte path: exactly one encode
+            expected_addr.push_back(nullptr);
+        }
+    }
+}
+
+// A burst past the pool capacity within one drive window: nothing drains until drive(), so the first k_pool_depth
+// borrows fast-path and the remainder serialize, a fast/fallback flip within one iteration.
+void publish_burst(net &n, typed_publisher &p, const std::atomic<int> &encodes, std::vector<std::uint32_t> &expected_value, std::vector<const void *> &expected_addr)
+{
+    const std::size_t burst = k_pool_depth + 3;
+    std::vector<const void *> burst_addr;
+    std::vector<std::uint32_t> burst_value;
+    const int before = encodes.load();
+    for(std::size_t i = 0; i < burst; ++i)
+    {
+        const std::uint32_t value = 0x2000u + static_cast<std::uint32_t>(i);
+        burst_value.push_back(value);
+        burst_addr.push_back(borrow_publish(p, value)); // no drive between -> pool drains down
+    }
+    n.drive();
+    const int delta = encodes.load() - before;
+
+    REQUIRE(delta == static_cast<int>(burst - k_pool_depth));
+    REQUIRE(p.loan_exhausted() == burst - k_pool_depth);
+    for(std::size_t i = 0; i < burst; ++i)
+    {
+        expected_value.push_back(burst_value[i]);
+        expected_addr.push_back(i < k_pool_depth ? burst_addr[i] : nullptr);
+    }
+}
+
+// A fallback message is delivered value-equal (a typed subscriber decodes into its own slot, a bytes subscriber gets
+// the encoding), so address identity is asserted ONLY on the fast-path messages, value equality on all.
+void require_witnessed(const std::vector<std::uint32_t> &values, const std::vector<const void *> &addrs, const std::vector<std::uint32_t> &expected_value,
+                       const std::vector<const void *> &expected_addr)
+{
+    REQUIRE(values == expected_value);
+    REQUIRE(addrs.size() == expected_addr.size());
+    for(std::size_t i = 0; i < addrs.size(); ++i)
+        if(expected_addr[i] != nullptr)
+            REQUIRE(addrs[i] == expected_addr[i]); // fast: the borrowed address
+}
+
 }
 
 TEST_CASE("typed fast path: the identity witness - same address, zero encodes, intra-process", "[node][typed][fastpath]")
@@ -175,18 +279,11 @@ TEST_CASE("typed fast path: the identity witness - same address, zero encodes, i
     REQUIRE_FALSE(infos.front().source_identity.has_value());
 }
 
-// The looped flip. Each iteration stands up a FRESH net and witnesses the path of
-// every message: a fast-path message arrives by the SAME object address with zero encode
-// delta; a fallback message arrives value-equal with a NON-zero encode delta (and never by a
-// live borrowed address). The iteration alternates between an eligible (typed, process-tier)
-// subscriber — which fast-paths a borrow — and an ineligible (bytes) subscriber — which
-// forces the byte path even for a borrowed loan; it also fires a pool-exhaustion burst that
-// makes some publishes within one iteration fall back mid-stream.
+// The looped flip: a fresh net per iteration, alternating an eligible (typed) and an ineligible (bytes) subscriber.
 TEST_CASE("typed fast path: the fast/fallback flip is looped, every message's path witnessed", "[node][typed][fastpath]")
 {
-    constexpr int k_iterations         = 8;
-    constexpr std::size_t k_pool_depth = 4;
-    int proven                         = 0;
+    constexpr int k_iterations = 8;
+    int proven                 = 0;
 
     for(int iter = 0; iter < k_iterations; ++iter)
     {
@@ -195,7 +292,6 @@ TEST_CASE("typed fast path: the fast/fallback flip is looped, every message's pa
         net n;
         n.connect();
 
-        // The witnesses the subscriber records, regardless of which kind it is.
         std::vector<std::uint32_t> values;
         std::vector<const void *> addrs; // the delivered object address (fast path) or null
 
@@ -205,114 +301,18 @@ TEST_CASE("typed fast path: the fast/fallback flip is looped, every message's pa
         popts.pool_depth = k_pool_depth;
         typed_publisher p{n.b, "topic", popts, codec};
 
-        // Either an eligible typed subscriber (object fast path) or an ineligible bytes
-        // subscriber (byte path always). Only one is alive per iteration so the path of a
-        // borrowed publish is unambiguous.
         std::optional<typed_subscriber> ts;
         std::optional<bytes_subscriber> bs;
-        if(eligible)
-            ts.emplace(n.a, "topic",
-                       [&](const sample &v)
-                       {
-                           values.push_back(v.value);
-                           addrs.push_back(&v);
-                       });
-        else
-            bs.emplace(n.a, "topic",
-                       [&](std::span<const std::byte> b)
-                       {
-                           std::uint32_t v = 0;
-                           for(int i = 0; i < 4 && i < static_cast<int>(b.size()); ++i)
-                               v |= static_cast<std::uint32_t>(static_cast<std::uint8_t>(b[i])) << (8 * i);
-                           values.push_back(v);
-                           addrs.push_back(nullptr);
-                       });
+        subscribe(n, eligible, ts, bs, values, addrs);
         n.drive();
 
-        // A borrow-and-publish whose path is decided by the live subscriber kind. Returns
-        // the borrowed object address (or null when the pool was exhausted and it serialized).
-        auto borrow_publish = [&](std::uint32_t value) -> const void *
-        {
-            auto loan = p.borrow();
-            if(!loan)
-            {
-                p.publish(sample{value}); // exhausted -> serialize path
-                return nullptr;
-            }
-            loan->value      = value;
-            const void *addr = &*loan;
-            p.publish(std::move(loan));
-            return addr;
-        };
-
-        // One in-flight borrow per drive keeps the pool from exhausting, so the path is
-        // purely the subscriber-kind flip (eligible typed = fast, ineligible bytes = byte).
         std::vector<const void *> expected_addr;
         std::vector<std::uint32_t> expected_value;
-        for(int i = 0; i < 3; ++i)
-        {
-            const std::uint32_t value = 0x1000u + static_cast<std::uint32_t>(i);
-            const int before          = encodes->load();
-            const void *addr          = borrow_publish(value);
-            n.drive(); // delivers + releases the slot before the next borrow
-            const int delta = encodes->load() - before;
-
-            expected_value.push_back(value);
-            if(eligible)
-            {
-                REQUIRE(delta == 0);           // fast path: no encode
-                expected_addr.push_back(addr); // delivered by the borrowed address
-            }
-            else
-            {
-                REQUIRE(delta == 1); // byte path: exactly one encode
-                expected_addr.push_back(nullptr);
-            }
-        }
-
-        // An eligible-iteration burst PAST the pool capacity within one drive window: the
-        // pool has k_pool_depth slots and nothing drains until drive(), so the first
-        // k_pool_depth borrows fast-path and the remainder fall back to serialize — a
-        // fast/fallback flip WITHIN one iteration. (An ineligible iteration already
-        // byte-paths every message, so the burst would add nothing to witness.)
+        publish_one_per_drive(n, p, *encodes, eligible, expected_value, expected_addr);
         if(eligible)
-        {
-            const std::size_t burst = k_pool_depth + 3;
-            std::vector<const void *> burst_addr;
-            std::vector<std::uint32_t> burst_value;
-            const int before = encodes->load();
-            for(std::size_t i = 0; i < burst; ++i)
-            {
-                const std::uint32_t value = 0x2000u + static_cast<std::uint32_t>(i);
-                burst_value.push_back(value);
-                burst_addr.push_back(borrow_publish(value)); // no drive between -> pool drains down
-            }
-            n.drive();
-            const int delta = encodes->load() - before;
+            publish_burst(n, p, *encodes, expected_value, expected_addr);
 
-            // The first k_pool_depth borrows held a slot (fast, null encode); the rest were
-            // exhausted and serialized. The witnessed encode delta is exactly the overflow,
-            // and loan_exhausted() agrees.
-            REQUIRE(delta == static_cast<int>(burst - k_pool_depth));
-            REQUIRE(p.loan_exhausted() == burst - k_pool_depth);
-            for(std::size_t i = 0; i < burst; ++i)
-            {
-                expected_value.push_back(burst_value[i]);
-                expected_addr.push_back(i < k_pool_depth ? burst_addr[i] : nullptr);
-            }
-        }
-
-        // Every published message was delivered, in order, by the witnessed path. A
-        // fast-path message is delivered by its borrowed object address; a fallback message
-        // is delivered value-equal (a typed subscriber decodes into its own slot, a bytes
-        // subscriber gets the encoding) — so address identity is asserted ONLY on the
-        // fast-path messages, value equality on all.
-        REQUIRE(values == expected_value);
-        REQUIRE(addrs.size() == expected_addr.size());
-        for(std::size_t i = 0; i < addrs.size(); ++i)
-            if(expected_addr[i] != nullptr)
-                REQUIRE(addrs[i] == expected_addr[i]); // fast: the borrowed address
-
+        require_witnessed(values, addrs, expected_value, expected_addr);
         ++proven;
     }
 

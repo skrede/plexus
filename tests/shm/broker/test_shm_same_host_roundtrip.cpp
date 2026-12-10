@@ -68,6 +68,53 @@ std::string slab_name(const std::string &fqn)
 
 constexpr std::uint32_t k_payload = 0xC0FFEEu;
 
+bool read_value(region_handle &ctrl, region_handle &slab, coord &c)
+{
+    pio::broadcast_ring ring;
+    std::uint32_t idx = 0;
+    if(pio::broadcast_ring::attach(ctrl.bytes(), slab.bytes(), plexus::testing::test_publisher(), ring) != pio::loan_status::ok || !ring.register_cursor(idx))
+        return false;
+    // Snapshot the cursor at the tail BEFORE announcing armed, so the producer publishes only after this start
+    // point is fixed: the message lands at exactly this position and is never missed (no publish-before-arm race).
+    std::uint64_t cursor = ring.tail_position();
+    c.consumer_armed.store(1, std::memory_order_release);
+
+    bool ok = false;
+    for(;;)
+    {
+        pio::broadcast_ring::consume_result out;
+        const auto st = ring.consume(cursor, out);
+        if(st == pio::loan_status::ok)
+        {
+            std::uint32_t got = 0;
+            std::memcpy(&got, out.slab.data(), sizeof(got));
+            ok = (got == k_payload);
+            break;
+        }
+        if(st == pio::loan_status::congested)
+            ++cursor; // a tombstone: step forward
+    }
+    ring.unregister_cursor(idx);
+    return ok;
+}
+
+// The consumer child computes the same names independently, attaches, and consumes the published value.
+bool run_consumer(coord &c, const std::string &fqn)
+{
+    while(c.regions_ready.load(std::memory_order_acquire) == 0)
+        ;
+
+    posix_shm_region_broker broker;
+    region_handle ctrl, slab;
+    const bool ok = broker.attach(control_name(fqn), ctrl) == pio::region_status::ok && broker.attach(slab_name(fqn), slab) == pio::region_status::ok && read_value(ctrl, slab, c);
+    c.value_seen.store(ok ? 1u : 0u, std::memory_order_release);
+    // Unblock the producer on every exit path, an attach failure that never reached the arm point included, so the
+    // parent never hangs.
+    c.consumer_armed.store(1, std::memory_order_release);
+    c.consumer_done.store(1, std::memory_order_release);
+    return ok;
+}
+
 }
 
 TEST_CASE("shm.same_host_roundtrip two processes round-trip a value over a named ring", "[shm][same_host_roundtrip]")
@@ -85,61 +132,8 @@ TEST_CASE("shm.same_host_roundtrip two processes round-trip a value over a named
         REQUIRE(pid >= 0);
 
         if(pid == 0)
-        {
-            // CONSUMER child: independently compute the SAME names, attach, register
-            // a cursor at the producer's tail, and consume the published value.
-            bool ok = false;
-            while(c->regions_ready.load(std::memory_order_acquire) == 0)
-                ; // wait for the creator to stamp the regions
+            ::_exit(run_consumer(*c, fqn) ? 0 : 1);
 
-            posix_shm_region_broker broker;
-            region_handle ctrl, slab;
-            if(broker.attach(control_name(fqn), ctrl) == pio::region_status::ok && broker.attach(slab_name(fqn), slab) == pio::region_status::ok)
-            {
-                pio::broadcast_ring ring;
-                if(pio::broadcast_ring::attach(ctrl.bytes(), slab.bytes(), plexus::testing::test_publisher(), ring) == pio::loan_status::ok)
-                {
-                    std::uint32_t idx = 0;
-                    if(ring.register_cursor(idx))
-                    {
-                        // Snapshot the cursor at the tail BEFORE announcing armed, so
-                        // the producer publishes only after this start point is fixed:
-                        // the message lands at exactly this position and is never
-                        // missed (no publish-before-arm race).
-                        std::uint64_t cursor = ring.tail_position();
-                        c->consumer_armed.store(1, std::memory_order_release);
-
-                        // Spin-consume until the one published message arrives.
-                        for(;;)
-                        {
-                            pio::broadcast_ring::consume_result out;
-                            const auto st = ring.consume(cursor, out);
-                            if(st == pio::loan_status::ok)
-                            {
-                                std::uint32_t got = 0;
-                                std::memcpy(&got, out.slab.data(), sizeof(got));
-                                ok = (got == k_payload);
-                                break;
-                            }
-                            if(st == pio::loan_status::congested)
-                                ++cursor; // a tombstone: step forward
-                        }
-                        ring.unregister_cursor(idx);
-                    }
-                    else
-                        c->consumer_armed.store(1, std::memory_order_release);
-                }
-            }
-            c->value_seen.store(ok ? 1u : 0u, std::memory_order_release);
-            // Unblock the producer on every exit path (incl. an attach failure that
-            // never reached the arm point) so the parent never hangs.
-            c->consumer_armed.store(1, std::memory_order_release);
-            c->consumer_done.store(1, std::memory_order_release);
-            ::_exit(ok ? 0 : 1);
-        }
-
-        // CREATOR parent: create the two regions, build the ring, publish ONE value,
-        // wait for the consumer to read it, then tear down.
         posix_shm_region_broker broker;
         region_handle ctrl, slab;
         const plexus::testing::unlink_on_exit names{ctrl, slab};
@@ -157,7 +151,6 @@ TEST_CASE("shm.same_host_roundtrip two processes round-trip a value over a named
         while(c->consumer_armed.load(std::memory_order_acquire) == 0)
             ;
 
-        // Publish the value (reliable claim -> fill -> commit).
         pio::broadcast_ring::claim_result claim;
         REQUIRE(ring.claim_with_policy(sizeof(std::uint32_t), plexus::io::reliability::reliable, plexus::io::congestion::block, claim) == pio::loan_status::ok);
         std::memcpy(claim.slab.data(), &k_payload, sizeof(k_payload));

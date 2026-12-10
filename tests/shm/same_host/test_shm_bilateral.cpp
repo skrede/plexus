@@ -69,17 +69,13 @@ std::string slab_name(const std::string &fqn)
     return plexus::testing::region_name(fqn, plexus::testing::test_publisher()) + ".s";
 }
 
-// The subscriber process: it attaches the converged ring (creating the
-// default-geometry ring itself if the publisher has not minted one yet — the
-// consumer-sovereign self-rescue), registers a cursor at the tail, and consumes the
-// one published value. It NEVER learns the publisher's hint or max_payload; it acts
-// on its OWN upgrade decision and the deterministic name alone.
+// The subscriber NEVER learns the publisher's hint or max_payload; it acts on its OWN upgrade decision and the
+// deterministic name alone.
 bool subscribe_shm(const std::string &fqn, coord *c, std::uint32_t want_payload)
 {
     posix_shm_region_broker broker;
     region_handle ctrl, slab;
 
-    // Wait for the publisher to mint the ring, then attach the SAME names.
     while(c->publisher_ready.load(std::memory_order_acquire) == 0)
         ;
     if(broker.attach(control_name(fqn), ctrl) != pio::region_status::ok || broker.attach(slab_name(fqn), slab) != pio::region_status::ok)
@@ -114,15 +110,8 @@ bool subscribe_shm(const std::string &fqn, coord *c, std::uint32_t want_payload)
     return ok;
 }
 
-// A publisher-driven SHM round-trip: the publisher (parent) mints + sizes the ring
-// (max_payload, 0 -> default), the subscriber (child) converges + consumes. Returns
-// whether the value crossed over shared memory. The publisher's ring name is the only
-// thing either end shares; the hint never rides the wire.
-bool run_shm_roundtrip(const std::string &fqn, std::uint32_t publisher_max_payload, std::uint32_t payload)
+pid_t fork_subscriber(const std::string &fqn, coord *c, std::uint32_t payload)
 {
-    coord *c = map_coord();
-    REQUIRE(c != nullptr);
-
     const pid_t pid = ::fork();
     REQUIRE(pid >= 0);
     if(pid == 0)
@@ -133,10 +122,30 @@ bool run_shm_roundtrip(const std::string &fqn, std::uint32_t publisher_max_paylo
         c->subscriber_done.store(1, std::memory_order_release);
         ::_exit(ok ? 0 : 1);
     }
+    return pid;
+}
 
-    // The publisher mints + sizes the ring on the demand-driven path: the same naming
-    // + max_payload geometry the shm_topic_registry::acquire uses internally (0 -> the
-    // default geometry). Both ends derive the names from the fqn and publisher alone.
+bool reap_subscriber(coord *c, pid_t pid)
+{
+    while(c->subscriber_done.load(std::memory_order_acquire) == 0)
+        ;
+    int status = 0;
+    while(::waitpid(pid, &status, 0) < 0)
+        ;
+    const bool seen = c->value_seen.load(std::memory_order_acquire) == 1u;
+    ::munmap(c, sizeof(coord));
+    return WIFEXITED(status) && WEXITSTATUS(status) == 0 && seen;
+}
+
+// The publisher (parent) mints and sizes the ring with the same naming and max_payload geometry
+// shm_topic_registry::acquire uses (0 -> the default geometry); the subscriber (child) converges and consumes. The
+// ring name is the only thing either end shares; the hint never rides the wire.
+bool run_shm_roundtrip(const std::string &fqn, std::uint32_t publisher_max_payload, std::uint32_t payload)
+{
+    coord *c = map_coord();
+    REQUIRE(c != nullptr);
+    const pid_t pid = fork_subscriber(fqn, c, payload);
+
     posix_shm_region_broker broker;
     region_handle ctrl, slab;
     const plexus::testing::unlink_on_exit names{ctrl, slab};
@@ -154,15 +163,7 @@ bool run_shm_roundtrip(const std::string &fqn, std::uint32_t publisher_max_paylo
     REQUIRE(ring.claim_with_policy(sizeof(payload), plexus::io::reliability::reliable, plexus::io::congestion::block, claim) == pio::loan_status::ok);
     std::memcpy(claim.slab.data(), &payload, sizeof(payload));
     REQUIRE(ring.commit(claim.position, sizeof(payload)) == pio::loan_status::ok);
-
-    while(c->subscriber_done.load(std::memory_order_acquire) == 0)
-        ;
-    int status = 0;
-    while(::waitpid(pid, &status, 0) < 0)
-        ;
-    const bool seen = c->value_seen.load(std::memory_order_acquire) == 1u;
-    ::munmap(c, sizeof(coord));
-    return WIFEXITED(status) && WEXITSTATUS(status) == 0 && seen;
+    return reap_subscriber(c, pid);
 }
 
 }
@@ -204,8 +205,6 @@ TEST_CASE("shm.bilateral demand-driven convergence: the hint gates each side's a
 
 TEST_CASE("shm.bilateral a publisher-sized ring lets a wide value cross over shared memory (xproc)", "[shm][bilateral]")
 {
-    // The publisher declares max_payload; the ring is sized to it; a value at that
-    // width fits and crosses to the converged subscriber. Looped + reproduced.
     const std::string fqn             = "topic.bilateral.sized." + std::to_string(plexus::testing::process_id());
     constexpr std::uint32_t k_payload = 0xBADC0FFEu;
     for(int iter = 0; iter < 3; ++iter)

@@ -79,8 +79,6 @@ static_assert(pio::notifier<spin_notifier>, "spin_notifier must satisfy the noti
 using member_t    = pio::shm_mux_member<posix_shm_region_broker, spin_notifier>;
 using shm_channel = typename member_t::channel_type;
 
-// The carrying medium a published message took, recorded by the tap so the test can
-// PROVE (not assume) which lane a given message rode.
 enum class medium
 {
     wire,
@@ -189,8 +187,6 @@ private:
 
 static_assert(plexus::io::byte_channel<tap_channel>, "tap_channel must satisfy byte_channel");
 
-// A test Policy binding the tap as the byte_channel, reusing the deterministic inproc
-// executor/timer substrate the forwarder needs for its egress scheduler.
 struct tap_policy : plexus::executor_verbs<plexus::inproc::inproc_executor<>>
 {
     using byte_channel_type = tap_channel;
@@ -240,11 +236,6 @@ std::string slab_name(const std::string &fqn)
     return plexus::testing::region_name(fqn, plexus::testing::test_publisher()) + ".s";
 }
 
-// The SHM subscriber process: attach the converged ring (the deterministic name both
-// ends derive from the fqn alone), register a cursor at the tail, spin-consume the one
-// small message the forwarder routed over the ring, and fingerprint it against the
-// framed bytes the parent recorded — proving byte-exact cross-process SHM delivery of
-// the actual forwarder frame.
 bool subscribe_and_check(const std::string &fqn, coord &c)
 {
     while(c.publisher_ready.load(std::memory_order_acquire) == 0)
@@ -278,13 +269,6 @@ bool subscribe_and_check(const std::string &fqn, coord &c)
     return ok;
 }
 
-// Drive one wire_fallback round-trip through the LIVE mux acquire + the forwarder
-// publish route. The parent mints the capped ring through shm_mux_member::listen, wires
-// the forwarder's companion-route hook to route_message_medium against the member's
-// resolved_geometry_for(fqn), attaches a wire subscriber, then publishes a small (<=
-// cap) and a large (> cap) message. A forked subscriber verifies the small message
-// arrived byte-exact over the SHM ring. Returns the two wire taps so the caller asserts
-// the per-message medium.
 struct route_result
 {
     std::size_t shm_carried      = 0; // messages the SHM-companion tap took
@@ -293,14 +277,8 @@ struct route_result
     bool subscriber_exited_clean = false;
 };
 
-route_result drive_round_trip(const std::string &fqn, std::size_t declared_payload, std::uint32_t capacity, std::size_t small_bytes, std::size_t large_bytes)
+pid_t fork_subscriber(const std::string &fqn, coord *c)
 {
-    std::vector<std::byte> small(small_bytes, std::byte{0xAB});
-    std::vector<std::byte> large(large_bytes, std::byte{0xCD});
-
-    coord *c = map_coord();
-    REQUIRE(c != nullptr);
-
     const pid_t pid = ::fork();
     REQUIRE(pid >= 0);
     if(pid == 0)
@@ -310,44 +288,24 @@ route_result drive_round_trip(const std::string &fqn, std::size_t declared_paylo
         c->subscriber_done.store(1, std::memory_order_release);
         ::_exit(ok ? 0 : 1);
     }
+    return pid;
+}
 
-    posix_shm_region_broker broker;
-    plexus::testing::posted_queue posted;
-    member_t member{broker, posted.post(), plexus::io::reliability::reliable, plexus::io::congestion::block};
-    plexus::testing::bind_test_publisher(member);
-    member.set_topic_geometry(fqn, declared_payload, plexus::io::same_host_geometry{capacity, plexus::io::ring_geometry_mode::wire_fallback});
-
-    std::unique_ptr<shm_channel> companion_ring;
-    member.on_accepted([&](std::unique_ptr<shm_channel> ch) { companion_ring = std::move(ch); });
-    member.listen(endpoint{"shm", fqn});
-    REQUIRE(companion_ring);
-
-    // The two delivery lanes for this same-host wire_fallback subscriber: the wire tap
-    // is the recorded sub.channel (the fail-safe default), the shm tap wraps the live
-    // companion ring. The forwarder routes per message between them.
-    tap_channel wire_tap{medium::wire, "unix"};
-    tap_channel shm_tap{medium::shm, "unix", companion_ring.get()};
-
-    plexus::log::null_logger sink;
-    forwarder fwd{sink};
-    fwd.declare(fqn, plexus::topic_qos{.reliability = plexus::io::reliability::reliable});
-
-    route_companion_by_geometry(fwd, member, shm_tap);
-
-    forwarder::peer p{wire_tap, "peer-node"};
-    fwd.attach_for_fanout(p, fqn);
-    wire_tap.reset(); // drop the attach's subscribe_response; count only data publishes
-
-    // Publish the SMALL message first: it fits the cap, so the route picks the ring; the
-    // tap records the framed bytes it forwarded so the child can fingerprint them.
+// The small message fits the cap and rides the ring; its framed bytes are recorded for the child's fingerprint before
+// the child is released. The large message exceeds the cap and stays on the wire.
+void publish_small_then_large(forwarder &fwd, const std::string &fqn, coord *c, const tap_channel &shm_tap, std::size_t small_bytes, std::size_t large_bytes)
+{
+    std::vector<std::byte> small(small_bytes, std::byte{0xAB});
+    std::vector<std::byte> large(large_bytes, std::byte{0xCD});
     fwd.publish(fqn, std::span<const std::byte>{small.data(), small.size()});
     c->expect_len.store(shm_tap.last_len(), std::memory_order_release);
     c->expect_hash.store(shm_tap.last_hash(), std::memory_order_release);
     c->publisher_ready.store(1, std::memory_order_release);
-
-    // Publish the LARGE message: it exceeds the cap, so the route keeps it on the wire.
     fwd.publish(fqn, std::span<const std::byte>{large.data(), large.size()});
+}
 
+route_result reap_subscriber(coord *c, pid_t pid, const tap_channel &wire_tap, const tap_channel &shm_tap)
+{
     while(c->subscriber_done.load(std::memory_order_acquire) == 0)
         ;
     int status = 0;
@@ -361,6 +319,42 @@ route_result drive_round_trip(const std::string &fqn, std::size_t declared_paylo
     r.subscriber_exited_clean = WIFEXITED(status) && WEXITSTATUS(status) == 0;
     ::munmap(c, sizeof(coord));
     return r;
+}
+
+// The parent mints the capped ring through shm_mux_member::listen and routes the forwarder's companion through
+// route_message_medium against the member's resolved geometry. The wire tap is the recorded sub.channel (the
+// fail-safe default); the shm tap wraps the live companion ring.
+route_result drive_round_trip(const std::string &fqn, std::size_t declared_payload, std::uint32_t capacity, std::size_t small_bytes, std::size_t large_bytes)
+{
+    coord *c = map_coord();
+    REQUIRE(c != nullptr);
+    const pid_t pid = fork_subscriber(fqn, c);
+
+    posix_shm_region_broker broker;
+    plexus::testing::posted_queue posted;
+    member_t member{broker, posted.post(), plexus::io::reliability::reliable, plexus::io::congestion::block};
+    plexus::testing::bind_test_publisher(member);
+    member.set_topic_geometry(fqn, declared_payload, plexus::io::same_host_geometry{capacity, plexus::io::ring_geometry_mode::wire_fallback});
+
+    std::unique_ptr<shm_channel> companion_ring;
+    member.on_accepted([&](std::unique_ptr<shm_channel> ch) { companion_ring = std::move(ch); });
+    member.listen(endpoint{"shm", fqn});
+    REQUIRE(companion_ring);
+
+    tap_channel wire_tap{medium::wire, "unix"};
+    tap_channel shm_tap{medium::shm, "unix", companion_ring.get()};
+
+    plexus::log::null_logger sink;
+    forwarder fwd{sink};
+    fwd.declare(fqn, plexus::topic_qos{.reliability = plexus::io::reliability::reliable});
+    route_companion_by_geometry(fwd, member, shm_tap);
+
+    forwarder::peer p{wire_tap, "peer-node"};
+    fwd.attach_for_fanout(p, fqn);
+    wire_tap.reset(); // drop the attach's subscribe_response; count only data publishes
+
+    publish_small_then_large(fwd, fqn, c, shm_tap, small_bytes, large_bytes);
+    return reap_subscriber(c, pid, wire_tap, shm_tap);
 }
 
 }
