@@ -67,7 +67,7 @@ inline handshake_fsm_config make_cfg(std::uint8_t id_seed)
 // A two-node inproc link stood up through the transport's listen/dial rendezvous
 // (no hand-dial): the dialer end becomes the requester (is_inbound_bootstrap=false)
 // and the accepted end becomes the responder (is_inbound_bootstrap=true) — the
-// realistic asymmetric handshake the B1 bridge completes on both sides. Each node
+// realistic asymmetric handshake both sides complete. Each node
 // owns its channel + forwarders + a peer_session for the single peer it talks to;
 // the requester's request drives the responder to complete + answer, and the
 // requester completes off that response. The channels are deferred in unique_ptr

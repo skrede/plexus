@@ -103,8 +103,8 @@ inline std::vector<std::byte> make_data_frame(const std::string &payload, std::u
 // entirely through the transport's listen/dial rendezvous (no hand-dial, no manual
 // socket().connect / poll loop). The dialer end becomes the requester
 // (is_inbound_bootstrap=false) and the accepted end becomes the responder
-// (is_inbound_bootstrap=true) — the realistic asymmetric handshake the B1 bridge
-// completes on both sides. The sessions are deferred in std::optional, built only
+// (is_inbound_bootstrap=true) — the realistic asymmetric handshake both sides
+// complete. The sessions are deferred in std::optional, built only
 // once on_dialed/on_accepted deliver the channels. A real published message rides
 // the SAME live TCP channels the handshake established. Each instance stands up a
 // fresh transport + io_context so the looped iterations are independent.

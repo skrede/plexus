@@ -283,9 +283,8 @@ struct harness
                     requester->on_message([this](std::string_view, std::span<const std::byte> d) { req_received.emplace_back(to_string(d)); });
                     requester->start();
                 });
-        // The driver no longer self-wires the transport's dial-failure callback (a
-        // shared transport's single callback cannot belong to one of many drivers);
-        // the owner routes a failure to its sole driver.
+        // A shared transport's single dial-failure callback cannot belong to one of many
+        // drivers, so the owner routes a failure to its sole driver.
         transport.on_dial_failed([this](const plexus::io::endpoint &, plexus::io::io_error) { driver.notify_dial_failed(); });
         // Tear the dead requester down before the fresh channel arrives, and count
         // surrender as a reported death the oracle asserts.
