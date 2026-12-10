@@ -155,7 +155,7 @@ public:
 protected:
     // The single read-arm latch for the channel's lifetime: serial_channel arms its own read loop with it, so the
     // socket shutdown clears the guard for both.
-    bool m_reading{false};
+    bool m_reading;
 
     Bootstrap &bootstrap() noexcept
     {

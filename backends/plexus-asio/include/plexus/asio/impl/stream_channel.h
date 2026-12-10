@@ -41,7 +41,8 @@ template<typename Stream, typename Traits, typename Bootstrap>
 template<typename MakeStream, typename... BootstrapArgs>
 stream_channel<Stream, Traits, Bootstrap>::stream_channel(MakeStream make_stream, ::asio::io_context &io, stream::stream_inbound_options cfg, io::congestion congestion,
                                                           io::egress_capacity egress, stream_socket_options socket_options, std::size_t read_buffer_bytes, BootstrapArgs &&...bargs)
-        : m_io(io)
+        : m_reading(false)
+        , m_io(io)
         , m_bootstrap(std::forward<BootstrapArgs>(bargs)...)
         , m_stream(make_stream(m_bootstrap))
         , m_inbound(io, cfg)
