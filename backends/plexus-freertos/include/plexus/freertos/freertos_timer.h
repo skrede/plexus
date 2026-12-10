@@ -1,7 +1,7 @@
 #ifndef HPP_GUARD_PLEXUS_FREERTOS_FREERTOS_TIMER_H
 #define HPP_GUARD_PLEXUS_FREERTOS_FREERTOS_TIMER_H
 
-#include "plexus/freertos/freertos_executor.h"
+#include "plexus/freertos/detail/freertos_host_shim.h"
 
 #include "plexus/detail/compat.h"
 
@@ -12,34 +12,23 @@
 
 namespace plexus::freertos {
 
-// Tick-backed timer the executor fires from inside pump(). The timer self-registers
-// on the executor at construction; expires_after arms it relative to the current
-// tick count, async_wait stores the completion handler, and try_fire — called by
-// pump() — invokes the handler once the tick has reached the expiry. cancel() and
-// re-arming both complete any pending handler with operation_canceled, mirroring the
-// steady-timer contract the Policy's timer concept is written against. The expiry is
-// a raw tick counter; the wrap-safe comparison at ~49.7 days is an on-bench concern,
-// not exercised by the compile-proof.
+class freertos_executor;
+
+// Canceling or re-arming completes a pending wait with operation_canceled, the steady-timer contract the Policy's timer
+// concept is written against. The expiry is a raw tick count, compared without wrap handling.
 class freertos_timer
 {
 public:
     using clock_type = std::chrono::steady_clock;
 
-    explicit freertos_timer(freertos_executor &ex)
-            : m_exec(ex)
-    {
-        m_exec.register_timer(this);
-    }
+    explicit freertos_timer(freertos_executor &ex);
 
     freertos_timer(freertos_executor &ex, std::error_code &)
             : freertos_timer(ex)
     {
     }
 
-    ~freertos_timer()
-    {
-        m_exec.deregister_timer(this);
-    }
+    ~freertos_timer();
 
     freertos_timer(const freertos_timer &)            = delete;
     freertos_timer &operator=(const freertos_timer &) = delete;
@@ -64,8 +53,7 @@ public:
         complete_pending(std::make_error_code(std::errc::operation_canceled));
     }
 
-    // The firable predicate try_fire gates on, exposed so the executor can skip the
-    // tick read entirely when nothing could fire.
+    // Lets the executor skip the tick read when no timer could fire.
     bool armed() const noexcept
     {
         return m_active && m_handler;
@@ -96,18 +84,9 @@ private:
     }
 };
 
-inline bool freertos_executor::fire_due_timer()
-{
-    const bool any_armed = std::any_of(m_timers.begin(), m_timers.end(), [](const freertos_timer *t) { return t->armed(); });
-    if(!any_armed)
-        return false;
-    const TickType_t now = now_ticks();
-    for(auto *t : m_timers)
-        if(t->try_fire(now))
-            return true;
-    return false;
 }
 
-}
+// The constructor and destructor need the complete executor, whose header includes this one, so their bodies come last.
+#include "plexus/freertos/impl/freertos_timer.h"
 
 #endif

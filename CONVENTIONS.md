@@ -78,6 +78,17 @@ lines. The C++ sources only the ESP-IDF projects compile hold by review, and so 
 Python and Lua functions. A change is not done until it is within budget or its overage is a
 registered exception.
 
+### Out-of-class member bodies
+
+A class's member bodies that live outside its class body go in exactly one `impl/<class>.h` beside
+the class's header (`plexus/freertos/freertos_executor.h` has `plexus/freertos/impl/freertos_executor.h`),
+included as the last line before the header's closing `#endif`: the layout asio and Boost.Beast use.
+Never split them into one header per verb. The `impl/` header is held to the same 200-line ceiling
+and carries its own guard, spelled from its path. Decompose a class into owners first and place only
+what remains there; trivial accessors stay in the class body. When two classes' bodies each need the
+other complete, each class's `impl/` header includes the other class's header, so either header may
+be included first. A `.cpp` stays the home of bodies that are compiled once.
+
 ### Exceptions
 
 A file or function may exceed its ceiling only when it is a single cohesive whole that

@@ -21,17 +21,9 @@ namespace plexus::freertos {
 
 class freertos_timer;
 
-// Cooperative single-task pump-executor for the constrained-target super-loop.
-// pump() advances the system by one unit of work with a fixed priority — posted
-// callbacks, then a single queue drain, then expired timers — and returns false
-// only at quiescence; drain() pumps to quiescence. The clock is read only once the
-// ready work is exhausted and only when a timer could actually fire, the asio
-// reactor discipline. pump() is the NON-BLOCKING drain: it never spins and never
-// blocks. The block-with-timeout that yields to the idle task — the discipline that
-// keeps the task watchdog fed — lives in the super-loop driver, not here; a spin or
-// busy-wait here would starve the idle task and trip the watchdog reset.
-// A task that does not pump hands work over through post_from_thread, which returns false for a
-// post a full slot pool or a full queue turned away; ingress_dropped() counts those posts.
+// pump() runs one unit of work in a fixed priority (a posted callback, one queued item, then a due timer) and returns
+// false only at quiescence. It never blocks: a spin here would starve the idle task and trip the task watchdog, so the
+// blocking idle is park(), called by the super-loop driver.
 class freertos_executor
 {
     using pump_scope = plexus::detail::driver_record<TaskHandle_t>::step_scope;
@@ -67,13 +59,8 @@ public:
         m_posted.push_back(std::move(fn));
     }
 
-    // The one cross-context-safe ingress: a second task hands work to the cooperative
-    // loop through the FreeRTOS queue (never the non-thread-safe m_posted deque),
-    // carrying a caller-owned POD by value — no executor-side allocation. The caller
-    // states whether it may park: a zero wait never parks, and a full queue returns
-    // false (the work was NOT enqueued, the producer keeps its slot); a task that may
-    // park passes a wait and blocks until the executor drains room or the wait elapses.
-    // An ISR producer, if one ever lands, gets its own ISR verb.
+    // The one ingress safe from another task: the FreeRTOS queue, never the unsynchronized m_posted deque. False means
+    // the work was not enqueued and the producer keeps its slot; a zero wait never parks.
     bool post_from_task(posted_work w, TickType_t wait) noexcept
     {
         return xQueueSend(m_queue, &w, wait) == pdTRUE;
@@ -114,12 +101,8 @@ public:
         m_driver.release();
     }
 
-    // The watchdog-safe idle: yield the core until a cross-context post arrives OR the interval
-    // elapses, running a post that wakes it. Blocking on the queue (not an unconditional delay) is
-    // what lets an RX-task delivery reach the engine immediately instead of waiting out the park —
-    // the receive-latency lever for the posted (P2) policy. A poll-only (P1) drive posts nothing, so
-    // it parks the full interval exactly as a plain delay would. The queue is depth-bounded, so even
-    // under a sustained post burst the loop drains and re-parks rather than spinning the idle out.
+    // Blocks on the queue rather than delaying, so a post from another task runs at once instead of after the interval.
+    // The queue is depth-bounded, so a post burst drains and re-parks rather than spinning the idle task out.
     void park(std::chrono::milliseconds interval) noexcept
     {
         posted_work w{};
@@ -181,8 +164,6 @@ private:
     plexus::detail::driver_record<TaskHandle_t> m_driver;
     std::deque<plexus::detail::move_only_function<void()>> m_posted;
 
-    // The tick is read only here, and only when some timer could actually fire — never for an armed-but-handlerless or
-    // canceled timer.
     static TickType_t now_ticks() noexcept
     {
         return xTaskGetTickCount();
@@ -193,7 +174,7 @@ private:
 
 }
 
-// The timer header defines fire_due_timer() over the complete timer, so it comes last; the guards resolve the cycle.
-#include "plexus/freertos/freertos_timer.h"
+// fire_due_timer() needs the complete timer, whose header includes this one, so its body comes last.
+#include "plexus/freertos/impl/freertos_executor.h"
 
 #endif
