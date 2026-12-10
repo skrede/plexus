@@ -1,7 +1,7 @@
 #ifndef HPP_GUARD_PLEXUS_ASIO_DETAIL_UDP_CHANNEL_POST_H
 #define HPP_GUARD_PLEXUS_ASIO_DETAIL_UDP_CHANNEL_POST_H
 
-#include "plexus/wire/frame_reassembler.h"
+#include "plexus/wire/shared_bytes.h"
 
 #include <asio/post.hpp>
 

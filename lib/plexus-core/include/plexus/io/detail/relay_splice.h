@@ -7,7 +7,7 @@
 #include "plexus/io/demand_transition.h"
 #include "plexus/io/message_forwarder.h"
 
-#include "plexus/wire/frame_reassembler.h"
+#include "plexus/wire/shared_bytes.h"
 
 #include "plexus/node_id.h"
 

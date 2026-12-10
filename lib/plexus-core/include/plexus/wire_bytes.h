@@ -1,7 +1,7 @@
 #ifndef HPP_GUARD_PLEXUS_WIRE_BYTES_H
 #define HPP_GUARD_PLEXUS_WIRE_BYTES_H
 
-#include "plexus/wire/frame_reassembler.h"
+#include "plexus/wire/shared_bytes.h"
 
 #include <span>
 #include <memory>

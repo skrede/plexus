@@ -13,8 +13,8 @@
 #include "plexus/wire/frame.h"
 #include "plexus/wire/data_frame.h"
 #include "plexus/wire/frame_codec.h"
+#include "plexus/wire/shared_bytes.h"
 #include "plexus/wire/forwarded_frame.h"
-#include "plexus/wire/frame_reassembler.h"
 
 #include "plexus/policy.h"
 #include "plexus/node_id.h"

@@ -12,7 +12,7 @@
 #include "plexus/io/detail/drop_event.h"
 #include "plexus/io/detail/pending_ops.h"
 
-#include "plexus/wire/frame_reassembler.h"
+#include "plexus/wire/shared_bytes.h"
 
 #include <span>
 #include <chrono>

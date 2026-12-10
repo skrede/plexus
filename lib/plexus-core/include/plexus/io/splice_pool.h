@@ -5,6 +5,8 @@
 
 #include "plexus/wire_bytes.h"
 
+#include "plexus/wire/shared_bytes.h"
+
 #include <span>
 #include <limits>
 #include <memory>

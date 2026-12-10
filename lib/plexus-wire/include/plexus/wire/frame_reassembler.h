@@ -3,79 +3,23 @@
 
 #include "plexus/wire/frame.h"
 #include "plexus/wire/frame_codec.h"
+#include "plexus/wire/shared_bytes.h"
 
 #include <span>
-#include <memory>
 #include <vector>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <utility>
 #include <optional>
-#include <algorithm>
 
 namespace plexus::wire {
-
-// Owning, shareable wire-payload buffer held behind a shared_ptr so the receive seam can hand
-// a zero-copy owning handle to the consumer. Implicitly converts to std::span so the
-// wire::decode_* call sites consume it unchanged.
-class shared_bytes
-{
-public:
-    shared_bytes() = default;
-
-    // Implicit by design: an unambiguous ownership transfer of an owning byte vector.
-    shared_bytes(std::vector<std::byte> bytes)
-            : m_owner(std::make_shared<const std::vector<std::byte>>(std::move(bytes)))
-    {
-    }
-
-    const std::byte *data() const noexcept
-    {
-        return m_owner ? m_owner->data() : nullptr;
-    }
-    std::size_t size() const noexcept
-    {
-        return m_owner ? m_owner->size() : 0u;
-    }
-    bool empty() const noexcept
-    {
-        return size() == 0u;
-    }
-
-    const std::byte *begin() const noexcept
-    {
-        return data();
-    }
-    const std::byte *end() const noexcept
-    {
-        return data() + size();
-    }
-
-    operator std::span<const std::byte>() const noexcept
-    {
-        return {data(), size()};
-    }
-
-    // Type-erased owner handle the receive seam binds a wire_bytes view to.
-    std::shared_ptr<const void> owner() const noexcept
-    {
-        return m_owner;
-    }
-
-    friend bool operator==(const shared_bytes &a, std::span<const std::byte> b) noexcept
-    {
-        return std::ranges::equal(std::span<const std::byte>(a), b);
-    }
-
-private:
-    std::shared_ptr<const std::vector<std::byte>> m_owner;
-};
 
 struct complete_frame
 {
     frame_header header;
-    // The FULL header-on frame (serialized header followed by its inner bytes), one contiguous
-    // owner, so the receive seam carries it straight to delivery without re-prepending.
+    // The whole frame, its encoded header first, in one owner, so the receive seam delivers it without prepending
+    // the header again.
     shared_bytes payload;
 };
 
@@ -115,65 +59,15 @@ public:
         m_buffer.insert(m_buffer.end(), data.begin(), data.end());
 
         feed_result result;
-
         if(live_bytes() > m_buffered_bytes_cap)
         {
-            result.error = feed_error::buffer_overflow;
-            reset();
+            fail(result, feed_error::buffer_overflow);
             return result;
         }
 
-        for(;;)
-        {
-            auto remaining = std::span<const std::byte>{m_buffer}.subspan(m_consumed);
-
-            if(m_state == state::reading_header)
-            {
-                if(remaining.size() < header_size)
-                    break;
-
-                auto hdr = decode_header(remaining);
-                if(!hdr)
-                {
-                    result.error = feed_error::invalid_magic;
-                    reset();
-                    return result;
-                }
-
-                m_pending_header = *hdr;
-                m_consumed += header_size;
-                m_state = state::reading_payload;
-            }
-
-            if(m_state == state::reading_payload)
-            {
-                if(m_pending_header.payload_len > m_max_payload_size)
-                {
-                    result.error = feed_error::payload_too_large;
-                    reset();
-                    return result;
-                }
-
-                remaining = std::span<const std::byte>{m_buffer}.subspan(m_consumed);
-
-                if(remaining.size() < m_pending_header.payload_len)
-                    break;
-
-                auto payload_span = remaining.subspan(0, m_pending_header.payload_len);
-
-                std::vector<std::byte> framed(header_size + m_pending_header.payload_len);
-                auto header_bytes = encode_header(m_pending_header);
-                writer{std::span<std::byte>{framed}}.bytes(header_bytes);
-                if(!payload_span.empty())
-                    std::memcpy(framed.data() + header_size, payload_span.data(), payload_span.size());
-
-                result.frames.push_back(complete_frame{.header = m_pending_header, .payload = shared_bytes{std::move(framed)}});
-
-                m_consumed += m_pending_header.payload_len;
-                m_state = state::reading_header;
-            }
-        }
-
+        bool progressed = true;
+        while(progressed)
+            progressed = m_state == state::reading_header ? read_header(result) : read_payload(result);
         return result;
     }
 
@@ -195,9 +89,7 @@ public:
         return m_state == state::reading_payload || live_bytes() != 0;
     }
 
-    // The declared payload length once the header is decoded; nullopt while the size is still
-    // unknown (a partial header), so the no-progress timer keys off declared size, not buffered
-    // bytes.
+    // nullopt until a header is decoded, so the no-progress timer keys off the declared size, not buffered bytes.
     std::optional<std::size_t> pending_payload_len() const
     {
         if(m_state == state::reading_payload)
@@ -216,6 +108,51 @@ private:
     std::size_t live_bytes() const
     {
         return m_buffer.size() - m_consumed;
+    }
+
+    bool fail(feed_result &result, feed_error error)
+    {
+        result.error = error;
+        reset();
+        return false;
+    }
+
+    // An oversized declared length is rejected here, before any of its payload is awaited.
+    bool read_header(feed_result &result)
+    {
+        auto remaining = std::span<const std::byte>{m_buffer}.subspan(m_consumed);
+        if(remaining.size() < header_size)
+            return false;
+
+        auto hdr = decode_header(remaining);
+        if(!hdr)
+            return fail(result, feed_error::invalid_magic);
+        if(hdr->payload_len > m_max_payload_size)
+            return fail(result, feed_error::payload_too_large);
+
+        m_pending_header = *hdr;
+        m_consumed += header_size;
+        m_state = state::reading_payload;
+        return true;
+    }
+
+    bool read_payload(feed_result &result)
+    {
+        auto remaining = std::span<const std::byte>{m_buffer}.subspan(m_consumed);
+        if(remaining.size() < m_pending_header.payload_len)
+            return false;
+
+        auto payload_span = remaining.subspan(0, m_pending_header.payload_len);
+        std::vector<std::byte> framed(header_size + m_pending_header.payload_len);
+        auto header_bytes = encode_header(m_pending_header);
+        writer{std::span<std::byte>{framed}}.bytes(header_bytes);
+        if(!payload_span.empty())
+            std::memcpy(framed.data() + header_size, payload_span.data(), payload_span.size());
+
+        result.frames.push_back(complete_frame{.header = m_pending_header, .payload = shared_bytes{std::move(framed)}});
+        m_consumed += m_pending_header.payload_len;
+        m_state = state::reading_header;
+        return true;
     }
 
     // Reclaim the consumed prefix once it dominates the buffer, amortizing the front erase

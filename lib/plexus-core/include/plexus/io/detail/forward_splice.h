@@ -12,6 +12,7 @@
 #include "plexus/wire/frame.h"
 #include "plexus/wire/writer.h"
 #include "plexus/wire/frame_codec.h"
+#include "plexus/wire/shared_bytes.h"
 #include "plexus/wire/forwarded_frame.h"
 
 #include <span>
