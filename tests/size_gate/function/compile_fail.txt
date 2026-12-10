@@ -1,0 +1,8 @@
+
+2585 warnings generated.
+
+5385 warnings and 1 error generated.
+Error while processing /src/backends/plexus-demo/src/declared_fail.cpp.
+
+5385 warnings and 1 error generated.
+Error while processing /src/backends/plexus-demo/declared_fail.cpp.

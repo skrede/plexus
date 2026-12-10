@@ -22,14 +22,18 @@ if(NOT FUNC_GATE_SCAN)
     # The gated directories are added after tests/, so the source list is written once the top directory is done.
     # EVAL expands the pattern now: a deferred call expands its arguments in the top directory, where it is unset.
     set(_sources_file ${PROJECT_BINARY_DIR}/function_size_gate_sources.txt)
+    set(_failures_file ${PROJECT_BINARY_DIR}/function_size_gate_expected_failures.txt)
     cmake_language(EVAL CODE "cmake_language(DEFER DIRECTORY [[${PROJECT_SOURCE_DIR}]]
-        CALL function_size_gate_write_sources [[${FUNC_GATE_DIRS}]] [[${_sources_file}]])")
+        CALL function_size_gate_write_sources [[${FUNC_GATE_DIRS}]] [[${_sources_file}]])
+        cmake_language(DEFER DIRECTORY [[${PROJECT_SOURCE_DIR}]]
+        CALL function_size_gate_write_expected_failures [[${_failures_file}]])")
     add_custom_target(function_size_gate ALL
         COMMAND ${CMAKE_COMMAND}
                 -DFUNC_GATE_SCAN=ON
                 -DFUNC_GATE_FATAL=ON
                 -DFUNC_GATE_BUILD_DIR=${PROJECT_BINARY_DIR}
                 -DFUNC_GATE_SOURCES_FILE=${_sources_file}
+                -DFUNC_GATE_EXPECTED_FAILURES=${_failures_file}
                 -DFUNC_GATE_ROOT=${PROJECT_SOURCE_DIR}
                 -DFUNC_GATE_EXCEPTIONS=${PROJECT_SOURCE_DIR}/EXCEPTIONS.md
                 -P ${CMAKE_CURRENT_LIST_FILE}

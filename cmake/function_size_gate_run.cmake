@@ -1,7 +1,27 @@
+# A source on FUNC_GATE_EXPECTED_FAILURES fails to compile by design. Its line is dropped by an exact path comparison,
+# never a pattern, so no other source's failure can pass as one.
+function(function_size_gate_unexpected failures out)
+    set(_expected "")
+    if(FUNC_GATE_EXPECTED_FAILURES)
+        file(STRINGS "${FUNC_GATE_EXPECTED_FAILURES}" _expected)
+    endif()
+    set(_unexpected "")
+    foreach(_line IN LISTS ${failures})
+        if(_line MATCHES "^Error while processing (.*)\\.$")
+            if(CMAKE_MATCH_1 IN_LIST _expected)
+                continue()
+            endif()
+        endif()
+        list(APPEND _unexpected "${_line}")
+    endforeach()
+    set(${out} "${_unexpected}" PARENT_SCOPE)
+endfunction()
+
 # clang-tidy exits nonzero on a TU that fails to compile, as the compile-fail tests' TUs do by design, and
 # run-clang-tidy before LLVM 19 writes clang-tidy's per-TU summary lines to its own error output. A run is broken when
-# a clang-tidy dies on a source and again on its one rerun, or a gated TU cannot be processed, as either output says,
-# when it exits nonzero with error output beyond those summary lines, or when it measured no function.
+# a clang-tidy dies on a source and again on its one rerun, or a gated TU not expected to fail cannot be processed, as
+# either output says, when it exits nonzero with error output beyond those summary lines, or when it measured no
+# function.
 function(function_size_gate_check_run log rc err)
     set(_failure_regex "terminated by signal|^Error while processing .*${FUNC_GATE_SCOPE}")
     string(CONCAT _summary_regex "^([0-9]+ (warnings?|errors?|warnings? and [0-9]+ errors?) generated\\.|"
@@ -10,6 +30,7 @@ function(function_size_gate_check_run log rc err)
     file(STRINGS "${log}" _failures REGEX "${_failure_regex}")
     file(STRINGS "${err}" _err_failures REGEX "${_failure_regex}")
     list(APPEND _failures ${_err_failures})
+    function_size_gate_unexpected(_failures _failures)
     file(STRINGS "${err}" _residue)
     list(FILTER _residue EXCLUDE REGEX "${_summary_regex}")
     file(STRINGS "${log}" _measured REGEX ": note: [0-9]+ lines including" LIMIT_COUNT 1)

@@ -120,6 +120,27 @@ foreach(_case _fixture _verdict IN ZIP_LISTS _stderr_cases _stderr_fixtures _std
         PASS_REGULAR_EXPRESSION "function size gate: ${_verdict}" FAIL_REGULAR_EXPRESSION "warnings generated")
 endforeach()
 
+# A source declared an expected compile failure is excused by its exact path: with both failing sources declared the
+# run is clean, and a source of the same name in another directory is not excused by the other's declaration.
+set(_compile_fail_dir ${CMAKE_CURRENT_BINARY_DIR}/compile_fail)
+file(WRITE ${_compile_fail_dir}/both.txt
+    "/src/backends/plexus-demo/src/declared_fail.cpp\n/src/backends/plexus-demo/declared_fail.cpp\n")
+file(WRITE ${_compile_fail_dir}/one.txt "/src/backends/plexus-demo/src/declared_fail.cpp\n")
+set(_compile_fail_cases expected_compile_failure_ignored unexpected_compile_failure_rejected)
+set(_compile_fail_lists both one)
+set(_compile_fail_verdicts "clean"
+    "clang-tidy did not finish a source:[^/]*Error while processing /src/backends/plexus-demo/declared_fail\\.cpp\\.")
+foreach(_case _list _verdict IN ZIP_LISTS _compile_fail_cases _compile_fail_lists _compile_fail_verdicts)
+    add_test(NAME function_size_gate.${_case}
+        COMMAND ${CMAKE_COMMAND} -DFUNC_GATE_SCAN=ON -DFUNC_GATE_FATAL=ON
+                -DFUNC_GATE_TIDY_LOG=${CMAKE_CURRENT_BINARY_DIR}/measured_tidy.txt -DFUNC_GATE_TIDY_RC=1
+                -DFUNC_GATE_TIDY_ERR=${CMAKE_CURRENT_SOURCE_DIR}/compile_fail.txt
+                -DFUNC_GATE_EXPECTED_FAILURES=${_compile_fail_dir}/${_list}.txt
+                -P ${PROJECT_SOURCE_DIR}/cmake/function_size_gate.cmake)
+    set_tests_properties(function_size_gate.${_case} PROPERTIES
+        PASS_REGULAR_EXPRESSION "function size gate: ${_verdict}" FAIL_REGULAR_EXPRESSION "plexus-demo/src/declared_fail")
+endforeach()
+
 # The function gate fails closed on a clang-tidy run that measured nothing: run-clang-tidy without a database, a
 # database without a source, and a library source clang-tidy cannot open. Each runs the real tool, so each needs it.
 find_program(RUN_CLANG_TIDY NAMES run-clang-tidy run-clang-tidy.py)

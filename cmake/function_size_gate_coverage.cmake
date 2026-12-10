@@ -51,6 +51,13 @@ function(function_size_gate_write_sources dirs file)
     file(WRITE "${file}" "${_found}\n")
 endfunction()
 
+# A target that fails to compile by design declares its source in this global property beside its definition.
+function(function_size_gate_write_expected_failures file)
+    get_property(_sources GLOBAL PROPERTY function_size_gate_expected_failures)
+    list(JOIN _sources "\n" _sources)
+    file(WRITE "${file}" "${_sources}\n")
+endfunction()
+
 # One regex over the whole database, because a per-entry string(JSON ... GET) re-parses the file on every call.
 function(function_size_gate_database_files out)
     set(_database "")

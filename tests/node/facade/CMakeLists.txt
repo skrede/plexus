@@ -58,8 +58,11 @@ plexus_add_catch_test(test_with_identity
 
 # Each endpoint over a codec without a type identity must fail to compile: the ctest builds the excluded target and
 # passes on the endpoint's own diagnostic, not on the build's exit code, and fails on a second, shared one.
+# The function-size gate's clang-tidy run fails on these sources too, so each is declared an expected failure by path.
 foreach(_endpoint publisher subscriber value_logger)
     add_executable(codec_identity_fail_${_endpoint} EXCLUDE_FROM_ALL codec_identity_fail_${_endpoint}.cpp)
+    set_property(GLOBAL APPEND PROPERTY function_size_gate_expected_failures
+        ${CMAKE_CURRENT_SOURCE_DIR}/codec_identity_fail_${_endpoint}.cpp)
     target_include_directories(codec_identity_fail_${_endpoint} PRIVATE ${PLEXUS_TEST_INCLUDES})
     target_link_libraries(codec_identity_fail_${_endpoint} PRIVATE
         plexus::plexus
