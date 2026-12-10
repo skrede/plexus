@@ -27,10 +27,12 @@ public:
     {
         return m_owner ? m_owner->data() : nullptr;
     }
+
     std::size_t size() const noexcept
     {
         return m_owner ? m_owner->size() : 0u;
     }
+
     bool empty() const noexcept
     {
         return size() == 0u;
@@ -40,6 +42,7 @@ public:
     {
         return data();
     }
+
     const std::byte *end() const noexcept
     {
         return data() + size();

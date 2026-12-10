@@ -36,10 +36,12 @@ public:
     {
         return m_view.data();
     }
+
     std::size_t size() const noexcept
     {
         return m_view.size();
     }
+
     bool empty() const noexcept
     {
         return m_view.empty();

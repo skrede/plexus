@@ -65,16 +65,19 @@ public:
     {
         return m_slots.size();
     }
+
     // The per-slot byte capacity: the splice gates the encoded envelope against this BEFORE encoding, so
     // an envelope that cannot fit a slot drops-with-count rather than overrunning the slot's allocation.
     std::size_t slot_bytes() const noexcept
     {
         return m_slot_bytes;
     }
+
     std::uint64_t exhaustion_drops() const noexcept
     {
         return m_exhaustion_drops;
     }
+
     static constexpr detail::drop_cause exhaustion_cause() noexcept
     {
         return detail::drop_cause::splice_exhausted;
