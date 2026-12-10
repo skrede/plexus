@@ -46,14 +46,15 @@ file(GLOB_RECURSE _globbed ${_globs})
 list(APPEND _scan_files ${_globbed})
 list(REMOVE_DUPLICATES _scan_files)
 
+string(REGEX REPLACE "([][+.*()^$?|\\\\])" "\\\\\\1" _root_re "${SIZE_GATE_ROOT}/")
+
 # The gate's own over-limit fixtures would fail every tree-wide run; only a run rooted at their directory scans them.
-set(_fixture_prefix "${SIZE_GATE_ROOT}/tests/size_gate/")
-string(REGEX REPLACE "([][+.*()^$?|\\\\])" "\\\\\\1" _fixture_re "${_fixture_prefix}")
-list(FILTER _scan_files EXCLUDE REGEX "^${_fixture_re}")
+list(FILTER _scan_files EXCLUDE REGEX "^${_root_re}tests/size_gate/")
 
 # Build trees (an in-tree ESP-IDF build under examples/, FetchContent checkouts) are generated, not written. The
-# pattern matches the gitignored build/, build-*/ and cmake-build-*/ path components.
-list(FILTER _scan_files EXCLUDE REGEX "/(cmake-)?build([-_][^/]*)?/")
+# pattern matches the gitignored build/, build-*/ and cmake-build-*/ path components below the root only, so a root
+# that itself lies inside a build tree is still scanned.
+list(FILTER _scan_files EXCLUDE REGEX "^${_root_re}(.*/)?(cmake-)?build([-_][^/]*)?/")
 
 # EXCEPTIONS.md becomes two index-aligned lists, paths and ceilings, since CMake has no map. A file row's first cell
 # names a code file; a function row's starts with a backtick and never matches. A path row of another kind, or a second
