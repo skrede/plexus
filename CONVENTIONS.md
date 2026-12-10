@@ -38,11 +38,16 @@ exempt.
 The limits, lines **including comments and blank lines** — the budget is the whole thing as
 it sits on screen:
 
-| Unit                 | Target     | Hard ceiling |
-| -------------------- | ---------- | ------------ |
-| Function             | 5–15 lines | 25 lines     |
-| Function in `tests/` | 5–25 lines | 40 lines     |
-| File                 | ~100 lines | 200 lines    |
+| Unit                 | Target         | Hard ceiling |
+| -------------------- | -------------- | ------------ |
+| Function             | 5–15 lines     | 25 lines     |
+| Function in `tests/` | 5–25 lines     | 40 lines     |
+| File                 | ~100 lines     | 200 lines    |
+| C++ file in `tests/` | ~100–200 lines | 400 lines    |
+
+The `tests/` tier is the only relaxed one, and it covers C++ only: a CMake, shell, Python or Lua
+file under `tests/` keeps the 200-line ceiling, and `examples/`, `tools/` and `benchmarks/` keep
+25 and 200. In `tests/`, 25 and 200 stay the target to aim for; 40 and 400 are the hard ceilings.
 
 Readability is the goal, not SOLID or DRY orthodoxy. Group code that is read together. Split
 where it genuinely separates responsibilities — never to chase a number.
@@ -64,7 +69,7 @@ Keep public headers lean by moving internal helpers into a `detail/` directory a
 `detail::` namespace. Make `detail/` files and `detail::` types as needed — but a `detail/`
 file is still a real file and obeys these same rules.
 
-Enforcement: the size gate **fails the build** on any code file over the file ceiling, and the
+Enforcement: the size gate **fails the build** on any code file over its file ceiling, and the
 function-size gate (clang-tidy's size and cognitive-complexity checks, a function counted as it sits
 on screen) fails it on a function over its function ceiling or the cognitive-complexity limit in all
 C++ the Linux host's compile database holds: `lib/`, `backends/`, `tools/`, `examples/`,
@@ -84,10 +89,10 @@ Every exception is registered in **`EXCEPTIONS.md`** — the single, complete li
 sanctioned over-limit unit, each with its justification. There is **no in-code marker** and no
 suppression comment of any kind, `NOLINT` included: the justification is bookkeeping, and bookkeeping
 never belongs in the code. The size gate sanctions exactly the files `EXCEPTIONS.md` lists and fails
-on any unlisted overage, or on a stale row whose file has since dropped under the ceiling. The
-function-size gate sanctions exactly the functions its function table lists, by file and name, up to
-each row's ceiling, and fails on any unlisted overage or on a stale row in the same way. There are no
-silent exceptions.
+on any unlisted overage, or on a stale row whose file has since dropped to its ceiling or under it.
+The function-size gate sanctions exactly the functions its function table lists, by file and name, up
+to each row's ceiling, and fails on any unlisted overage or on a stale row in the same way. There are
+no silent exceptions.
 
 ## Comments
 

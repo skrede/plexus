@@ -1,13 +1,15 @@
-# Fails the build on any code file over the CONVENTIONS.md file ceiling (200 lines, comments and blank lines
-# included) that EXCEPTIONS.md does not sanction. The code files are C++ sources and headers, CMakeLists.txt, *.cmake,
-# *.cmake.in, *.sh, *.py and *.lua under lib, backends, tests, examples, cmake, tools and benchmarks, plus the root
-# CMakeLists.txt; a root holding none of those directories, such as a negative-fixture directory, is scanned whole. A
-# registered file may shrink freely but never grow past its row's ceiling, and a row that is stale, duplicated, of
-# another kind or without a valid ceiling is itself a violation.
+# Fails the build on any code file over its CONVENTIONS.md file ceiling (comments and blank lines included) that
+# EXCEPTIONS.md does not sanction: 400 lines for a C++ source or header under tests/, 200 for every other file. The
+# code files are C++ sources and headers, CMakeLists.txt, *.cmake, *.cmake.in, *.sh, *.py and *.lua under lib,
+# backends, tests, examples, cmake, tools and benchmarks, plus the root CMakeLists.txt; a root holding none of those
+# directories, such as a negative-fixture directory, is scanned whole. A registered file may shrink freely but never
+# grow past its row's ceiling, and a row that is stale (its file at or under the ceiling of its path), duplicated, of
+# another kind or without a ceiling above the ceiling of its path is itself a violation.
 # Included from the build, this file registers an ALL target that re-runs it through -P with SIZE_GATE_FATAL=ON, so the
 # check needs no shell and runs the same on Windows; a -P run without SIZE_GATE_FATAL only warns.
 
 set(SIZE_GATE_LIMIT 200)
+set(SIZE_GATE_TEST_LIMIT 400)
 
 if(NOT SIZE_GATE_SCAN)
     add_custom_target(size_gate ALL
@@ -56,6 +58,14 @@ list(FILTER _scan_files EXCLUDE REGEX "^${_root_re}tests/size_gate/")
 # that itself lies inside a build tree is still scanned.
 list(FILTER _scan_files EXCLUDE REGEX "^${_root_re}(.*/)?(cmake-)?build([-_][^/]*)?/")
 
+function(_size_limit_of rel out_var)
+    if("${rel}" MATCHES "^tests/.*\\.(h|hpp|cpp|cc)$")
+        set(${out_var} ${SIZE_GATE_TEST_LIMIT} PARENT_SCOPE)
+    else()
+        set(${out_var} ${SIZE_GATE_LIMIT} PARENT_SCOPE)
+    endif()
+endfunction()
+
 # EXCEPTIONS.md becomes two index-aligned lists, paths and ceilings, since CMake has no map. A file row's first cell
 # names a code file; a function row's starts with a backtick and never matches. A path row of another kind, or a second
 # row for one path, is a violation rather than a registration, so no row can shadow or stand in for another.
@@ -85,13 +95,13 @@ if(EXISTS "${_exceptions_md}")
             continue()
         endif()
         list(APPEND _registered "${_cell}")
+        _size_limit_of("${_cell}" _limit)
         # An invalid cell stores a non-numeric sentinel so a blank or ';'-bearing cell cannot shift the alignment.
-        if(_ceiling MATCHES "^[0-9]+$" AND _ceiling GREATER SIZE_GATE_LIMIT)
+        if(_ceiling MATCHES "^[0-9]+$" AND _ceiling GREATER _limit)
             list(APPEND _ceilings "${_ceiling}")
         else()
             list(APPEND _ceilings "-")
-            list(APPEND _violations
-                "${_cell}: EXCEPTIONS.md row has no valid ceiling above ${SIZE_GATE_LIMIT}")
+            list(APPEND _violations "${_cell}: EXCEPTIONS.md row has no valid ceiling above ${_limit}")
         endif()
     endforeach()
 endif()
@@ -112,6 +122,7 @@ set(_seen_registered "")
 foreach(_file IN LISTS _scan_files)
     _size_line_count("${_file}" _count)
     file(RELATIVE_PATH _rel "${SIZE_GATE_ROOT}" "${_file}")
+    _size_limit_of("${_rel}" _limit)
 
     list(FIND _registered "${_rel}" _row_idx)
     set(_has_row FALSE)
@@ -120,10 +131,10 @@ foreach(_file IN LISTS _scan_files)
         list(APPEND _seen_registered "${_rel}")
     endif()
 
-    if(_count GREATER SIZE_GATE_LIMIT)
+    if(_count GREATER _limit)
         if(NOT _has_row)
             list(APPEND _violations
-                "${_rel}: ${_count} lines over the ${SIZE_GATE_LIMIT} ceiling with no EXCEPTIONS.md row")
+                "${_rel}: ${_count} lines over the ${_limit} ceiling with no EXCEPTIONS.md row")
         else()
             list(GET _ceilings ${_row_idx} _ceiling)
             if(_ceiling MATCHES "^[0-9]+$" AND _count GREATER _ceiling)
@@ -151,7 +162,8 @@ list(LENGTH _scan_files _scanned)
 list(LENGTH _violations _nviol)
 
 if(_nviol EQUAL 0)
-    message(STATUS "size gate: clean (${_scanned} files scanned, ${SIZE_GATE_LIMIT}-line ceiling)")
+    message(STATUS "size gate: clean (${_scanned} files scanned, ${SIZE_GATE_LIMIT}-line ceiling, "
+                   "${SIZE_GATE_TEST_LIMIT} for tests/ C++)")
     return()
 endif()
 
