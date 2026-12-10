@@ -60,7 +60,6 @@ using plexus::discovery::static_discovery;
 using plexus::io::message_info;
 using plexus::io::recording::record_category;
 using plexus::io::recording::decoded_record;
-using plexus::io::recording::recovery_result;
 using plexus::io::recording::stream_definitions;
 using plexus::io::recording::record_stream_reader;
 
@@ -143,51 +142,60 @@ plexus::recording_qos keep_all_payload(plexus::io::decimation_mode mode)
     return cap;
 }
 
-// One saturating-burst run at a given ring budget + payload size. The whole burst is
-// PUBLISHED first (each publish only POSTS its capture tap, no synchronous push), so the
-// burst's tap closures queue ahead of the recorder's first drain turn; a single drain-to-
-// quiescence then runs every push into the byte_ring before the bounded drain ships any
-// bytes out — the producer-faster-than-drain regime. recall = recovered samples / burst.
-std::uint64_t recovered_samples(std::size_t ring_bytes, std::size_t payload_bytes, int burst)
+// The node and recorder live in an inner scope over the fixture, so the recorder is flushed and torn down before the
+// stream is read back.
+template<typename Publish>
+void record_burst(in_memory_byte_sink &sink, std::uint8_t seed, std::size_t ring_bytes, plexus::recording_qos capture, Publish publish)
 {
     net n;
-    const auto id = make_id(0x4C);
-
-    in_memory_byte_sink sink;
     {
-        inproc_node n_node{n.ex, n.disc, id, n.ta, make_opts(keep_all_payload(plexus::io::decimation_mode::count_n))};
+        inproc_node n_node{n.ex, n.disc, make_id(seed), n.ta, make_opts(capture)};
 
         plexus::recorder_options ro;
         ro.ring_bytes = ring_bytes;
         auto rec      = n_node.record(sink, std::move(ro));
 
-        {
-            plexus::topic_qos qos;
-            qos.latch = true;
-            plexus::publisher<> pub{n_node, "defaults.topic", qos};
-            plexus::subscriber<> sub{n_node, "defaults.topic", [](std::span<const std::byte>, const message_info &) {}};
-            n.drive();
-
-            const std::vector<std::byte> body(payload_bytes, std::byte{0x5A});
-            for(int i = 0; i < burst; ++i)
-                pub.publish(body);
-            n.drive();
-        }
+        publish(n_node, n);
         n.drive();
         rec.flush();
     }
     n.drive();
+}
 
+std::vector<decoded_record> recover_records(const in_memory_byte_sink &sink)
+{
     record_stream_reader reader{sink.bytes()};
     stream_definitions defs;
     reader.read_definitions(defs);
 
     std::vector<decoded_record> records;
-    const recovery_result res = reader.recover(records);
-    (void)res;
+    reader.recover(records);
+    return records;
+}
+
+// Each publish only posts its capture tap, so the whole burst queues ahead of the recorder's first drain turn and one
+// drain to quiescence pushes every record into the byte_ring before the bounded drain ships any bytes out.
+void publish_bytes_burst(inproc_node &node, net &n, std::size_t payload_bytes, int burst)
+{
+    plexus::topic_qos qos;
+    qos.latch = true;
+    plexus::publisher<> pub{node, "defaults.topic", qos};
+    plexus::subscriber<> sub{node, "defaults.topic", [](std::span<const std::byte>, const message_info &) {}};
+    n.drive();
+
+    const std::vector<std::byte> body(payload_bytes, std::byte{0x5A});
+    for(int i = 0; i < burst; ++i)
+        pub.publish(body);
+    n.drive();
+}
+
+std::uint64_t recovered_samples(std::size_t ring_bytes, std::size_t payload_bytes, int burst)
+{
+    in_memory_byte_sink sink;
+    record_burst(sink, 0x4C, ring_bytes, keep_all_payload(plexus::io::decimation_mode::count_n), [&](inproc_node &node, net &n) { publish_bytes_burst(node, n, payload_bytes, burst); });
 
     std::uint64_t delivered = 0;
-    for(const auto &r : records)
+    for(const auto &r : recover_records(sink))
         if(r.category == record_category::sample)
             ++delivered;
     return delivered;
@@ -199,64 +207,44 @@ struct decim_counts
     std::uint64_t payload{}; // sample records that carried real bytes (non-decimated)
 };
 
-// One count_n decimation run on the TYPED OBJECT lane (the only path wants_payload gates):
-// a fixed input burst at payload fidelity, drained to quiescence with a roomy ring (no
-// overflow), so the only thing varying payload-bearing-vs-total is the decimation rule.
+void publish_typed_burst(inproc_node &node, net &n, std::size_t payload_bytes, int burst)
+{
+    plexus::typed_publisher_options popts;
+    popts.qos.latch  = true;
+    popts.pool_depth = 8;
+    plexus::publisher<fixed_codec> pub{node, "defaults.topic", popts, fixed_codec{payload_bytes}};
+    plexus::subscriber<fixed_codec> sub{node, "defaults.topic", [](const sample &) {}};
+    n.drive();
+
+    for(int i = 0; i < burst; ++i)
+    {
+        auto loan = pub.borrow();
+        if(loan)
+        {
+            loan->value = static_cast<std::uint32_t>(i);
+            pub.publish(std::move(loan));
+        }
+        else
+        {
+            pub.publish(sample{static_cast<std::uint32_t>(i)});
+        }
+        n.drive();
+    }
+}
+
+// The ring is roomy, so only the decimation rule varies payload-bearing against total.
 decim_counts count_n_run(std::uint32_t n_keep, std::size_t payload_bytes, int burst)
 {
-    net n;
-    const auto id = make_id(0x5D);
-
     plexus::recording_qos cap{};
     cap.fidelity   = plexus::io::capture_fidelity::payload;
     cap.mode       = plexus::io::decimation_mode::count_n;
     cap.decimation = n_keep;
 
     in_memory_byte_sink sink;
-    {
-        inproc_node n_node{n.ex, n.disc, id, n.ta, make_opts(cap)};
-
-        plexus::recorder_options ro;
-        ro.ring_bytes = 1u << 24; // roomy: isolate the decimation effect from ring overflow
-        auto rec      = n_node.record(sink, std::move(ro));
-
-        {
-            plexus::typed_publisher_options popts;
-            popts.qos.latch  = true;
-            popts.pool_depth = 8;
-            plexus::publisher<fixed_codec> pub{n_node, "defaults.topic", popts, fixed_codec{payload_bytes}};
-            plexus::subscriber<fixed_codec> sub{n_node, "defaults.topic", [](const sample &) {}};
-            n.drive();
-
-            for(int i = 0; i < burst; ++i)
-            {
-                auto loan = pub.borrow();
-                if(loan)
-                {
-                    loan->value = static_cast<std::uint32_t>(i);
-                    pub.publish(std::move(loan));
-                }
-                else
-                {
-                    pub.publish(sample{static_cast<std::uint32_t>(i)});
-                }
-                n.drive();
-            }
-        }
-        n.drive();
-        rec.flush();
-    }
-    n.drive();
-
-    record_stream_reader reader{sink.bytes()};
-    stream_definitions defs;
-    reader.read_definitions(defs);
-
-    std::vector<decoded_record> records;
-    reader.recover(records);
+    record_burst(sink, 0x5D, 1u << 24, cap, [&](inproc_node &node, net &n) { publish_typed_burst(node, n, payload_bytes, burst); });
 
     decim_counts c;
-    for(const auto &r : records)
+    for(const auto &r : recover_records(sink))
     {
         if(r.category != record_category::sample)
             continue;

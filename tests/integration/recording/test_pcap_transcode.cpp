@@ -111,17 +111,16 @@ plexus::node_id make_id(std::uint8_t seed)
     return id;
 }
 
-plexus::node_options base_opts()
+plexus::node_options base_opts(plexus::wire_capture_qos wire = {})
 {
     plexus::node_options opts;
     opts.reconnect    = plexus::io::reconnect_options{std::chrono::milliseconds(50), std::chrono::milliseconds(2000), std::nullopt, std::nullopt};
     opts.redial_seed  = 0xD00Du;
     opts.dial_eagerly = true;
+    opts.wire         = wire;
     return opts;
 }
 
-// Drive a wire-capturing producer + a plain consumer over inproc, publish a run of typed
-// readings, drain the recorder, and return the accumulated flat capture bytes.
 std::vector<std::byte> capture_session(int count, plexus::wire_crypto_position position = plexus::wire_crypto_position::cleartext)
 {
     inproc_bus<> bus;
@@ -132,12 +131,8 @@ std::vector<std::byte> capture_session(int count, plexus::wire_crypto_position p
     inproc_transport<> producer_inner{ex, bus};
     wire_transport producer_tp{producer_inner};
 
-    plexus::node_options consumer_opts = base_opts();
-    plexus::node_options producer_opts = base_opts();
-    producer_opts.wire                 = plexus::wire_capture_qos{.enabled = true, .position = position};
-
-    bare_node consumer{ex, disc, make_id(0x0A), consumer_tp, consumer_opts};
-    wire_node producer{ex, disc, make_id(0x0B), producer_tp, producer_opts};
+    bare_node consumer{ex, disc, make_id(0x0A), consumer_tp, base_opts()};
+    wire_node producer{ex, disc, make_id(0x0B), producer_tp, base_opts({.enabled = true, .position = position})};
 
     in_memory_byte_sink sink;
     auto recorder = producer.record(sink);
@@ -238,6 +233,23 @@ void parse_epb_options(std::span<const std::byte> b, std::size_t opt_off, std::s
     }
 }
 
+parsed_epb parse_epb(std::span<const std::byte> b, std::size_t body, std::size_t opt_end)
+{
+    parsed_epb epb;
+    epb.timestamp              = static_cast<std::uint64_t>(rd_u32(b, body + 4)) << 32 | rd_u32(b, body + 8);
+    epb.captured_len           = rd_u32(b, body + 12);
+    epb.original_len           = rd_u32(b, body + 16);
+    const std::size_t data_off = body + 20;
+    if(epb.captured_len >= 4)
+    {
+        epb.tail_value   = rd_u32(b, data_off + epb.captured_len - 4);
+        epb.tail_present = true;
+    }
+    const std::size_t opt_off = data_off + ((epb.captured_len + 3u) & ~std::uint32_t{3});
+    parse_epb_options(b, opt_off, opt_end, epb);
+    return epb;
+}
+
 parsed_pcapng parse_pcapng(std::span<const std::byte> b)
 {
     parsed_pcapng out;
@@ -257,25 +269,9 @@ parsed_pcapng parse_pcapng(std::span<const std::byte> b)
             out.shb_has_crypto_comment = span_contains(b, opt_off, at + total - 4 - opt_off, "plexus.crypto_position=");
         }
         else if(type == 0x00000001u) // IDB
-        {
             out.idb_linktype = rd_u16(b, body);
-        }
         else if(type == 0x00000006u) // EPB
-        {
-            parsed_epb epb;
-            epb.timestamp              = static_cast<std::uint64_t>(rd_u32(b, body + 4)) << 32 | rd_u32(b, body + 8);
-            epb.captured_len           = rd_u32(b, body + 12);
-            epb.original_len           = rd_u32(b, body + 16);
-            const std::size_t data_off = body + 20;
-            if(epb.captured_len >= 4)
-            {
-                epb.tail_value   = rd_u32(b, data_off + epb.captured_len - 4);
-                epb.tail_present = true;
-            }
-            const std::size_t opt_off = data_off + ((epb.captured_len + 3u) & ~std::uint32_t{3});
-            parse_epb_options(b, opt_off, at + total - 4, epb);
-            out.epbs.push_back(epb);
-        }
+            out.epbs.push_back(parse_epb(b, body, at + total - 4));
         at += total;
     }
     return out;

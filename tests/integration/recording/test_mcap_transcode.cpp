@@ -126,17 +126,61 @@ plexus::node_id make_id(std::uint8_t seed)
     return id;
 }
 
-plexus::node_options base_opts()
+plexus::node_options base_opts(plexus::wire_capture_qos wire = {})
 {
     plexus::node_options opts;
     opts.reconnect    = plexus::io::reconnect_options{std::chrono::milliseconds(50), std::chrono::milliseconds(2000), std::nullopt, std::nullopt};
     opts.redial_seed  = 0xD00Du;
     opts.dial_eagerly = true;
+    opts.wire         = wire;
     return opts;
 }
 
-// Drive a wire-capturing producer + a plain consumer over inproc, publish a run of typed
-// readings, drain the recorder, and return the accumulated flat capture bytes.
+plexus::typed_publisher_options payload_capture_opts()
+{
+    plexus::typed_publisher_options popts;
+    popts.capture = plexus::recording_qos{.fidelity = plexus::io::capture_fidelity::payload};
+    return popts;
+}
+
+struct bare_pair
+{
+    inproc_bus<> bus;
+    inproc_executor<> ex{bus};
+    static_discovery disc{{}};
+    inproc_transport<> consumer_tp{ex, bus};
+    inproc_transport<> producer_tp{ex, bus};
+    bare_node consumer{ex, disc, make_id(0x0A), consumer_tp, base_opts()};
+    bare_node producer{ex, disc, make_id(0x0B), producer_tp, base_opts()};
+
+    void listen()
+    {
+        consumer.listen({"inproc", "host-a:5000"});
+        producer.listen({"inproc", "host-b:6000"});
+        ex.drain();
+    }
+};
+
+template<typename Recorder>
+void drain_recorder(Recorder &recorder)
+{
+    while(recorder.pump())
+        ;
+    recorder.flush();
+}
+
+void publish_readings(typed_publisher &pub, inproc_executor<> &ex, int count)
+{
+    for(int i = 0; i < count; ++i)
+    {
+        auto loan = pub.borrow();
+        REQUIRE(loan);
+        loan->value = static_cast<std::uint32_t>(i);
+        pub.publish(std::move(loan));
+        ex.drain();
+    }
+}
+
 std::vector<std::byte> capture_session(int count)
 {
     inproc_bus<> bus;
@@ -147,12 +191,8 @@ std::vector<std::byte> capture_session(int count)
     inproc_transport<> producer_inner{ex, bus};
     wire_transport producer_tp{producer_inner};
 
-    plexus::node_options consumer_opts = base_opts();
-    plexus::node_options producer_opts = base_opts();
-    producer_opts.wire                 = plexus::wire_capture_qos{.enabled = true, .position = plexus::wire_crypto_position::cleartext};
-
-    bare_node consumer{ex, disc, make_id(0x0A), consumer_tp, consumer_opts};
-    wire_node producer{ex, disc, make_id(0x0B), producer_tp, producer_opts};
+    bare_node consumer{ex, disc, make_id(0x0A), consumer_tp, base_opts()};
+    wire_node producer{ex, disc, make_id(0x0B), producer_tp, base_opts({.enabled = true, .position = plexus::wire_crypto_position::cleartext})};
 
     in_memory_byte_sink sink;
     auto recorder = producer.record(sink);
@@ -165,17 +205,8 @@ std::vector<std::byte> capture_session(int count)
     typed_publisher pub{producer, "telemetry", plexus::typed_publisher_options{}, reading_codec{}};
     ex.drain();
 
-    for(int i = 0; i < count; ++i)
-    {
-        auto loan = pub.borrow();
-        REQUIRE(loan);
-        loan->value = static_cast<std::uint32_t>(i);
-        pub.publish(std::move(loan));
-        ex.drain();
-    }
-    while(recorder.pump())
-        ;
-    recorder.flush();
+    publish_readings(pub, ex, count);
+    drain_recorder(recorder);
 
     const auto span = sink.bytes();
     return std::vector<std::byte>(span.begin(), span.end());
@@ -389,44 +420,20 @@ static_assert(plexus::typed_codec<json_reading_codec>);
 
 constexpr std::string_view k_reading_jsonschema = R"({"type":"object","title":"json_reading","properties":{"value":{"type":"integer"}}})";
 
-// Drive a single producer that captures a DECLARED json topic and an UNDECLARED topic, both
-// at payload fidelity, and return the flat capture. The declared topic's preamble entry
-// labels its channel; the undeclared topic resolves no entry and stays opaque.
+// Both topics capture at payload fidelity. The declared topic's preamble entry labels its channel; the undeclared topic
+// resolves no entry and stays opaque.
 std::vector<std::byte> capture_declared_and_opaque(int count)
 {
-    inproc_bus<> bus;
-    inproc_executor<> ex{bus};
-    static_discovery disc{{}};
-
-    inproc_transport<> consumer_tp{ex, bus};
-    inproc_transport<> producer_tp{ex, bus};
-
-    bare_node consumer{ex, disc, make_id(0x0A), consumer_tp, base_opts()};
-    bare_node producer{ex, disc, make_id(0x0B), producer_tp, base_opts()};
-
+    bare_pair nodes;
     in_memory_byte_sink sink;
-    auto recorder = producer.record(sink);
+    auto recorder = nodes.producer.record(sink);
+    nodes.listen();
 
-    consumer.listen({"inproc", "host-a:5000"});
-    producer.listen({"inproc", "host-b:6000"});
-    ex.drain();
-
-    using declared_publisher  = plexus::publisher<json_reading_codec>;
-    using declared_subscriber = plexus::subscriber<json_reading_codec>;
-    using opaque_publisher    = typed_publisher;
-    using opaque_subscriber   = typed_subscriber;
-
-    declared_subscriber d_sub{consumer, "declared.telemetry", [](const json_reading &) {}};
-    opaque_subscriber o_sub{consumer, "opaque.telemetry", [](const reading &) {}};
-
-    plexus::typed_publisher_options decl_opts;
-    decl_opts.capture = plexus::recording_qos{.fidelity = plexus::io::capture_fidelity::payload};
-    plexus::typed_publisher_options opaque_opts;
-    opaque_opts.capture = plexus::recording_qos{.fidelity = plexus::io::capture_fidelity::payload};
-
-    declared_publisher d_pub{producer, "declared.telemetry", decl_opts, json_reading_codec{}};
-    opaque_publisher o_pub{producer, "opaque.telemetry", opaque_opts, reading_codec{}};
-    ex.drain();
+    plexus::subscriber<json_reading_codec> d_sub{nodes.consumer, "declared.telemetry", [](const json_reading &) {}};
+    typed_subscriber o_sub{nodes.consumer, "opaque.telemetry", [](const reading &) {}};
+    plexus::publisher<json_reading_codec> d_pub{nodes.producer, "declared.telemetry", payload_capture_opts(), json_reading_codec{}};
+    typed_publisher o_pub{nodes.producer, "opaque.telemetry", payload_capture_opts(), reading_codec{}};
+    nodes.ex.drain();
 
     for(int i = 0; i < count; ++i)
     {
@@ -439,11 +446,9 @@ std::vector<std::byte> capture_declared_and_opaque(int count)
         REQUIRE(o_loan);
         o_loan->value = static_cast<std::uint32_t>(i);
         o_pub.publish(std::move(o_loan));
-        ex.drain();
+        nodes.ex.drain();
     }
-    while(recorder.pump())
-        ;
-    recorder.flush();
+    drain_recorder(recorder);
 
     const auto span = sink.bytes();
     return std::vector<std::byte>(span.begin(), span.end());
@@ -537,44 +542,24 @@ using scan_codec = hinted_codec<k_scan_type_id, robotics::kind::laser_scan>;
 static_assert(plexus::typed_codec<pose_codec>);
 static_assert(plexus::typed_codec<scan_codec>);
 
-plexus::typed_publisher_options payload_capture_opts()
-{
-    plexus::typed_publisher_options popts;
-    popts.capture = plexus::recording_qos{.fidelity = plexus::io::capture_fidelity::payload};
-    return popts;
-}
-
-// Drive a producer that publishes a pose-hinted topic (a concept the backend maps), a
-// laser_scan-hinted topic (a concept the backend does NOT map), and a hint-less topic, all at
-// payload fidelity, draining through the given sink. No preamble schema is declared — the pose
-// channel's decoration comes solely from the hint carried on the endpoint record.
+// A pose-hinted topic (a concept the backend maps), a laser_scan-hinted topic (one it does not) and a hint-less topic,
+// all at payload fidelity. No preamble schema is declared, so the pose channel's decoration comes solely from the hint
+// carried on the endpoint record.
 void run_pose_session(plexus::io::recording::byte_sink &sink, int count)
 {
-    inproc_bus<> bus;
-    inproc_executor<> ex{bus};
-    static_discovery disc{{}};
+    bare_pair nodes;
+    auto recorder = nodes.producer.record(sink);
+    nodes.listen();
 
-    inproc_transport<> consumer_tp{ex, bus};
-    inproc_transport<> producer_tp{ex, bus};
-
-    bare_node consumer{ex, disc, make_id(0x0A), consumer_tp, base_opts()};
-    bare_node producer{ex, disc, make_id(0x0B), producer_tp, base_opts()};
-
-    auto recorder = producer.record(sink);
-
-    consumer.listen({"inproc", "host-a:5000"});
-    producer.listen({"inproc", "host-b:6000"});
-    ex.drain();
-
-    plexus::subscriber<pose_codec> pose_sub{consumer, "robotics.pose", [](const pose_codec::value_type &) {}};
-    plexus::subscriber<scan_codec> scan_sub{consumer, "robotics.scan", [](const scan_codec::value_type &) {}};
-    plexus::subscriber<reading_codec> plain_sub{consumer, "robotics.plain", [](const reading &) {}};
+    plexus::subscriber<pose_codec> pose_sub{nodes.consumer, "robotics.pose", [](const pose_codec::value_type &) {}};
+    plexus::subscriber<scan_codec> scan_sub{nodes.consumer, "robotics.scan", [](const scan_codec::value_type &) {}};
+    plexus::subscriber<reading_codec> plain_sub{nodes.consumer, "robotics.plain", [](const reading &) {}};
 
     const auto popts = payload_capture_opts();
-    plexus::publisher<pose_codec> pose_pub{producer, "robotics.pose", popts, pose_codec{}};
-    plexus::publisher<scan_codec> scan_pub{producer, "robotics.scan", popts, scan_codec{}};
-    plexus::publisher<reading_codec> plain_pub{producer, "robotics.plain", popts, reading_codec{}};
-    ex.drain();
+    plexus::publisher<pose_codec> pose_pub{nodes.producer, "robotics.pose", popts, pose_codec{}};
+    plexus::publisher<scan_codec> scan_pub{nodes.producer, "robotics.scan", popts, scan_codec{}};
+    plexus::publisher<reading_codec> plain_pub{nodes.producer, "robotics.plain", popts, reading_codec{}};
+    nodes.ex.drain();
 
     for(int i = 0; i < count; ++i)
     {
@@ -587,11 +572,9 @@ void run_pose_session(plexus::io::recording::byte_sink &sink, int count)
         auto pl = plain_pub.borrow();
         REQUIRE(pl);
         plain_pub.publish(std::move(pl));
-        ex.drain();
+        nodes.ex.drain();
     }
-    while(recorder.pump())
-        ;
-    recorder.flush();
+    drain_recorder(recorder);
 }
 
 std::vector<std::byte> capture_hinted(int count)
@@ -602,36 +585,23 @@ std::vector<std::byte> capture_hinted(int count)
     return std::vector<std::byte>(span.begin(), span.end());
 }
 
-// Drain a pose capture through the bundled rotating_sink across two segments (a caller-forced
-// rotation between the batches). Each new segment is primed with the recorder's head+defs
-// preamble, so it decodes standalone. Returns the segment file paths in order.
+// A caller-forced rotation splits the capture into two segments. Each new segment is primed with the recorder's
+// head+defs preamble, so it decodes standalone.
 std::vector<std::filesystem::path> capture_pose_rotating(const std::filesystem::path &dir, int count)
 {
-    inproc_bus<> bus;
-    inproc_executor<> ex{bus};
-    static_discovery disc{{}};
-
-    inproc_transport<> consumer_tp{ex, bus};
-    inproc_transport<> producer_tp{ex, bus};
-
-    bare_node consumer{ex, disc, make_id(0x0A), consumer_tp, base_opts()};
-    bare_node producer{ex, disc, make_id(0x0B), producer_tp, base_opts()};
-
+    bare_pair nodes;
     plexus::recording::host::rotating_sink::options ropts;
     ropts.directory = dir;
     ropts.basename  = "pose";
     plexus::recording::host::rotating_sink rot{ropts};
 
-    auto recorder = producer.record(rot);
+    auto recorder = nodes.producer.record(rot);
     rot.prime_preamble(recorder.preamble());
+    nodes.listen();
 
-    consumer.listen({"inproc", "host-a:5000"});
-    producer.listen({"inproc", "host-b:6000"});
-    ex.drain();
-
-    plexus::subscriber<pose_codec> pose_sub{consumer, "robotics.pose", [](const pose_codec::value_type &) {}};
-    plexus::publisher<pose_codec> pose_pub{producer, "robotics.pose", payload_capture_opts(), pose_codec{}};
-    ex.drain();
+    plexus::subscriber<pose_codec> pose_sub{nodes.consumer, "robotics.pose", [](const pose_codec::value_type &) {}};
+    plexus::publisher<pose_codec> pose_pub{nodes.producer, "robotics.pose", payload_capture_opts(), pose_codec{}};
+    nodes.ex.drain();
 
     for(int seg = 0; seg < 2; ++seg)
     {
@@ -640,11 +610,9 @@ std::vector<std::filesystem::path> capture_pose_rotating(const std::filesystem::
             auto p = pose_pub.borrow();
             REQUIRE(p);
             pose_pub.publish(std::move(p));
-            ex.drain();
+            nodes.ex.drain();
         }
-        while(recorder.pump())
-            ;
-        recorder.flush();
+        drain_recorder(recorder);
         if(seg == 0)
             rot.rotate();
     }

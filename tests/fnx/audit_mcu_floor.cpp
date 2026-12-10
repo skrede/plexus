@@ -45,49 +45,28 @@
 #include <cstddef>
 #include <optional>
 
-// Stand up the routing engine over the inproc policy so the core template machinery —
-// including the known_peers table and the wire codec it drives — is instantiated and
-// compiled under -fno-exceptions. The proof is structural (compile + link), so the engine
-// is merely built and torn down; no flow is driven.
-int main()
+namespace {
+
+using policy    = plexus::inproc::inproc_policy;
+using transport = plexus::inproc::inproc_transport<>;
+using executor  = plexus::inproc::inproc_executor<>;
+
+// Fixed-capacity storage, so the admission path, the per-identity plexus::detail::fail_closed included, compiles under
+// -fno-exceptions.
+void drive_bounded_peers(const plexus::node_id &self)
 {
-    using policy    = plexus::inproc::inproc_policy;
-    using transport = plexus::inproc::inproc_transport<>;
-
-    plexus::inproc::inproc_bus<> bus;
-    plexus::inproc::inproc_executor<> executor{bus};
-    transport tr{executor, bus};
-
-    plexus::node_id self{};
-    self[0] = std::byte{0x01};
-    const plexus::io::handshake_fsm_config fsm_cfg{.self_id = self, .version_major = 1, .version_minor = 0, .compatible_version_major = 1, .compatible_version_minor = 0};
-    const plexus::io::reconnect_options redial{
-            .min_delay = std::chrono::milliseconds{10}, .max_delay = std::chrono::milliseconds{100}, .max_attempts = std::nullopt, .max_elapsed = std::nullopt};
-
-    plexus::log::null_logger sink;
-    plexus::io::routing_engine<policy, transport> engine{tr, executor, fsm_cfg, std::chrono::seconds{1}, redial, 0x1u, sink};
-
-    (void)engine.messages();
-    (void)engine.known();
-
-    // The constrained-target peer table: instantiate basic_known_peers over the dep-free
-    // fixed-capacity storage and drive its four verbs so its admission path, the per-identity
-    // plexus::detail::fail_closed included, is compiled under -fno-exceptions. The routing_engine
-    // threads PeerStorage as a defaulted template param, so a fixed-storage engine compiles
-    // on the same MCU floor.
     plexus::io::basic_known_peers<plexus::io::fixed_peer_storage<8>> bounded;
     bounded.note_peer(self, plexus::io::endpoint{.scheme = "inproc", .address = "x"});
     (void)bounded.lookup(self);
     (void)bounded.contains(self);
     bounded.forget(self);
+}
 
-    // The constrained-target fused-liveliness path: instantiate the monitor over the fixed-capacity
-    // liveness tables (leases x deadlines) and the arbiter over the fixed-capacity peer table, then
-    // drive the ingest verbs WITHIN capacity so their member bodies compile on the -fno-exceptions
-    // floor. The over-capacity fail-closed refusal is NOT exercised here — fail_closed aborts under
-    // -fno-exceptions, so a directed over-capacity call would abort; that refusal is proved by the
-    // exceptions-enabled unit tests instead.
-    plexus::io::liveliness_monitor<policy, std::chrono::steady_clock, plexus::io::fixed_liveness_storage<8, 32>> monitor{executor};
+// Ingest stays within capacity: fail_closed aborts under -fno-exceptions, so the over-capacity refusal is proved by the
+// exceptions-enabled unit tests instead.
+void drive_fixed_liveliness(executor &ex, const plexus::node_id &self)
+{
+    plexus::io::liveliness_monitor<policy, std::chrono::steady_clock, plexus::io::fixed_liveness_storage<8, 32>> monitor{ex};
     monitor.register_endpoint(self, 0xC0DEu, 1'000'000, 2'000'000);
     monitor.stamp_data(self, 0xC0DEu);
     monitor.stamp_seen(self);
@@ -99,12 +78,39 @@ int main()
     arbiter.note_heartbeat(self, 1'000);
     arbiter.evaluate(2'000);
     arbiter.note_session_down(self, 3'000);
+}
 
-    // Drive the serial CRC decorator's inbound scan/verify path so its member bodies are
-    // instantiated and compiled on the -fno-exceptions floor (the MCU build reuses it).
+void drive_crc_inbound()
+{
     plexus::stream::crc_serial_inbound dec;
     dec.on_match([](std::span<const std::byte>) {});
     dec.on_drop([](plexus::wire::close_cause) {});
     dec.feed(plexus::stream::k_serial_format_id);
+}
+
+}
+
+// The proof is structural (compile and link), so the engine is only built and torn down; no flow is driven.
+int main()
+{
+    plexus::inproc::inproc_bus<> bus;
+    executor ex{bus};
+    transport tr{ex, bus};
+
+    plexus::node_id self{};
+    self[0] = std::byte{0x01};
+    const plexus::io::handshake_fsm_config fsm_cfg{.self_id = self, .version_major = 1, .version_minor = 0, .compatible_version_major = 1, .compatible_version_minor = 0};
+    const plexus::io::reconnect_options redial{
+            .min_delay = std::chrono::milliseconds{10}, .max_delay = std::chrono::milliseconds{100}, .max_attempts = std::nullopt, .max_elapsed = std::nullopt};
+
+    plexus::log::null_logger sink;
+    plexus::io::routing_engine<policy, transport> engine{tr, ex, fsm_cfg, std::chrono::seconds{1}, redial, 0x1u, sink};
+
+    (void)engine.messages();
+    (void)engine.known();
+
+    drive_bounded_peers(self);
+    drive_fixed_liveliness(ex, self);
+    drive_crc_inbound();
     return 0;
 }

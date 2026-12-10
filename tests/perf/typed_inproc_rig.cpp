@@ -143,7 +143,42 @@ struct result
     std::uint64_t delivered;
 };
 
-// One fast-path run at a given pool depth: borrow -> publish(loan&&) -> drain, looped.
+template<typename Publish>
+void warm_up(Publish &publish_once, std::uint64_t warm)
+{
+    for(std::uint64_t i = 0; i < warm; ++i)
+        publish_once(static_cast<std::uint32_t>(i));
+}
+
+// The caller fills in the delivered count, which each cell tallies its own way.
+template<typename Publish>
+result timed_loop(Publish &publish_once, std::uint64_t iterations)
+{
+    plexus::testing::reset_alloc_count();
+    const auto t0 = clock_t_::now();
+    for(std::uint64_t i = 0; i < iterations; ++i)
+        publish_once(static_cast<std::uint32_t>(i));
+    const auto t1            = clock_t_::now();
+    const std::size_t allocs = plexus::testing::alloc_count();
+
+    const double secs = std::chrono::duration<double>(t1 - t0).count();
+    return {secs * 1e9 / static_cast<double>(iterations), static_cast<double>(allocs) / static_cast<double>(iterations), 0};
+}
+
+void publish_loaned(typed_publisher &p, std::uint32_t v)
+{
+    auto loan = p.borrow();
+    if(loan)
+    {
+        loan->value = v;
+        p.publish(std::move(loan));
+    }
+    else
+    {
+        p.publish(sample{v});
+    }
+}
+
 result run_fast(std::size_t pool_depth, std::uint64_t iterations, std::uint64_t warm)
 {
     net n;
@@ -158,32 +193,15 @@ result run_fast(std::size_t pool_depth, std::uint64_t iterations, std::uint64_t 
 
     auto publish_once = [&](std::uint32_t v)
     {
-        auto loan = p.borrow();
-        if(loan)
-        {
-            loan->value = v;
-            p.publish(std::move(loan));
-        }
-        else
-        {
-            p.publish(sample{v});
-        }
+        publish_loaned(p, v);
         n.drive();
     };
 
-    for(std::uint64_t i = 0; i < warm; ++i)
-        publish_once(static_cast<std::uint32_t>(i));
-
+    warm_up(publish_once, warm);
     const std::uint64_t baseline = delivered;
-    plexus::testing::reset_alloc_count();
-    const auto t0 = clock_t_::now();
-    for(std::uint64_t i = 0; i < iterations; ++i)
-        publish_once(static_cast<std::uint32_t>(i));
-    const auto t1            = clock_t_::now();
-    const std::size_t allocs = plexus::testing::alloc_count();
-
-    const double secs = std::chrono::duration<double>(t1 - t0).count();
-    return {secs * 1e9 / static_cast<double>(iterations), static_cast<double>(allocs) / static_cast<double>(iterations), delivered - baseline};
+    result r                     = timed_loop(publish_once, iterations);
+    r.delivered                  = delivered - baseline;
+    return r;
 }
 
 // The forced fallback (depth-0 pool): every publish(const T&) serializes through the codec.
@@ -205,35 +223,16 @@ result run_fallback(std::uint64_t iterations, std::uint64_t warm)
         n.drive();
     };
 
-    for(std::uint64_t i = 0; i < warm; ++i)
-        publish_once(static_cast<std::uint32_t>(i));
-
+    warm_up(publish_once, warm);
     const std::uint64_t baseline = delivered;
-    plexus::testing::reset_alloc_count();
-    const auto t0 = clock_t_::now();
-    for(std::uint64_t i = 0; i < iterations; ++i)
-        publish_once(static_cast<std::uint32_t>(i));
-    const auto t1            = clock_t_::now();
-    const std::size_t allocs = plexus::testing::alloc_count();
-
-    const double secs = std::chrono::duration<double>(t1 - t0).count();
-    return {secs * 1e9 / static_cast<double>(iterations), static_cast<double>(allocs) / static_cast<double>(iterations), delivered - baseline};
+    result r                     = timed_loop(publish_once, iterations);
+    r.delivered                  = delivered - baseline;
+    return r;
 }
 
-// The demand-driven-stamping A/B pair. Both cells run the typed object lane at the same
-// pool depth over the same inproc bus; they differ ONLY in the subscriber callback arity,
-// which is the implicit message_info demand:
-//   run_stamped   — a 3-arg subscriber (const sample&, const message_info&): wants_message_info
-//                   is true, so the receiver reads the reception clock per delivery.
-//   run_unstamped — a 2-arg subscriber (const sample&): wants_message_info is false, so the
-//                   receiver elides the reception clock read and delivers a documented 0.
-// The delta run_stamped.per_pub_ns - run_unstamped.per_pub_ns is the receiver-side
-// reception-read share reclaimed on the no-demand cell. The PRODUCER source-stamp read is
-// NOT toggled here: wants_message_info is local-only and cannot cross the subscribe wire to
-// the producer registry on the cross-node inproc lane, so the producer reads the source
-// clock once in BOTH cells (the structural ceiling — a stamped subscriber sees 2 reads, an
-// unstamped subscriber sees 1). This cell measures the reception-read elision, not a
-// two-reads-to-zero collapse.
+// The demand-driven-stamping A/B pair differs only in the subscriber's arity, the implicit message_info demand, so
+// the delta measures the receiver's elided reception-clock read. The producer's source-stamp read fires in both
+// cells: wants_message_info is local and does not cross the subscribe wire to the producer.
 template<typename Cb>
 result run_stamp_cell(std::size_t pool_depth, std::uint64_t iterations, std::uint64_t warm, Cb cb)
 {
@@ -248,31 +247,14 @@ result run_stamp_cell(std::size_t pool_depth, std::uint64_t iterations, std::uin
 
     auto publish_once = [&](std::uint32_t v)
     {
-        auto loan = p.borrow();
-        if(loan)
-        {
-            loan->value = v;
-            p.publish(std::move(loan));
-        }
-        else
-        {
-            p.publish(sample{v});
-        }
+        publish_loaned(p, v);
         n.drive();
     };
 
-    for(std::uint64_t i = 0; i < warm; ++i)
-        publish_once(static_cast<std::uint32_t>(i));
-
-    plexus::testing::reset_alloc_count();
-    const auto t0 = clock_t_::now();
-    for(std::uint64_t i = 0; i < iterations; ++i)
-        publish_once(static_cast<std::uint32_t>(i));
-    const auto t1            = clock_t_::now();
-    const std::size_t allocs = plexus::testing::alloc_count();
-
-    const double secs = std::chrono::duration<double>(t1 - t0).count();
-    return {secs * 1e9 / static_cast<double>(iterations), static_cast<double>(allocs) / static_cast<double>(iterations), iterations};
+    warm_up(publish_once, warm);
+    result r    = timed_loop(publish_once, iterations);
+    r.delivered = iterations;
+    return r;
 }
 
 result run_stamped(std::size_t pool_depth, std::uint64_t iterations, std::uint64_t warm)
@@ -302,11 +284,8 @@ result run_unstamped(std::size_t pool_depth, std::uint64_t iterations, std::uint
     return run_stamp_cell(pool_depth, iterations, warm, [&](const sample &) { ++delivered; });
 }
 
-// The bytes pub/sub A/B cell: a bytes publisher emits a fixed 4-byte span (a reused
-// buffer, so the rig adds no per-publish allocation of its own) over the SAME inproc bus
-// the typed cells use. This is the seam-cost baseline the erasure A/B measures the typed
-// object lane against — the byte path that never touches the loan pool or the object
-// carrier.
+// The bytes cell publishes a reused 4-byte buffer, so the rig adds no per-publish allocation of its own; it is the
+// seam-cost baseline the typed object lane is measured against.
 result run_bytes(std::uint64_t iterations, std::uint64_t warm)
 {
     net n;
@@ -326,40 +305,23 @@ result run_bytes(std::uint64_t iterations, std::uint64_t warm)
         n.drive();
     };
 
-    for(std::uint64_t i = 0; i < warm; ++i)
-        publish_once(static_cast<std::uint32_t>(i));
-
+    warm_up(publish_once, warm);
     const std::uint64_t baseline = delivered;
-    plexus::testing::reset_alloc_count();
-    const auto t0 = clock_t_::now();
-    for(std::uint64_t i = 0; i < iterations; ++i)
-        publish_once(static_cast<std::uint32_t>(i));
-    const auto t1            = clock_t_::now();
-    const std::size_t allocs = plexus::testing::alloc_count();
-
-    const double secs = std::chrono::duration<double>(t1 - t0).count();
-    return {secs * 1e9 / static_cast<double>(iterations), static_cast<double>(allocs) / static_cast<double>(iterations), delivered - baseline};
+    result r                     = timed_loop(publish_once, iterations);
+    r.delivered                  = delivered - baseline;
+    return r;
 }
 
-}
-
-int main(int argc, char **argv)
+void report_bytes(std::uint64_t iterations, std::uint64_t warm)
 {
-    const std::uint64_t iterations = argc > 1 ? std::strtoull(argv[1], nullptr, 10) : 2'000'000ull;
-    const std::uint64_t warm       = 2000;
-
-    std::printf("typed inproc rig: iterations=%llu (no syscalls, single executor)\n", static_cast<unsigned long long>(iterations));
-    std::printf("  NOTE: CPU-exclusive run (host background load shut down for this measurement); "
-                "alloc figures are exact.\n\n");
-
     const result by = run_bytes(iterations, warm);
     std::printf("  bytes pub/sub (A/B baseline): per_publish=%.1fns  allocs/publish=%.4f  "
                 "delivered=%llu\n\n",
                 by.per_pub_ns, by.allocs_per_pub, static_cast<unsigned long long>(by.delivered));
+}
 
-    // Demand-driven stamping A/B: 3-arg (stamped, reception read fires) vs 2-arg (unstamped,
-    // reception read elided), same pool depth, same bus. The delta is the reclaimed
-    // reception-clock-read share.
+void report_stamp_ab(std::uint64_t iterations, std::uint64_t warm)
+{
     const std::size_t stamp_depth = 8;
     const result st               = run_stamped(stamp_depth, iterations, warm);
     const result un               = run_unstamped(stamp_depth, iterations, warm);
@@ -373,12 +335,18 @@ int main(int argc, char **argv)
     std::printf("    delta (stamped - unstamped) = %.1fns  (the reclaimed reception-clock-read "
                 "share)\n\n",
                 st.per_pub_ns - un.per_pub_ns);
+}
 
+void report_fallback(std::uint64_t iterations, std::uint64_t warm)
+{
     const result fb = run_fallback(iterations, warm);
     std::printf("  forced fallback (serialize): per_publish=%.1fns  allocs/publish=%.4f  "
                 "delivered=%llu\n\n",
                 fb.per_pub_ns, fb.allocs_per_pub, static_cast<unsigned long long>(fb.delivered));
+}
 
+void report_depth_sweep(std::uint64_t iterations, std::uint64_t warm)
+{
     std::printf("  pool-depth sweep (fast path):\n");
     std::printf("    %6s  %14s  %16s\n", "depth", "per_publish(ns)", "allocs/publish");
     const std::size_t depths[] = {2, 4, 8, 16, 32};
@@ -387,5 +355,22 @@ int main(int argc, char **argv)
         const result r = run_fast(d, iterations, warm);
         std::printf("    %6zu  %14.1f  %16.4f%s\n", d, r.per_pub_ns, r.allocs_per_pub, r.delivered == iterations ? "" : "  [DELIVERY MISMATCH]");
     }
+}
+
+}
+
+int main(int argc, char **argv)
+{
+    const std::uint64_t iterations = argc > 1 ? std::strtoull(argv[1], nullptr, 10) : 2'000'000ull;
+    const std::uint64_t warm       = 2000;
+
+    std::printf("typed inproc rig: iterations=%llu (no syscalls, single executor)\n", static_cast<unsigned long long>(iterations));
+    std::printf("  NOTE: CPU-exclusive run (host background load shut down for this measurement); "
+                "alloc figures are exact.\n\n");
+
+    report_bytes(iterations, warm);
+    report_stamp_ab(iterations, warm);
+    report_fallback(iterations, warm);
+    report_depth_sweep(iterations, warm);
     return 0;
 }
