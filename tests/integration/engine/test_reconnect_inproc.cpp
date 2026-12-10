@@ -66,14 +66,17 @@ struct manual_clock
     [[maybe_unused]] static constexpr bool is_steady = false;
 
     static inline time_point current{};
+
     static time_point now() noexcept
     {
         return current;
     }
+
     static void reset() noexcept
     {
         current = time_point{};
     }
+
     static void advance(duration d) noexcept
     {
         current += d;
@@ -101,42 +104,53 @@ struct sink_executor
 {
 };
 
-struct sink_channel
+class sink_channel
 {
+public:
     explicit sink_channel(sink_executor &)
             : total_bytes(0)
             , sends(0)
     {
     }
+
     sink_channel(sink_executor &, std::error_code &)
             : total_bytes(0)
             , sends(0)
     {
     }
+
     void send(std::span<const std::byte> d)
     {
         total_bytes += d.size();
         ++sends;
     }
+
     void close()
     {
     }
+
     plexus::io::endpoint remote_endpoint() const
     {
         return {};
     }
+
     void on_data(plexus::detail::move_only_function<void(std::span<const std::byte>)>)
     {
     }
+
     void on_closed(plexus::detail::move_only_function<void()>)
     {
     }
+
     void on_error(plexus::detail::move_only_function<void(plexus::io::io_error)>)
     {
     }
+
     void on_protocol_close(plexus::detail::move_only_function<void(plexus::wire::close_cause)>)
     {
     }
+
+private:
     std::size_t total_bytes;
     std::size_t sends;
 };
@@ -146,15 +160,19 @@ struct sink_timer
     explicit sink_timer(sink_executor &)
     {
     }
+
     sink_timer(sink_executor &, std::error_code &)
     {
     }
+
     void expires_after(std::chrono::milliseconds)
     {
     }
+
     void async_wait(plexus::detail::move_only_function<void(std::error_code)>)
     {
     }
+
     void cancel()
     {
     }
@@ -288,15 +306,18 @@ struct harness
         transport.listen(k_svc);
         listening = true;
     }
+
     void unlisten()
     {
         transport.close();
         listening = false;
     }
+
     void drive()
     {
         ex.drain();
     }
+
     void advance(std::chrono::nanoseconds d)
     {
         manual_clock::advance(d);
