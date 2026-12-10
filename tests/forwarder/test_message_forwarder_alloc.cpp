@@ -17,46 +17,60 @@ struct sink_executor
 {
 };
 
-struct sink_channel
+class sink_channel
 {
+public:
     explicit sink_channel(sink_executor &)
-            : total_bytes(0)
-            , sends(0)
+            : m_total_bytes(0)
+            , m_sends(0)
     {
     }
+
     sink_channel(sink_executor &, std::error_code &)
-            : total_bytes(0)
-            , sends(0)
+            : m_total_bytes(0)
+            , m_sends(0)
     {
     }
 
     void send(std::span<const std::byte> d)
     {
-        total_bytes += d.size();
-        ++sends;
+        m_total_bytes += d.size();
+        ++m_sends;
     }
+
     void close()
     {
     }
+
     plexus::io::endpoint remote_endpoint() const
     {
         return {};
     }
+
     void on_data(plexus::detail::move_only_function<void(std::span<const std::byte>)>)
     {
     }
+
     void on_closed(plexus::detail::move_only_function<void()>)
     {
     }
+
     void on_error(plexus::detail::move_only_function<void(plexus::io::io_error)>)
     {
     }
+
     void on_protocol_close(plexus::detail::move_only_function<void(plexus::wire::close_cause)>)
     {
     }
 
-    std::size_t total_bytes;
-    std::size_t sends;
+    std::size_t sends() const noexcept
+    {
+        return m_sends;
+    }
+
+private:
+    std::size_t m_total_bytes;
+    std::size_t m_sends;
 };
 
 struct sink_timer
@@ -64,15 +78,19 @@ struct sink_timer
     explicit sink_timer(sink_executor &)
     {
     }
+
     sink_timer(sink_executor &, std::error_code &)
     {
     }
+
     void expires_after(std::chrono::milliseconds)
     {
     }
+
     void async_wait(plexus::detail::move_only_function<void(std::error_code)>)
     {
     }
+
     void cancel()
     {
     }
@@ -122,7 +140,7 @@ TEST_CASE("frame-once fan-out: the per-publish allocation does not scale with th
             fwd.publish("alpha", as_bytes(payload));
         const auto after = plexus::testing::alloc_count();
         for(const auto &c : chs)
-            REQUIRE(c->sends >= static_cast<std::size_t>(K)); // every publish fanned to each
+            REQUIRE(c->sends() >= static_cast<std::size_t>(K)); // every publish fanned to each
         return (after - before) / K;
     };
 

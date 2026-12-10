@@ -14,14 +14,16 @@ struct sink_executor
 {
 };
 
-struct sink_channel
+class sink_channel
 {
+public:
     explicit sink_channel(sink_executor &)
-            : pending(0)
+            : m_pending(0)
     {
     }
+
     sink_channel(sink_executor &, std::error_code &)
-            : pending(0)
+            : m_pending(0)
     {
     }
 
@@ -30,31 +32,48 @@ struct sink_channel
     // production post discipline, not a reentrant synchronous send).
     void send(std::span<const std::byte> d)
     {
-        last.assign(d.begin(), d.end());
-        ++pending;
+        m_last.assign(d.begin(), d.end());
+        ++m_pending;
     }
+
     void close()
     {
     }
+
     plexus::io::endpoint remote_endpoint() const
     {
         return {};
     }
+
     void on_data(plexus::detail::move_only_function<void(std::span<const std::byte>)>)
     {
     }
+
     void on_closed(plexus::detail::move_only_function<void()>)
     {
     }
+
     void on_error(plexus::detail::move_only_function<void(plexus::io::io_error)>)
     {
     }
+
     void on_protocol_close(plexus::detail::move_only_function<void(plexus::wire::close_cause)>)
     {
     }
 
-    std::vector<std::byte> last;
-    int pending;
+    const std::vector<std::byte> &last() const noexcept
+    {
+        return m_last;
+    }
+
+    int pending() const noexcept
+    {
+        return m_pending;
+    }
+
+private:
+    std::vector<std::byte> m_last;
+    int m_pending;
 };
 
 struct sink_timer
@@ -62,15 +81,19 @@ struct sink_timer
     explicit sink_timer(sink_executor &)
     {
     }
+
     sink_timer(sink_executor &, std::error_code &)
     {
     }
+
     void expires_after(std::chrono::milliseconds)
     {
     }
+
     void async_wait(plexus::detail::move_only_function<void(std::error_code)>)
     {
     }
+
     void cancel()
     {
     }
@@ -140,8 +163,8 @@ TEST_CASE("inproc rpc dispatch path is allocation-free; the correlation table ch
                             ++replies;
                     });
     };
-    auto pump_request  = [&] { provider_router.route(caller_ch.last); }; // -> provider dispatch + reply
-    auto pump_response = [&] { caller_router.route(provider_ch.last); }; // -> caller correlate + match
+    auto pump_request  = [&] { provider_router.route(caller_ch.last()); }; // -> provider dispatch + reply
+    auto pump_response = [&] { caller_router.route(provider_ch.last()); }; // -> caller correlate + match
 
     // Warm-up: one full cycle grows every reused scratch and proves the cycle resolves.
     run_request();
@@ -154,14 +177,14 @@ TEST_CASE("inproc rpc dispatch path is allocation-free; the correlation table ch
     // Segment (A): the provider dispatch + reply-framing path — feed the SAME warm request frame
     // K times. No outstanding-table insertion here, so the delta must be a clean 0.
     {
-        const auto sends_before = provider_ch.pending;
+        const auto sends_before = provider_ch.pending();
         plexus::testing::reset_alloc_count();
         const auto before = plexus::testing::alloc_count();
         for(int i = 0; i < K; ++i)
             pump_request();
         const auto after = plexus::testing::alloc_count();
-        REQUIRE(provider_ch.pending - sends_before == K); // every dispatch replied
-        REQUIRE(after - before == 0);                     // decode + dispatch + reply: ZERO alloc
+        REQUIRE(provider_ch.pending() - sends_before == K); // every dispatch replied
+        REQUIRE(after - before == 0);                       // decode + dispatch + reply: ZERO alloc
     }
 
     // Segment (B): the full call -> correlate -> match round. The delta is the correlation

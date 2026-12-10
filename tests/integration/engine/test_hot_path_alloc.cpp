@@ -71,46 +71,60 @@ struct sink_executor
 {
 };
 
-struct sink_channel
+class sink_channel
 {
+public:
     explicit sink_channel(sink_executor &)
-            : total_bytes(0)
-            , sends(0)
+            : m_total_bytes(0)
+            , m_sends(0)
     {
     }
+
     sink_channel(sink_executor &, std::error_code &)
-            : total_bytes(0)
-            , sends(0)
+            : m_total_bytes(0)
+            , m_sends(0)
     {
     }
 
     void send(std::span<const std::byte> d)
     {
-        total_bytes += d.size();
-        ++sends;
+        m_total_bytes += d.size();
+        ++m_sends;
     }
+
     void close()
     {
     }
+
     io::endpoint remote_endpoint() const
     {
         return {};
     }
+
     void on_data(detail::move_only_function<void(std::span<const std::byte>)>)
     {
     }
+
     void on_closed(detail::move_only_function<void()>)
     {
     }
+
     void on_error(detail::move_only_function<void(io::io_error)>)
     {
     }
+
     void on_protocol_close(detail::move_only_function<void(wire::close_cause)>)
     {
     }
 
-    std::size_t total_bytes;
-    std::size_t sends;
+    std::size_t sends() const noexcept
+    {
+        return m_sends;
+    }
+
+private:
+    std::size_t m_total_bytes;
+    std::size_t m_sends;
 };
 
 struct sink_timer
@@ -118,15 +132,19 @@ struct sink_timer
     explicit sink_timer(sink_executor &)
     {
     }
+
     sink_timer(sink_executor &, std::error_code &)
     {
     }
+
     void expires_after(std::chrono::milliseconds)
     {
     }
+
     void async_wait(detail::move_only_function<void(std::error_code)>)
     {
     }
+
     void cancel()
     {
     }
@@ -148,54 +166,70 @@ static_assert(plexus::Policy<sink_policy>);
 // gate measure the scheduler enqueue->band->pop->send path. It also satisfies the erasure
 // (channel_adapter<C>::backpressured forwards to it), so it doubles as the erased-channel
 // member in the type-erasure no-alloc gate.
-struct banding_sink_channel
+class banding_sink_channel
 {
+public:
     explicit banding_sink_channel(sink_executor &)
-            : total_bytes(0)
-            , sends(0)
+            : m_total_bytes(0)
+            , m_sends(0)
     {
     }
+
     banding_sink_channel(sink_executor &, std::error_code &)
-            : total_bytes(0)
-            , sends(0)
+            : m_total_bytes(0)
+            , m_sends(0)
     {
     }
 
     void send(std::span<const std::byte> d)
     {
-        total_bytes += d.size();
-        ++sends;
+        m_total_bytes += d.size();
+        ++m_sends;
     }
+
     void close()
     {
     }
+
     io::endpoint remote_endpoint() const
     {
         return {};
     }
+
     void on_data(detail::move_only_function<void(std::span<const std::byte>)>)
     {
     }
+
     void on_closed(detail::move_only_function<void()>)
     {
     }
+
     void on_error(detail::move_only_function<void(io::io_error)>)
     {
     }
+
     void on_protocol_close(detail::move_only_function<void(wire::close_cause)>)
     {
     }
+
     std::size_t backpressured() const noexcept
     {
         return 0;
     }
+
     std::uint64_t scheduler_key() const noexcept
     {
         return 1;
     }
 
-    std::size_t total_bytes;
-    std::size_t sends;
+    std::size_t sends() const noexcept
+    {
+        return m_sends;
+    }
+
+private:
+    std::size_t m_total_bytes;
+    std::size_t m_sends;
 };
 
 struct banding_sink_policy : plexus::testing::inline_verbs<sink_executor &>
@@ -248,7 +282,7 @@ TEST_CASE("steady-state publish->frame-once->fan-out loop stays frame-once: per-
         const auto after  = plexus::testing::alloc_count();
         std::size_t sends = 0;
         for(const auto &ch : channels)
-            sends += ch->sends;
+            sends += ch->sends();
         REQUIRE(sends >= static_cast<std::size_t>(K) * subscribers); // every publish fanned to all
         return (after - before) / K;
     };
@@ -424,7 +458,7 @@ TEST_CASE("steady-state publish through the egress scheduler bands stays frame-o
         const auto after  = plexus::testing::alloc_count();
         std::size_t sends = 0;
         for(const auto &ch : channels)
-            sends += ch->sends;
+            sends += ch->sends();
         REQUIRE(sends >= static_cast<std::size_t>(K) * subscribers); // every publish drained to all
         return (after - before) / K;
     };
@@ -520,7 +554,7 @@ TEST_CASE("steady-state fan-out over a type-erased polymorphic_byte_channel is z
 
     std::size_t sends_before = 0;
     for(const auto *s : sinks)
-        sends_before += s->sends;
+        sends_before += s->sends();
 
     plexus::testing::reset_alloc_count();
     const auto before = plexus::testing::alloc_count();
@@ -531,7 +565,7 @@ TEST_CASE("steady-state fan-out over a type-erased polymorphic_byte_channel is z
 
     std::size_t sends_after = 0;
     for(const auto *s : sinks)
-        sends_after += s->sends;
+        sends_after += s->sends();
 
     REQUIRE(sends_after - sends_before == static_cast<std::size_t>(K) * N);
     REQUIRE(after - before == 0); // the abstract base adds zero steady-state allocation
@@ -654,39 +688,59 @@ namespace {
 // copying or allocating, so a datagram_authenticated_channel<sink_lower> send exercises the
 // FULL AEAD seal-and-emit path (seq++, nonce, seal into reused scratch, assemble m_send_frame)
 // down to the datagram boundary with no transport-side allocation masking the seal's heap.
-struct sink_lower
+class sink_lower
 {
+public:
+    sink_lower()
+            : m_last_size(0)
+            , m_sends(0)
+    {
+    }
+
     void send(std::span<const std::byte> d)
     {
-        last_size = d.size();
-        ++sends;
+        m_last_size = d.size();
+        ++m_sends;
     }
+
     void close()
     {
     }
+
     plexus::io::endpoint remote_endpoint() const
     {
         return {"wire", ""};
     }
+
     void on_data(plexus::detail::move_only_function<void(std::span<const std::byte>)>)
     {
     }
+
     void on_closed(plexus::detail::move_only_function<void()>)
     {
     }
+
     void on_error(plexus::detail::move_only_function<void(plexus::io::io_error)>)
     {
     }
+
     void on_protocol_close(plexus::detail::move_only_function<void(plexus::wire::close_cause)>)
     {
     }
+
     std::size_t backpressured() const
     {
         return 0;
     }
 
-    std::size_t last_size{0};
-    std::size_t sends{0};
+    std::size_t sends() const noexcept
+    {
+        return m_sends;
+    }
+
+private:
+    std::size_t m_last_size;
+    std::size_t m_sends;
 };
 
 plexus::crypto::derived_keys datagram_keys()
@@ -766,7 +820,7 @@ TEST_CASE("steady-state AEAD datagram send adds zero plexus-side heap beyond the
     sink_lower lower;
     channel sealed{lower, pc::aead_cipher_id::chacha20_poly1305, keys};
     sealed.send(frame); // warm-up: size m_seal_scratch + m_send_frame to the steady frame
-    REQUIRE(lower.sends == 1);
+    REQUIRE(lower.sends() == 1);
 
     plexus::testing::reset_alloc_count();
     const auto before = plexus::testing::alloc_count();
@@ -774,7 +828,7 @@ TEST_CASE("steady-state AEAD datagram send adds zero plexus-side heap beyond the
         sealed.send(frame);
     const auto channel_allocs = plexus::testing::alloc_count() - before;
 
-    REQUIRE(lower.sends == static_cast<std::size_t>(K) + 1); // every send reached the datagram boundary
+    REQUIRE(lower.sends() == static_cast<std::size_t>(K) + 1); // every send reached the datagram boundary
     // The plexus datagram boundary adds NOTHING beyond the OpenSSL seal floor: the channel's
     // per-send heap equals a bare seal's, so seq/nonce/frame-assembly/lower-send are all 0-alloc.
     REQUIRE(channel_allocs == seal_allocs);

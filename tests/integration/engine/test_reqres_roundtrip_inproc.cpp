@@ -92,14 +92,16 @@ struct sink_executor
 {
 };
 
-struct sink_channel
+class sink_channel
 {
+public:
     explicit sink_channel(sink_executor &)
-            : pending(0)
+            : m_pending(0)
     {
     }
+
     sink_channel(sink_executor &, std::error_code &)
-            : pending(0)
+            : m_pending(0)
     {
     }
 
@@ -109,31 +111,38 @@ struct sink_channel
     // mirroring the production post discipline, not a reentrant synchronous send).
     void send(std::span<const std::byte> d)
     {
-        last.assign(d.begin(), d.end());
-        ++pending;
+        m_last.assign(d.begin(), d.end());
+        ++m_pending;
     }
+
     void close()
     {
     }
+
     plexus::io::endpoint remote_endpoint() const
     {
         return {};
     }
+
     void on_data(plexus::detail::move_only_function<void(std::span<const std::byte>)>)
     {
     }
+
     void on_closed(plexus::detail::move_only_function<void()>)
     {
     }
+
     void on_error(plexus::detail::move_only_function<void(plexus::io::io_error)>)
     {
     }
+
     void on_protocol_close(plexus::detail::move_only_function<void(plexus::wire::close_cause)>)
     {
     }
 
-    std::vector<std::byte> last;
-    int pending;
+private:
+    std::vector<std::byte> m_last;
+    int m_pending;
 };
 
 struct sink_timer
@@ -141,15 +150,19 @@ struct sink_timer
     explicit sink_timer(sink_executor &)
     {
     }
+
     sink_timer(sink_executor &, std::error_code &)
     {
     }
+
     void expires_after(std::chrono::milliseconds)
     {
     }
+
     void async_wait(plexus::detail::move_only_function<void(std::error_code)>)
     {
     }
+
     void cancel()
     {
     }
