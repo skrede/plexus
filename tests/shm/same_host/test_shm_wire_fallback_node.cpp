@@ -40,20 +40,18 @@
 // can_acquire is MODE-AWARE: a wire_fallback topic declines the ring so the same-host
 // channel resolves to the WIRE (the fail-safe — a message too large for the capped ring
 // always has a reliable channel), while reliable_preserving / best_effort_large prefer the
-// ring exactly as before. This oracle drives the REAL prefer_upgradeable_hook over the REAL
+// ring. This oracle drives the REAL prefer_upgradeable_hook over the REAL
 // shm_mux_member (provisioned through the SAME set_topic_geometry the node declare path
 // calls) and asserts which member the dial routed to — the medium, asserted at the channel
 // level, never assumed. A live xproc round-trip then proves an over-cap wire_fallback
 // message crosses the same-host wire byte-exact (never dropped), repeated >=2 times.
 //
-// SAFE FLOOR (flagged in the SUMMARY): wire_fallback degrades to ALL-WIRE through the real
-// node API — correct + reliable, trading away only the small-message SHM fast path. The
-// full per-message companion route (small over SHM, large over wire to the SAME peer)
-// needs production infrastructure that does not exist yet (a per-peer dual dial of both the
-// SHM ring AND the wire, plus a companion-channel slot the one-channel-per-peer session
-// does not have); landing it would break the one-member-per-dial and one-channel-per-peer
-// contracts. The forwarder-side mechanism (route_message_medium + the on_companion_route
-// hook) stays built + unit-proven in test_shm_wire_fallback.cpp for that future lift.
+// SAFE FLOOR: wire_fallback degrades to ALL-WIRE through the real node API — correct + reliable,
+// trading away only the small-message SHM fast path. The per-message companion route (small over
+// SHM, large over wire to the SAME peer) would need a per-peer dual dial of both the SHM ring AND
+// the wire plus a companion-channel slot, which the one-member-per-dial and one-channel-per-peer
+// contracts rule out. The forwarder-side mechanism (route_message_medium + the
+// on_companion_route hook) is unit-proven in test_shm_wire_fallback.cpp.
 
 namespace pio   = plexus::shm;
 namespace pcore = plexus::io;
@@ -194,7 +192,7 @@ TEST_CASE("shm.wire_fallback_node a wire_fallback topic's same-host channel is t
     // The medium asserted at the production selection seam: the SAME prefer_upgradeable_hook the
     // node installs over a shm-bearing pack, the SAME set_topic_geometry the node declare
     // path calls. A wire_fallback topic declines the ring (the hook falls back to the wire
-    // member); the two reliable-ring modes prefer the ring — byte-identical to today.
+    // member); the two reliable-ring modes prefer the ring.
     const std::string base = "topic.wfbn." + std::to_string(plexus::testing::process_id());
 
     REQUIRE(route_for_mode(base + ".wfb", pcore::ring_geometry_mode::wire_fallback) == "stream");

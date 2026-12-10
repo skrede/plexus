@@ -274,7 +274,6 @@ TEMPLATE_TEST_CASE("shm.large_message a >1 MiB and the 16 MiB payload round-trip
 
     for(int run = 0; run < 2; ++run)
     {
-        // > 1 MiB: above the prior ~1 MiB single-message SHM limit.
         REQUIRE(live_mux_roundtrip<TestType>(base + ".over1mib." + std::to_string(run), 2 * k_mib, plexus::io::ring_geometry_mode::reliable_preserving,
                                              /*capacity=*/2u));
 
