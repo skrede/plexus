@@ -5,6 +5,7 @@
 #include "plexus/io/route_options.h"
 #include "plexus/io/route_candidate.h"
 
+#include "plexus/io/detail/reported_routes.h"
 #include "plexus/io/detail/route_admission.h"
 
 #include "plexus/node_id.h"
@@ -18,11 +19,9 @@
 
 namespace plexus::io {
 
-// The default (PC) awareness backend: an unbounded heap-backed std::map. A bounded node profile
-// substitutes fixed_peer_storage<N> through the Storage template param instead. Each record holds a
-// bounded, inline candidate list with direct-first partitioning mirroring the fixed twin; only a
-// first admission of a new identity allocates (the map node). The clock-free last_refreshed tick the
-// engine stamps is inert on the static_discovery PC path (expire_older_than/refresh stay uncalled).
+// The default (PC) awareness backend: an unbounded std::map. Each record holds a bounded, inline candidate list with
+// direct-first partitioning, so only a first admission of a new identity allocates (the map node). The last_refreshed
+// tick stays inert on the static-discovery PC path, where nothing refreshes or expires.
 class std_map_peer_storage
 {
 public:

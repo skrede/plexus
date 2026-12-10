@@ -6,7 +6,7 @@
 #include "plexus/io/route_candidate.h"
 #include "plexus/io/std_map_peer_storage.h"
 
-#include "plexus/io/detail/route_admission.h"
+#include "plexus/io/detail/reported_routes.h"
 
 #include "plexus/node_id.h"
 

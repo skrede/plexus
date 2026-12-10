@@ -7,7 +7,7 @@
 
 #include "plexus/node_id.h"
 
-#include "plexus/io/detail/route_admission.h"
+#include "plexus/io/detail/reported_routes.h"
 #include "plexus/io/detail/fixed_peer_admission.h"
 
 #include <span>

@@ -85,7 +85,7 @@ public:
         route_candidate cand{};
         // A via-only row carries a default-constructed (empty-scheme) endpoint as reach.transport: it
         // is reachability hearsay, never a dial target. The engine resolves dials through the DIRECT
-        // endpoint only (route_admission::direct_endpoint), so this row is structurally non-dialable.
+        // endpoint only (detail::direct_endpoint), so this row is structurally non-dialable.
         cand.reach      = graph::route{endpoint{}, reporter};
         cand.origin     = graph::provenance{graph::observation::reported, reporter};
         cand.hop        = pr.hop;

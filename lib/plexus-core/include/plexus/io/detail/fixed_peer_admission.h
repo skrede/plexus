@@ -1,6 +1,7 @@
 #ifndef HPP_GUARD_PLEXUS_IO_DETAIL_FIXED_PEER_ADMISSION_H
 #define HPP_GUARD_PLEXUS_IO_DETAIL_FIXED_PEER_ADMISSION_H
 
+#include "plexus/io/detail/reported_routes.h"
 #include "plexus/io/detail/route_admission.h"
 
 #include "plexus/io/route_options.h"

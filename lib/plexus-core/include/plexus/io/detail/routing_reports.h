@@ -1,7 +1,7 @@
 #ifndef HPP_GUARD_PLEXUS_IO_DETAIL_ROUTING_REPORTS_H
 #define HPP_GUARD_PLEXUS_IO_DETAIL_ROUTING_REPORTS_H
 
-#include "plexus/io/detail/route_admission.h"
+#include "plexus/io/detail/reported_routes.h"
 #include "plexus/io/detail/routing_session_scan.h"
 
 #include "plexus/io/routing_engine.h"
