@@ -157,9 +157,8 @@ struct unix_reconnect
             transport.listen({"unix", sock.path});
 
         driver.emplace(transport, io, cfg, pio::endpoint{"unix", sock.path}, k_seed);
-        // The driver no longer self-wires the transport's dial-failure callback (a
-        // shared transport's single callback cannot belong to one of many drivers);
-        // the owner routes a failure to its sole driver.
+        // A shared transport's single dial-failure callback cannot belong to one of many
+        // drivers, so the owner routes a failure to its sole driver.
         transport.on_dial_failed([this](const pio::endpoint &, pio::io_error) { driver->notify_dial_failed(); });
         driver->on_redial(
                 [this]

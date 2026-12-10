@@ -435,7 +435,7 @@ void publish_and_drain(dualhome_cluster &c, plexus::publisher<> &pub, seq_ledger
     serial_fixture::settle(c.io, std::chrono::milliseconds(40)); // let any duplicate (bug) or forwarded twin land
 }
 
-// The criterion-2 discharge: a live publish stream survives a relayed<->direct switchover to the same
+// A live publish stream survives a relayed<->direct switchover to the same
 // origin identity with exactly-once delivery. Relay-first, then the direct session supersedes the relayed
 // delivery (no duplicate), then the direct drop re-arms the relayed path (no gap) — proving the relay was
 // forwarding-but-suppressed all along, since resume delivers with nothing re-anchored.
@@ -465,7 +465,7 @@ void run_switchover_relay_first()
 
     c.bring_up_consumer_to_origin_direct();
     // The direct path must be WORKING (its subscription reached the origin, so both paths fan) before the
-    // stream is driven: criterion 2 is that a relayed route never displaces a working direct path.
+    // stream is driven: a relayed route must never displace a working direct path.
     c.pump([&] { return c.origin->count_subscribers(std::string{k_topic}) >= 2; });
     publish_and_drain(c, *pub, log, "d0"); // direct delivers, the forwarded twin is suppressed
     publish_and_drain(c, *pub, log, "d1");
