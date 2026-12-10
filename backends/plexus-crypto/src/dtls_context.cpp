@@ -1,4 +1,5 @@
 #include "plexus/tls/detail/dtls_context.h"
+#include "plexus/tls/detail/openssl_handles.h"
 
 #include "plexus/tls/tls_credential.h"
 
@@ -7,16 +8,6 @@
 #include <stdexcept>
 
 namespace plexus::tls::detail {
-
-namespace {
-
-void free_ssl_ctx(ssl_ctx_st *c)
-{
-    if(c)
-        SSL_CTX_free(c);
-}
-
-}
 
 shared_ssl_ctx share_dtls_context(const tls_credential &cred)
 {

@@ -15,6 +15,8 @@ find_package(OpenSSL REQUIRED)
 # library folds its objects into each consumer's link unit, so asio's symbols are defined once per consumer.
 add_library(plexus-crypto OBJECT
     src/tls_credential.cpp
+    src/tls_verify.cpp
+    src/tls_context_build.cpp
     src/dtls_context.cpp
     src/dtls_cookie.cpp
     src/dtls_cookie_gate.cpp
