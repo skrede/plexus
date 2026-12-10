@@ -1,5 +1,5 @@
 # The function gate's parsing of a recorded clang-tidy log: an unbalanced bracket in a quoted source line must
-# neither fold test-only warnings into a library violation nor hide a real library overage.
+# neither fold warnings outside the gated directories into a library violation nor hide a real library overage.
 add_test(NAME function_size_gate.bracket_noise_ignored
     COMMAND ${CMAKE_COMMAND} -DFUNC_GATE_SCAN=ON -DFUNC_GATE_FATAL=ON
             -DFUNC_GATE_TIDY_LOG=${CMAKE_CURRENT_SOURCE_DIR}/bracket_noise.txt
@@ -15,7 +15,7 @@ set_tests_properties(function_size_gate.library_overage_rejected PROPERTIES
     PASS_REGULAR_EXPRESSION "1 unsuppressed function overage\\(s\\):[^/]*- /src/backends/plexus-asio/include/plexus/asio/long_body\\.h:20:5: warning: function 'long_body' exceeds"
     FAIL_REGULAR_EXPRESSION "dummyFunction1")
 
-# A tools/ overage fails the gate; a test fixture directory named tools/ stays out of the scope anchored at the root.
+# A tools/ overage fails the gate; a tools/ directory below an ungated one stays out of the scope anchored at the root.
 add_test(NAME function_size_gate.tool_overage_rejected
     COMMAND ${CMAKE_COMMAND} -DFUNC_GATE_SCAN=ON -DFUNC_GATE_FATAL=ON -DFUNC_GATE_ROOT=/src
             -DFUNC_GATE_TIDY_LOG=${CMAKE_CURRENT_SOURCE_DIR}/tool_overage.txt
@@ -119,6 +119,8 @@ foreach(_case _fixture _verdict IN ZIP_LISTS _stderr_cases _stderr_fixtures _std
     set_tests_properties(function_size_gate.stderr_${_case} PROPERTIES
         PASS_REGULAR_EXPRESSION "function size gate: ${_verdict}" FAIL_REGULAR_EXPRESSION "warnings generated")
 endforeach()
+
+add_subdirectory(tier)
 
 # A source declared an expected compile failure is excused by its exact path: with both failing sources declared the
 # run is clean, and a source of the same name in another directory is not excused by the other's declaration.

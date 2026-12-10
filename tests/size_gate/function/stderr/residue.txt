@@ -2,7 +2,7 @@
 2585 warnings generated.
 
 5385 warnings and 1 error generated.
-Error while processing /src/tests/node/facade/codec_identity_fail_subscriber.cpp.
+Error while processing /src/third_party/codec/codec_identity_fail_subscriber.cpp.
 
 
 2 errors generated.

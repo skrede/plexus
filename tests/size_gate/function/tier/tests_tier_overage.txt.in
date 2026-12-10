@@ -1,0 +1,4 @@
+@CMAKE_CURRENT_SOURCE_DIR@/tests/tier_fixture.h:8:22: warning: function 'over_tests_tier' exceeds recommended size/complexity thresholds [readability-function-size]
+    8 | inline std::uint32_t over_tests_tier(std::uint32_t value)
+      |                      ^
+@CMAKE_CURRENT_SOURCE_DIR@/tests/tier_fixture.h:8:22: note: 39 lines including whitespace and comments (threshold 0)

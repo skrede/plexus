@@ -1,14 +1,15 @@
 # No gated function may exceed the cognitive-complexity ceiling, nor the function ceiling (25 lines as it sits on
-# screen, from its signature's first line to its closing brace, comments and blanks included) unless an EXCEPTIONS.md
-# function row names its file and function, up to the row's ceiling. FUNC_GATE_DIRS names the gated directories under
-# the source root. clang-tidy checks a header's bodies through any TU that includes it, and lib/ is header-only, so the
-# run visits the whole compile database, test TUs included, and -header-filter scopes diagnostics back to the gated
-# directories. clang-tidy runs advisory and the gate fails itself on a surviving gated diagnostic, because
-# -warnings-as-errors keys on the check, not its location, and -header-filter cannot suppress a TU's own main file.
+# screen, from its signature's first line to its closing brace, comments and blanks included; 40 under tests/) unless
+# an EXCEPTIONS.md function row names its file and function, up to the row's ceiling. FUNC_GATE_DIRS names the gated
+# directories under the source root. clang-tidy checks a header's bodies through any TU that includes it, so the run
+# visits the whole compile database and -header-filter scopes diagnostics back to the gated directories. clang-tidy
+# runs advisory and the gate fails itself on a surviving gated diagnostic, because -warnings-as-errors keys on the
+# check, not its location, and -header-filter cannot suppress a TU's own main file.
 # Included from the build, the file registers an ALL target that re-runs it through -P with FUNC_GATE_FATAL=ON; a bare
 # -P run stays advisory.
-set(FUNC_GATE_DIRS "(lib|backends)/plexus|(tools|benchmarks|examples)/")
+set(FUNC_GATE_DIRS "(lib|backends)/plexus|(tools|benchmarks|examples)/|tests/")
 set(FUNC_GATE_CEILING 25)
+set(FUNC_GATE_TESTS_CEILING 40)
 
 # A bare -P run sets no policy, and the line lists need CMP0007's empty elements.
 cmake_policy(VERSION 3.25)
@@ -104,6 +105,11 @@ endif()
 # Read line by line, so a quoted source line's unbalanced bracket cannot fold neighboring diagnostics together.
 file(STRINGS "${_tidy_log}" _diagnostics REGEX "${_diagnostic_regex}")
 list(REMOVE_DUPLICATES _diagnostics)
+# The gate's own fixtures sit under tests/ by path but are replayed inputs, never gated code, as the size gate also
+# leaves them out. A replay given no root has no fixture directory to leave out.
+if(FUNC_GATE_ROOT)
+    list(FILTER _diagnostics EXCLUDE REGEX "^${_gate_root}/tests/size_gate/")
+endif()
 function_size_gate_overages(_diagnostics _violations)
 function_size_gate_row_verdicts(_violations _row_violations)
 list(LENGTH _violations _nviol)

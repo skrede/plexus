@@ -38,10 +38,11 @@ exempt.
 The limits, lines **including comments and blank lines** — the budget is the whole thing as
 it sits on screen:
 
-| Unit     | Target     | Hard ceiling |
-| -------- | ---------- | ------------ |
-| Function | 5–15 lines | 25 lines     |
-| File     | ~100 lines | 200 lines    |
+| Unit                 | Target     | Hard ceiling |
+| -------------------- | ---------- | ------------ |
+| Function             | 5–15 lines | 25 lines     |
+| Function in `tests/` | 5–25 lines | 40 lines     |
+| File                 | ~100 lines | 200 lines    |
 
 Readability is the goal, not SOLID or DRY orthodoxy. Group code that is read together. Split
 where it genuinely separates responsibilities — never to chase a number.
@@ -65,12 +66,12 @@ file is still a real file and obeys these same rules.
 
 Enforcement: the size gate **fails the build** on any code file over the file ceiling, and the
 function-size gate (clang-tidy's size and cognitive-complexity checks, a function counted as it sits
-on screen) fails it on a function over the function ceiling or the cognitive-complexity limit in
-`lib/`, `backends/`, `tools/`, `examples/` or `benchmarks/` (the last in a build with benchmarks
-enabled), for the sources the Linux host's compile database holds. Everywhere else — C++ in tests
-and in the ESP-IDF projects' sources, and all CMake, shell, Python and Lua — the function ceiling
-holds by review. A change is not done until it is within budget or its overage is a registered
-exception.
+on screen) fails it on a function over its function ceiling or the cognitive-complexity limit in all
+C++ the Linux host's compile database holds: `lib/`, `backends/`, `tools/`, `examples/`,
+`benchmarks/` (in a build with benchmarks enabled) and `tests/`, whose functions it holds to 40
+lines. The C++ sources only the ESP-IDF projects compile hold by review, and so do all CMake, shell,
+Python and Lua functions. A change is not done until it is within budget or its overage is a
+registered exception.
 
 ### Exceptions
 
@@ -276,8 +277,8 @@ initialization-order constraint in **Construction**.
   onto one line (the author decides), and includes left unsorted so the hand-ordering below holds.
   Run it.
 - `.clang-tidy` is the linter. The function-size gate runs clang-tidy's size and complexity checks
-  over `lib/`, `backends/`, `tools/`, `examples/` and `benchmarks/` with its own configuration, and
-  fails the build.
+  over all C++ in the host compile database, `tests/` held to 40 lines, with its own configuration,
+  and fails the build.
 - Apply both across the whole tree. A change is not done until both are clean — or its overage is a
   registered exception.
 
