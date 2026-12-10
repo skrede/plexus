@@ -38,9 +38,8 @@ struct type_schema_entry
     std::span<const std::byte> schema_data{};
 };
 
-// Each record payload is [u8 category][fields][crc32c]; the CRC covers category+fields so a
-// recovery scan validates each record. The scratch is grown once and reused, so the steady-state
-// encode allocates nothing.
+// Each record payload is [u8 category][fields][crc32c], the CRC over category and fields, so a
+// recovery scan validates each record. The scratch is reused, so a steady-state encode allocates nothing.
 class record_stream_writer
 {
 public:
@@ -63,14 +62,13 @@ public:
         w.u8(static_cast<std::uint8_t>(rule.mode));
         w.varint(rule.decimation);
         w.varint(rule.window_ns);
-        write_schema(w, schema);
+        detail::write_schema(w, schema);
         w.u8(static_cast<std::uint8_t>(crypto));
         return {m_scratch.data(), w.offset()};
     }
 
-    // The sync marker and the dropout record encode into a SEPARATE small scratch, never the
-    // record scratch: the recorder emits them around a record whose bytes already sit in the
-    // record scratch, an alias the main scratch must not clobber mid-admit.
+    // The sync marker and the dropout record use their own scratch: the recorder emits them around a
+    // record whose bytes still sit in the record scratch.
     std::span<const std::byte> sync_marker()
     {
         wire::writer w{m_aux};
@@ -188,20 +186,6 @@ public:
 private:
     std::vector<std::byte> m_aux;
     std::vector<std::byte> m_scratch;
-
-    static void write_schema(wire::writer &w, std::span<const type_schema_entry> schema)
-    {
-        w.varint(schema.size());
-        for(const type_schema_entry &e : schema)
-        {
-            w.varint(e.type_id);
-            detail::blob(w, detail::as_bytes(e.type_name));
-            detail::blob(w, detail::as_bytes(e.message_encoding));
-            detail::blob(w, detail::as_bytes(e.schema_name));
-            detail::blob(w, detail::as_bytes(e.schema_encoding));
-            detail::blob(w, e.schema_data);
-        }
-    }
 
     std::span<const std::byte> seal(std::size_t body_len)
     {

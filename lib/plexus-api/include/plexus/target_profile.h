@@ -9,6 +9,7 @@
 #include "plexus/io/fixed_peer_storage.h"
 #include "plexus/io/peer_report_emitter.h"
 #include "plexus/io/liveliness_peer_storage.h"
+#include "plexus/io/null_peer_report_emitter.h"
 
 #include "plexus/graph/fixed_topic_storage.h"
 #include "plexus/graph/null_graph_change_log.h"

@@ -28,9 +28,9 @@
 #include "plexus/io/observation_events.h"
 #include "plexus/io/same_host_geometry.h"
 #include "plexus/io/transport_selector.h"
-#include "plexus/io/peer_report_emitter.h"
 #include "plexus/io/intra_node_transport.h"
 #include "plexus/io/multiplexing_transport.h"
+#include "plexus/io/null_peer_report_emitter.h"
 #include "plexus/io/polymorphic_byte_channel.h"
 #include "plexus/io/process_loopback_channel.h"
 

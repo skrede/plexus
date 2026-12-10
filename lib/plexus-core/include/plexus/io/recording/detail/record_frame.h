@@ -34,6 +34,22 @@ inline std::span<const std::byte> seal_in(std::vector<std::byte> &buf, std::size
     return {buf.data(), body_len + sizeof(std::uint32_t)};
 }
 
+// Entry is type_schema_entry, which this header cannot name: the writer that declares it includes this one.
+template<typename Entry>
+void write_schema(wire::writer &w, std::span<const Entry> schema)
+{
+    w.varint(schema.size());
+    for(const Entry &e : schema)
+    {
+        w.varint(e.type_id);
+        blob(w, as_bytes(e.type_name));
+        blob(w, as_bytes(e.message_encoding));
+        blob(w, as_bytes(e.schema_name));
+        blob(w, as_bytes(e.schema_encoding));
+        blob(w, e.schema_data);
+    }
+}
+
 }
 
 #endif
