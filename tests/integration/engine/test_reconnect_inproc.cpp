@@ -265,24 +265,10 @@ struct harness
             , listening(false)
             , dead(0)
     {
-        transport.on_accepted(
-                [this](std::unique_ptr<inproc_channel<manual_clock>> ch)
-                {
-                    resp_ctx.channel   = std::move(ch);
-                    resp_ctx.node_name = "requester-node";
-                    responder.emplace(resp_ctx, ex, make_cfg(0x01), k_long_timeout, resp_messages, resp_procedures, true, sink);
-                    responder->on_message([this](std::string_view, std::span<const std::byte> d) { resp_received.emplace_back(to_string(d)); });
-                    responder->start();
-                });
-        transport.on_dialed(
-                [this](std::unique_ptr<inproc_channel<manual_clock>> ch, const plexus::io::endpoint &)
-                {
-                    req_ctx.channel   = std::move(ch);
-                    req_ctx.node_name = "responder-node";
-                    requester.emplace(req_ctx, ex, make_cfg(0x02), k_long_timeout, req_messages, req_procedures, false, sink);
-                    requester->on_message([this](std::string_view, std::span<const std::byte> d) { req_received.emplace_back(to_string(d)); });
-                    requester->start();
-                });
+        transport.on_accepted([this](std::unique_ptr<inproc_channel<manual_clock>> ch)
+                              { build(resp_ctx, std::move(ch), responder, resp_messages, resp_procedures, resp_received, true); });
+        transport.on_dialed([this](std::unique_ptr<inproc_channel<manual_clock>> ch, const plexus::io::endpoint &)
+                            { build(req_ctx, std::move(ch), requester, req_messages, req_procedures, req_received, false); });
         // A shared transport's single dial-failure callback cannot belong to one of many
         // drivers, so the owner routes a failure to its sole driver.
         transport.on_dial_failed([this](const plexus::io::endpoint &, plexus::io::io_error) { driver.notify_dial_failed(); });
@@ -315,6 +301,17 @@ struct harness
     {
         manual_clock::advance(d);
         drive();
+    }
+
+private:
+    void build(plexus::io::peer_context<manual_policy> &ctx, std::unique_ptr<inproc_channel<manual_clock>> ch, std::optional<session> &s, msg_forwarder &m, rpc_forwarder &p,
+               std::vector<std::string> &received, bool accepted)
+    {
+        ctx.channel   = std::move(ch);
+        ctx.node_name = accepted ? "requester-node" : "responder-node";
+        s.emplace(ctx, ex, make_cfg(accepted ? 0x01 : 0x02), k_long_timeout, m, p, accepted, sink);
+        s->on_message([&received](std::string_view, std::span<const std::byte> d) { received.emplace_back(to_string(d)); });
+        s->start();
     }
 };
 

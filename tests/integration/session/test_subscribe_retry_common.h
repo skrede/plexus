@@ -76,19 +76,10 @@ struct retry_link
             , resp_ready(0)
     {
         manual_clock::reset();
-        req_messages.declare(k_topic, plexus::topic_qos{});
-        req_messages.declare(k_other, plexus::topic_qos{});
-        req_messages.declare(k_latched, plexus::topic_qos{.latch = true, .depth = 1});
-        req_messages.publish(k_latched, as_bytes("latched"));
-        req_messages.on_topic_edge([this](const plexus::graph::topic_edge &e) { req_declared.emplace_back(e.fqn); });
+        declare_requester_topics();
         build(req_ctx, near, requester, req_messages, req_procedures, false);
         build(resp_ctx, far, responder, resp_messages, resp_procedures, true);
-        requester->on_frame_dropped([this](const drop_event &e) { req_drops.push_back(e); });
-        requester->on_stamp_seen([this](const plexus::node_id &) { ++req_stamps; });
-        responder->on_frame_dropped([this](const drop_event &e) { resp_drops.push_back(e); });
-        responder->on_subscribe_refused([this](std::uint64_t hash, wire::subscribe_status status) { resp_refusals.emplace_back(hash, status); });
-        responder->on_message([this](std::string_view, std::span<const std::byte> d) { resp_received.emplace_back(to_string(d)); });
-        responder->on_lifecycle([this](const plexus::io::lifecycle_event &e) { resp_ready += e.edge == plexus::io::lifecycle_edge::ready ? 1u : 0u; });
+        observe_sessions();
         near.on_data([this](std::span<const std::byte> f) { carry(to_responder, far, f); });
         far.on_data([this](std::span<const std::byte> f) { carry(to_requester, near, f); });
     }
@@ -154,6 +145,15 @@ struct retry_link
     std::uint32_t resp_ready;
 
 private:
+    void declare_requester_topics()
+    {
+        req_messages.declare(k_topic, plexus::topic_qos{});
+        req_messages.declare(k_other, plexus::topic_qos{});
+        req_messages.declare(k_latched, plexus::topic_qos{.latch = true, .depth = 1});
+        req_messages.publish(k_latched, as_bytes("latched"));
+        req_messages.on_topic_edge([this](const plexus::graph::topic_edge &e) { req_declared.emplace_back(e.fqn); });
+    }
+
     void build(plexus::io::peer_context<manual_policy> &ctx, retry_channel &relay_end, std::optional<retry_session> &s, retry_messages &m, retry_procedures &p, bool accepted)
     {
         ctx.channel = std::make_unique<retry_channel>(ex);
@@ -162,6 +162,16 @@ private:
         ctx.node_name = accepted ? "requester-node" : "responder-node";
         ctx.peer_id   = make_cfg(accepted ? 0x02 : 0x01).self_id;
         s.emplace(ctx, ex, make_cfg(accepted ? 0x01 : 0x02), k_long_timeout, m, p, accepted, sink);
+    }
+
+    void observe_sessions()
+    {
+        requester->on_frame_dropped([this](const drop_event &e) { req_drops.push_back(e); });
+        requester->on_stamp_seen([this](const plexus::node_id &) { ++req_stamps; });
+        responder->on_frame_dropped([this](const drop_event &e) { resp_drops.push_back(e); });
+        responder->on_subscribe_refused([this](std::uint64_t hash, wire::subscribe_status status) { resp_refusals.emplace_back(hash, status); });
+        responder->on_message([this](std::string_view, std::span<const std::byte> d) { resp_received.emplace_back(to_string(d)); });
+        responder->on_lifecycle([this](const plexus::io::lifecycle_event &e) { resp_ready += e.edge == plexus::io::lifecycle_edge::ready ? 1u : 0u; });
     }
 
     void carry(relay_leg &leg, retry_channel &out, std::span<const std::byte> frame)
