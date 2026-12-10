@@ -22,6 +22,7 @@
 #include <string>
 #include <vector>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 
 namespace pasio = plexus::asio;
@@ -29,6 +30,36 @@ namespace wire  = plexus::wire;
 namespace pio   = plexus::io;
 
 namespace {
+
+std::uint16_t listen_loopback(pasio::asio_listener &listener, std::unique_ptr<pasio::asio_channel> &server_channel)
+{
+    listener.on_accepted([&server_channel](std::unique_ptr<pasio::asio_channel> ch) { server_channel = std::move(ch); });
+    listener.start({"tcp", "127.0.0.1:0"});
+    return listener.port();
+}
+
+// The receiving side routes its header-on frames through a frame_router; the
+// subscribe consumer decodes the inner payload (header-off, the router
+// stripped the frame_header).
+void route_subscribe(pio::frame_router &router, std::optional<wire::subscribe_request> &demuxed)
+{
+    router.on_subscribe(
+            [&demuxed](std::span<const std::byte> inner)
+            {
+                if(auto req = wire::decode_subscribe_request(inner))
+                    demuxed = req;
+            });
+}
+
+void dial_loopback(::asio::io_context &io, pasio::asio_channel &client, std::uint16_t port, const std::unique_ptr<pasio::asio_channel> &server_channel)
+{
+    ::asio::ip::tcp::endpoint server_ep(::asio::ip::make_address("127.0.0.1"), port);
+    client.socket().connect(server_ep);
+    client.start_read();
+
+    while(!server_channel)
+        io.poll_one();
+}
 
 // Run one frame_header-wrapped CONTROL-frame round-trip over real TCP loopback.
 // The publisher-side message_forwarder.attach emits a framed subscribe over the
@@ -38,34 +69,17 @@ namespace {
 std::optional<wire::subscribe_request> one_control_roundtrip(std::string_view fqn)
 {
     ::asio::io_context io;
-
     pasio::asio_listener listener(io);
     std::unique_ptr<pasio::asio_channel> server_channel;
-    listener.on_accepted([&](std::unique_ptr<pasio::asio_channel> ch) { server_channel = std::move(ch); });
-    listener.start({"tcp", "127.0.0.1:0"});
-    auto port = listener.port();
+    const std::uint16_t port = listen_loopback(listener, server_channel);
 
-    // The receiving side routes its header-on frames through a frame_router; the
-    // subscribe consumer decodes the inner payload (header-off, the router
-    // stripped the frame_header).
     pasio::asio_channel client(io);
     std::optional<wire::subscribe_request> demuxed;
     plexus::log::null_logger router_sink;
     pio::frame_router router{router_sink};
-    router.on_subscribe(
-            [&](std::span<const std::byte> inner)
-            {
-                if(auto req = wire::decode_subscribe_request(inner))
-                    demuxed = req;
-            });
+    route_subscribe(router, demuxed);
     client.on_data([&](std::span<const std::byte> frame) { router.route(frame); });
-
-    ::asio::ip::tcp::endpoint server_ep(::asio::ip::make_address("127.0.0.1"), port);
-    client.socket().connect(server_ep);
-    client.start_read();
-
-    while(!server_channel)
-        io.poll_one();
+    dial_loopback(io, client, port, server_channel);
 
     // attach emits a frame_header-wrapped subscribe toward the accepted channel.
     plexus::log::null_logger sink;

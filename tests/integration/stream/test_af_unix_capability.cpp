@@ -93,6 +93,32 @@ public:
     }
 };
 
+void route_unidirectional(pio::frame_router &router, std::optional<std::vector<std::byte>> &received)
+{
+    router.on_unidirectional(
+            [&received](const wire::frame_header &, std::span<const std::byte> inner)
+            {
+                auto decoded = wire::decode_unidirectional(inner);
+                if(decoded)
+                    received = std::vector<std::byte>(decoded->data.begin(), decoded->data.end());
+            });
+}
+
+bool dial_path(::asio::io_context &io, pasio::unix_channel &client, const std::string &path, const std::unique_ptr<pasio::unix_channel> &server_channel)
+{
+    ::asio::local::stream_protocol::endpoint server_ep(path);
+    std::error_code cec;
+    client.socket().connect(server_ep, cec);
+    if(cec)
+        return false;
+    client.start_read();
+
+    auto accept_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+    while(!server_channel && std::chrono::steady_clock::now() < accept_deadline)
+        io.poll_one();
+    return server_channel != nullptr;
+}
+
 // One publish -> receive round-trip over a real AF_UNIX stream socket, through the same frame_router
 // receive contract the live TCP path uses; fresh listener+client+context+path per call.
 std::optional<std::vector<std::byte>> one_roundtrip(std::span<const std::byte> payload, std::string_view fqn)
@@ -109,26 +135,9 @@ std::optional<std::vector<std::byte>> one_roundtrip(std::span<const std::byte> p
     std::optional<std::vector<std::byte>> received;
     plexus::log::null_logger router_sink;
     pio::frame_router router{router_sink};
-    router.on_unidirectional(
-            [&](const wire::frame_header &, std::span<const std::byte> inner)
-            {
-                auto decoded = wire::decode_unidirectional(inner);
-                if(decoded)
-                    received = std::vector<std::byte>(decoded->data.begin(), decoded->data.end());
-            });
+    route_unidirectional(router, received);
     client.on_data([&](std::span<const std::byte> frame) { router.route(frame); });
-
-    ::asio::local::stream_protocol::endpoint server_ep(sock.path);
-    std::error_code cec;
-    client.socket().connect(server_ep, cec);
-    if(cec)
-        return std::nullopt;
-    client.start_read();
-
-    auto accept_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
-    while(!server_channel && std::chrono::steady_clock::now() < accept_deadline)
-        io.poll_one();
-    if(!server_channel)
+    if(!dial_path(io, client, sock.path, server_channel))
         return std::nullopt;
 
     plexus::log::null_logger sink;

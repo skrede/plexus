@@ -106,17 +106,63 @@ bool arbiter_saw(const probe_observer &o, const node_id &who)
     return std::any_of(o.verdicts.begin(), o.verdicts.end(), [&](const plexus::io::peer_liveliness_event &e) { return e.id == who; });
 }
 
-void run_pubsub_once(std::vector<std::uint64_t> &epochs)
+plexus::subscriber<> subscribe_delivery(consumer_node &consumer, delivery &got)
 {
-    cold_cluster cluster;
+    return plexus::subscriber<>{consumer, k_topic, [&got](std::span<const std::byte> b, const plexus::io::message_info &info)
+                                {
+                                    got.body = to_string(b);
+                                    if(info.source_identity)
+                                        got.source = info.source_identity->node_id();
+                                }};
+}
+
+plexus::procedure<> serve_echo(origin_node &origin, std::string &served)
+{
+    return plexus::procedure<>{origin, k_procedure, [&served](std::span<const std::byte> param, plexus::io::reply_fn &reply)
+                               {
+                                   served = to_string(param);
+                                   reply(plexus::wire::rpc_status::success, param);
+                               }};
+}
+
+void publish_and_await(cold_cluster &cluster, plexus::publisher<> &pub, delivery &got, const std::string &body)
+{
+    pub.publish(as_bytes(body));
+    cluster.pump([&] { return !got.body.empty(); });
+}
+
+void bring_up_relayed_stream(cold_cluster &cluster, std::optional<plexus::publisher<>> &pub)
+{
+    pub.emplace(*cluster.origin, k_topic, plexus::topic_qos{}, /*emit_source_identity=*/true);
+    cluster.bring_up_serial();
+    cluster.pump([&] { return cluster.relay->count_publishers(std::string{k_topic}) >= 1; });
+    cluster.bring_up_tcp();
+    cluster.pump([&] { return find_participant(cluster.consumer, cluster.origin_id) != nullptr; });
+}
+
+void kill_relay_until_unreachable(cold_cluster &cluster)
+{
+    cluster.kill_relay();
+    cluster.pump(
+            [&]
+            {
+                const auto *p = find_participant(cluster.consumer, cluster.origin_id);
+                return p != nullptr && p->origin.reach_status == graph::reachability::unreachable;
+            });
+}
+
+void lift_origin_publisher(cold_cluster &cluster, std::optional<plexus::publisher<>> &pub)
+{
     cluster.bring_up_serial();
     REQUIRE(connected(*cluster.relay, cluster.origin_id));
 
-    std::optional<plexus::publisher<>> pub;
     pub.emplace(*cluster.origin, k_topic, plexus::topic_qos{}, /*emit_source_identity=*/true);
     cluster.pump([&] { return cluster.relay->count_publishers(std::string{k_topic}) >= 1; });
     REQUIRE(cluster.relay->count_publishers(std::string{k_topic}) >= 1);
+}
 
+void join_consumer_over_relay(cold_cluster &cluster, std::vector<std::uint64_t> &epochs)
+{
     cluster.bring_up_tcp();
     REQUIRE(connected(cluster.consumer, cluster.relay_id));
 
@@ -130,14 +176,17 @@ void run_pubsub_once(std::vector<std::uint64_t> &epochs)
     REQUIRE(reported != nullptr);
     REQUIRE(reported->origin.how == graph::observation::reported);
     REQUIRE(reported->reach.via == cluster.relay_id);
+}
+
+void run_pubsub_once(std::vector<std::uint64_t> &epochs)
+{
+    cold_cluster cluster;
+    std::optional<plexus::publisher<>> pub;
+    lift_origin_publisher(cluster, pub);
+    join_consumer_over_relay(cluster, epochs);
 
     delivery got;
-    plexus::subscriber<> sub{cluster.consumer, k_topic, [&](std::span<const std::byte> b, const plexus::io::message_info &info)
-                             {
-                                 got.body = to_string(b);
-                                 if(info.source_identity)
-                                     got.source = info.source_identity->node_id();
-                             }};
+    plexus::subscriber<> sub = subscribe_delivery(cluster.consumer, got);
     // The consumer's demand must propagate up through the relay onto the origin's session before the
     // origin publishes — otherwise the publish predates the subscriber and is dropped at the source.
     cluster.pump([&] { return cluster.origin->count_subscribers(std::string{k_topic}) >= 1; });
@@ -145,8 +194,7 @@ void run_pubsub_once(std::vector<std::uint64_t> &epochs)
 
     // Data plane: the origin's plain publish is re-originated by the relay and delivered with the origin
     // (not the relay) as the source.
-    pub->publish(as_bytes(std::string{"24.5C"}));
-    cluster.pump([&] { return !got.body.empty(); });
+    publish_and_await(cluster, *pub, got, "24.5C");
     REQUIRE(got.body == "24.5C");
     REQUIRE(got.source.has_value());
     REQUIRE(*got.source == cluster.origin_id);
@@ -170,11 +218,7 @@ void run_reqres_once()
     REQUIRE(connected(*cluster.relay, cluster.origin_id));
 
     std::string served;
-    plexus::procedure<> echo{*cluster.origin, k_procedure, [&](std::span<const std::byte> param, plexus::io::reply_fn &reply)
-                             {
-                                 served = to_string(param);
-                                 reply(plexus::wire::rpc_status::success, param);
-                             }};
+    plexus::procedure<> echo = serve_echo(*cluster.origin, served);
     cluster.pump([&] { return plexus::testing::inspect(*cluster.relay).engine().reports_origin(cluster.origin_id); });
     REQUIRE(plexus::testing::inspect(*cluster.relay).engine().reports_origin(cluster.origin_id));
 
@@ -226,12 +270,7 @@ void run_never_denies_relayed_pubsub()
     REQUIRE(reported->reach.via == cluster.relay_id);
 
     delivery got;
-    plexus::subscriber<> sub{cluster.consumer, k_topic, [&](std::span<const std::byte> b, const plexus::io::message_info &info)
-                             {
-                                 got.body = to_string(b);
-                                 if(info.source_identity)
-                                     got.source = info.source_identity->node_id();
-                             }};
+    plexus::subscriber<> sub = subscribe_delivery(cluster.consumer, got);
     // The relay does receive the demand and forward the publish (the origin gains a subscriber), so the
     // frame reaches the consumer's forwarded-receive — where the never gate drops it before delivery.
     cluster.pump([&] { return cluster.origin->count_subscribers(std::string{k_topic}) >= 1; });
@@ -254,11 +293,7 @@ void run_never_call_finds_no_relayed_provider()
     REQUIRE(connected(*cluster.relay, cluster.origin_id));
 
     std::string served;
-    plexus::procedure<> echo{*cluster.origin, k_procedure, [&](std::span<const std::byte> param, plexus::io::reply_fn &reply)
-                             {
-                                 served = to_string(param);
-                                 reply(plexus::wire::rpc_status::success, param);
-                             }};
+    plexus::procedure<> echo = serve_echo(*cluster.origin, served);
     cluster.pump([&] { return plexus::testing::inspect(*cluster.relay).engine().reports_origin(cluster.origin_id); });
     REQUIRE(plexus::testing::inspect(*cluster.relay).engine().reports_origin(cluster.origin_id));
 
@@ -294,15 +329,9 @@ void run_allow_relayed_reaches_relayed_origin()
     cluster.pump([&] { return find_participant(cluster.consumer, cluster.origin_id) != nullptr; });
 
     delivery got;
-    plexus::subscriber<> sub{cluster.consumer, k_topic, [&](std::span<const std::byte> b, const plexus::io::message_info &info)
-                             {
-                                 got.body = to_string(b);
-                                 if(info.source_identity)
-                                     got.source = info.source_identity->node_id();
-                             }};
+    plexus::subscriber<> sub = subscribe_delivery(cluster.consumer, got);
     cluster.pump([&] { return cluster.origin->count_subscribers(std::string{k_topic}) >= 1; });
-    pub->publish(as_bytes(std::string{"24.5C"}));
-    cluster.pump([&] { return !got.body.empty(); });
+    publish_and_await(cluster, *pub, got, "24.5C");
 
     REQUIRE(got.body == "24.5C");
     REQUIRE(got.source.has_value());
@@ -435,6 +464,16 @@ void publish_and_drain(dualhome_cluster &c, plexus::publisher<> &pub, seq_ledger
     serial_fixture::settle(c.io, std::chrono::milliseconds(40)); // let any duplicate (bug) or forwarded twin land
 }
 
+plexus::subscriber<> subscribe_ledger(consumer_node &consumer, seq_ledger &log)
+{
+    return plexus::subscriber<>{consumer, k_topic, [&log](std::span<const std::byte>, const plexus::io::message_info &info)
+                                {
+                                    log.seqs.push_back(info.publication_sequence);
+                                    if(info.source_identity)
+                                        log.last_source = info.source_identity->node_id();
+                                }};
+}
+
 // A live publish stream survives a relayed<->direct switchover to the same
 // origin identity with exactly-once delivery. Relay-first, then the direct session supersedes the relayed
 // delivery (no duplicate), then the direct drop re-arms the relayed path (no gap) — proving the relay was
@@ -450,13 +489,7 @@ void run_switchover_relay_first()
     c.pump([&] { return find_participant(c.consumer, c.origin_id) != nullptr; });
 
     seq_ledger log;
-    plexus::subscriber<> sub{c.consumer, k_topic, [&](std::span<const std::byte> b, const plexus::io::message_info &info)
-                             {
-                                 (void)b;
-                                 log.seqs.push_back(info.publication_sequence);
-                                 if(info.source_identity)
-                                     log.last_source = info.source_identity->node_id();
-                             }};
+    plexus::subscriber<> sub = subscribe_ledger(c.consumer, log);
     c.pump([&] { return c.origin->count_subscribers(std::string{k_topic}) >= 1; });
 
     publish_and_drain(c, *pub, log, "r0"); // relay-only delivery
@@ -496,13 +529,7 @@ void run_switchover_direct_first()
     c.bring_up_consumer_to_origin_direct(); // direct live FIRST, origin not yet reported
 
     seq_ledger log;
-    plexus::subscriber<> sub{c.consumer, k_topic, [&](std::span<const std::byte> b, const plexus::io::message_info &info)
-                             {
-                                 (void)b;
-                                 log.seqs.push_back(info.publication_sequence);
-                                 if(info.source_identity)
-                                     log.last_source = info.source_identity->node_id();
-                             }};
+    plexus::subscriber<> sub = subscribe_ledger(c.consumer, log);
     c.pump([&] { return c.origin->count_subscribers(std::string{k_topic}) >= 1; });
 
     publish_and_drain(c, *pub, log, "d0"); // direct-only delivery
@@ -572,31 +599,8 @@ void run_leaf_self_check_discloses_routes_via_relay()
     cluster.kill_origin();
 }
 
-// The reachability discrimination oracle, kill-RELAY arm. Over the real relayed path with the origin
-// reachable ONLY via the relay, destroying the whole relay node degrades the origin to
-// UNREACHABLE-NOT-DEAD at the consumer's public surface: the identity and its via edge are RETAINED
-// (find_participant still resolves it, reported-via-relay), its provenance reads unreachable, the graph
-// delta is the new unreachable kind (NEVER disappeared for the origin), and the direct-peer arbiter
-// stays silent for the via-only origin. A via-relay call then fails cleanly, bounded, through the dead
-// relay with the forward-rpc drop counted — the reply-fail the derivation renders as a reachability state.
-void run_kill_relay_unreachable()
+void check_reported_reachable_via_relay(cold_cluster &cluster, const probe_observer &obs)
 {
-    probe_observer obs; // declared before the cluster so it outlives every posted fan-out into it
-    cold_cluster cluster;
-    plexus::testing::inspect(cluster.consumer).engine().add_observer(obs);
-
-    std::string served;
-    plexus::procedure<> echo{*cluster.origin, k_procedure, [&](std::span<const std::byte> param, plexus::io::reply_fn &reply)
-                             {
-                                 served = to_string(param);
-                                 reply(plexus::wire::rpc_status::success, param);
-                             }};
-
-    cluster.bring_up_serial();
-    REQUIRE(connected(*cluster.relay, cluster.origin_id));
-    cluster.bring_up_tcp();
-    REQUIRE(connected(cluster.consumer, cluster.relay_id));
-
     cluster.pump([&] { return find_participant(cluster.consumer, cluster.origin_id) != nullptr; });
     const auto *before = find_participant(cluster.consumer, cluster.origin_id);
     REQUIRE(before != nullptr);
@@ -604,15 +608,12 @@ void run_kill_relay_unreachable()
     REQUIRE(before->reach.via == cluster.relay_id);
     REQUIRE(before->origin.reach_status == graph::reachability::reachable);
     REQUIRE_FALSE(arbiter_saw(obs, cluster.origin_id)); // a via-only origin never feeds the arbiter
+}
 
-    const std::size_t drops_before = plexus::testing::inspect(cluster.consumer).engine().forward_rpc_dropped_count();
-
-    cluster.kill_relay();
-    cluster.pump([&] { return !connected(cluster.consumer, cluster.relay_id); });
-    cluster.pump([&] { return kind_count(obs, cluster.origin_id, graph::change_kind::unreachable) >= 1; });
-
-    // The origin is NOT retired: its row survives, degraded and distinguishable — a dead PATH, not a dead
-    // PEER. The unreachable delta crossed; the disappeared delta (the dead-peer notification) never did.
+// The origin is NOT retired: its row survives, degraded and distinguishable — a dead PATH, not a dead
+// PEER. The unreachable delta crossed; the disappeared delta (the dead-peer notification) never did.
+void check_unreachable_not_dead(cold_cluster &cluster, const probe_observer &obs)
+{
     const auto *after = find_participant(cluster.consumer, cluster.origin_id);
     REQUIRE(after != nullptr);
     REQUIRE(after->reach.via == cluster.relay_id);
@@ -621,7 +622,10 @@ void run_kill_relay_unreachable()
     REQUIRE(kind_count(obs, cluster.origin_id, graph::change_kind::unreachable) >= 1);
     REQUIRE(kind_count(obs, cluster.origin_id, graph::change_kind::disappeared) == 0);
     REQUIRE_FALSE(arbiter_saw(obs, cluster.origin_id)); // still never arbitrated: only the relay can be
+}
 
+void check_call_fails_through_dead_relay(cold_cluster &cluster, const std::string &served, std::size_t drops_before)
+{
     std::optional<bool> ok;
     plexus::call_options copts;
     copts.deadline = std::chrono::milliseconds(300);
@@ -636,6 +640,38 @@ void run_kill_relay_unreachable()
     // failure is the no-provider verdict: with the origin degraded to unreachable, the via-relay fallback
     // does not even reissue toward the dead path, so no forwarded request is emitted to drop.
     REQUIRE(plexus::testing::inspect(cluster.consumer).engine().forward_rpc_dropped_count() == drops_before);
+}
+
+// The reachability discrimination oracle, kill-RELAY arm. Over the real relayed path with the origin
+// reachable ONLY via the relay, destroying the whole relay node degrades the origin to
+// UNREACHABLE-NOT-DEAD at the consumer's public surface: the identity and its via edge are RETAINED
+// (find_participant still resolves it, reported-via-relay), its provenance reads unreachable, the graph
+// delta is the new unreachable kind (NEVER disappeared for the origin), and the direct-peer arbiter
+// stays silent for the via-only origin. A via-relay call then fails cleanly, bounded, through the dead
+// relay with the forward-rpc drop counted — the reply-fail the derivation renders as a reachability state.
+void run_kill_relay_unreachable()
+{
+    probe_observer obs; // declared before the cluster so it outlives every posted fan-out into it
+    cold_cluster cluster;
+    plexus::testing::inspect(cluster.consumer).engine().add_observer(obs);
+
+    std::string served;
+    plexus::procedure<> echo = serve_echo(*cluster.origin, served);
+
+    cluster.bring_up_serial();
+    REQUIRE(connected(*cluster.relay, cluster.origin_id));
+    cluster.bring_up_tcp();
+    REQUIRE(connected(cluster.consumer, cluster.relay_id));
+
+    check_reported_reachable_via_relay(cluster, obs);
+    const std::size_t drops_before = plexus::testing::inspect(cluster.consumer).engine().forward_rpc_dropped_count();
+
+    cluster.kill_relay();
+    cluster.pump([&] { return !connected(cluster.consumer, cluster.relay_id); });
+    cluster.pump([&] { return kind_count(obs, cluster.origin_id, graph::change_kind::unreachable) >= 1; });
+
+    check_unreachable_not_dead(cluster, obs);
+    check_call_fails_through_dead_relay(cluster, served, drops_before);
 }
 
 // The reachability discrimination oracle, kill-ORIGIN arm. When the origin genuinely leaves, the relay
@@ -667,58 +703,39 @@ void run_kill_origin_disappeared()
     REQUIRE_FALSE(arbiter_saw(obs, cluster.origin_id));                                // a via-only origin never arbitrated
 }
 
-// After the relay dies (the origin's via-relay row degrades to unreachable, its identity retained), a
-// fresh relay under the SAME identity re-establishes BOTH legs and the relayed path's control + demand
-// plane comes back: the origin resolves under the same node_id (no identity churn), reachable via the
-// relay, and the consumer's remembered demand re-propagates all the way up onto the origin. This smoke
-// stops at the control + demand plane; data-plane delivery through the revived relay, which needs the
-// consumer's forward dedup window reset on the reachable transition, is asserted by
-// run_revive_relay_recovers.
-void run_revive_relay_smoke()
+void revive_and_check_same_identity(cold_cluster &cluster)
 {
-    cold_cluster cluster;
-
-    std::optional<plexus::publisher<>> pub;
-    pub.emplace(*cluster.origin, k_topic, plexus::topic_qos{}, /*emit_source_identity=*/true);
-
-    delivery got;
-    cluster.bring_up_serial();
-    cluster.pump([&] { return cluster.relay->count_publishers(std::string{k_topic}) >= 1; });
-    cluster.bring_up_tcp();
-    cluster.pump([&] { return find_participant(cluster.consumer, cluster.origin_id) != nullptr; });
-
-    plexus::subscriber<> sub{cluster.consumer, k_topic, [&](std::span<const std::byte> b, const plexus::io::message_info &info)
-                             {
-                                 got.body = to_string(b);
-                                 if(info.source_identity)
-                                     got.source = info.source_identity->node_id();
-                             }};
-    cluster.pump([&] { return cluster.origin->count_subscribers(std::string{k_topic}) >= 1; });
-    pub->publish(as_bytes(std::string{"24.5C"}));
-    cluster.pump([&] { return !got.body.empty(); });
-    REQUIRE(got.body == "24.5C");
-    REQUIRE(got.source == cluster.origin_id);
-
-    cluster.kill_relay();
-    cluster.pump(
-            [&]
-            {
-                const auto *p = find_participant(cluster.consumer, cluster.origin_id);
-                return p != nullptr && p->origin.reach_status == graph::reachability::unreachable;
-            });
-    // The origin degrades to UNREACHABLE-NOT-DEAD, not retired: the row survives the relay's death so the
-    // path recovers under the same identity (restoring it to reachable is the recovery half's job).
-    const auto *down = find_participant(cluster.consumer, cluster.origin_id);
-    REQUIRE(down != nullptr);
-    REQUIRE(down->origin.reach_status == graph::reachability::unreachable);
-
     cluster.revive_relay();
     cluster.pump([&] { return find_participant(cluster.consumer, cluster.origin_id) != nullptr; });
     const auto *back = find_participant(cluster.consumer, cluster.origin_id);
     REQUIRE(back != nullptr);
     REQUIRE(back->id == cluster.origin_id);       // same identity across the kill->revive cycle
     REQUIRE(back->reach.via == cluster.relay_id); // reachable again via the revived relay
+}
 
+// After the relay dies, a fresh relay under the SAME identity re-establishes BOTH legs and the relayed path's
+// control + demand plane comes back. Data-plane delivery through the revived relay is run_revive_relay_recovers'.
+void run_revive_relay_smoke()
+{
+    cold_cluster cluster;
+    std::optional<plexus::publisher<>> pub;
+    delivery got;
+    bring_up_relayed_stream(cluster, pub);
+
+    plexus::subscriber<> sub = subscribe_delivery(cluster.consumer, got);
+    cluster.pump([&] { return cluster.origin->count_subscribers(std::string{k_topic}) >= 1; });
+    publish_and_await(cluster, *pub, got, "24.5C");
+    REQUIRE(got.body == "24.5C");
+    REQUIRE(got.source == cluster.origin_id);
+
+    kill_relay_until_unreachable(cluster);
+    // The origin degrades to UNREACHABLE-NOT-DEAD, not retired: the row survives the relay's death so the
+    // path recovers under the same identity (restoring it to reachable is the recovery half's job).
+    const auto *down = find_participant(cluster.consumer, cluster.origin_id);
+    REQUIRE(down != nullptr);
+    REQUIRE(down->origin.reach_status == graph::reachability::unreachable);
+
+    revive_and_check_same_identity(cluster);
     // The consumer's remembered demand re-propagates all the way up onto the origin over the revived
     // legs — the relayed path's control + demand plane is live again.
     cluster.pump([&] { return cluster.origin->count_subscribers(std::string{k_topic}) >= 1; });
@@ -729,52 +746,8 @@ void run_revive_relay_smoke()
     cluster.kill_origin();
 }
 
-// The reachability discrimination oracle, RECOVERY (revive-relay) arm — the third act. Over the real
-// relayed path, killing the whole relay degrades the origin to UNREACHABLE-NOT-DEAD; reviving a fresh
-// relay under the SAME identity re-establishes both legs and the origin RECOVERS. The proof is the
-// strongest available: a fresh publish flows end-to-end through the revived relay — the DATA plane, not
-// merely control, because the reachable transition resets the consumer's forward dedup window so the
-// revived splice's restarted-from-0 sequence is not misclassified too_old. Across kill->revive the
-// consumer sees NO disappeared+appeared pair for the origin and the SAME node_id resolves throughout, and
-// EXACTLY ONE reachable-kind delta fires on recovery — all read at the consumer's public observer surface.
-void run_revive_relay_recovers()
+void revive_and_check_recovered(cold_cluster &cluster, const probe_observer &obs)
 {
-    probe_observer obs; // declared before the cluster so it outlives every posted fan-out into it
-    cold_cluster cluster;
-    plexus::testing::inspect(cluster.consumer).engine().add_observer(obs);
-
-    std::optional<plexus::publisher<>> pub;
-    pub.emplace(*cluster.origin, k_topic, plexus::topic_qos{}, /*emit_source_identity=*/true);
-
-    delivery got;
-    cluster.bring_up_serial();
-    cluster.pump([&] { return cluster.relay->count_publishers(std::string{k_topic}) >= 1; });
-    cluster.bring_up_tcp();
-    cluster.pump([&] { return find_participant(cluster.consumer, cluster.origin_id) != nullptr; });
-
-    plexus::subscriber<> sub{cluster.consumer, k_topic, [&](std::span<const std::byte> b, const plexus::io::message_info &info)
-                             {
-                                 got.body = to_string(b);
-                                 if(info.source_identity)
-                                     got.source = info.source_identity->node_id();
-                             }};
-    cluster.pump([&] { return cluster.origin->count_subscribers(std::string{k_topic}) >= 1; });
-
-    // Baseline delivery over the first incarnation anchors the consumer's forward dedup window high — the
-    // exact condition that wedges a naive revive whose splice restarts its sequence at 0.
-    pub->publish(as_bytes(std::string{"first"}));
-    cluster.pump([&] { return !got.body.empty(); });
-    REQUIRE(got.body == "first");
-    REQUIRE(find_participant(cluster.consumer, cluster.origin_id)->id == cluster.origin_id);
-
-    cluster.kill_relay();
-    cluster.pump(
-            [&]
-            {
-                const auto *p = find_participant(cluster.consumer, cluster.origin_id);
-                return p != nullptr && p->origin.reach_status == graph::reachability::unreachable;
-            });
-
     cluster.revive_relay();
     cluster.pump([&] { return kind_count(obs, cluster.origin_id, graph::change_kind::reachable) >= 1; });
 
@@ -783,18 +756,44 @@ void run_revive_relay_recovers()
     REQUIRE(back->id == cluster.origin_id);       // same identity across the kill->revive cycle
     REQUIRE(back->reach.via == cluster.relay_id); // reachable again via the revived relay
     REQUIRE(back->origin.reach_status == graph::reachability::reachable);
+}
 
-    // Demand re-propagates onto the origin over the revived legs before the recovery publish.
-    cluster.pump([&] { return cluster.origin->count_subscribers(std::string{k_topic}) >= 1; });
-
-    // DATA-plane proof: a fresh publish flows end-to-end through the revived relay with the origin as the
-    // delivered source. Without the forward dedup reset this frame drops as too_old against the stale window.
+// DATA-plane proof: a fresh publish flows end-to-end through the revived relay with the origin as the
+// delivered source. Without the forward dedup reset this frame drops as too_old against the stale window.
+void check_delivery_after_revive(cold_cluster &cluster, plexus::publisher<> &pub, delivery &got)
+{
     got = {};
-    pub->publish(as_bytes(std::string{"recovered"}));
-    cluster.pump([&] { return !got.body.empty(); });
+    publish_and_await(cluster, pub, got, "recovered");
     REQUIRE(got.body == "recovered");
     REQUIRE(got.source.has_value());
     REQUIRE(*got.source == cluster.origin_id);
+}
+
+// The reachability discrimination oracle, RECOVERY (revive-relay) arm. Over the real relayed path, killing the
+// whole relay degrades the origin to UNREACHABLE-NOT-DEAD; reviving a fresh relay under the SAME identity
+// re-establishes both legs and the origin RECOVERS, read at the consumer's public observer surface.
+void run_revive_relay_recovers()
+{
+    probe_observer obs; // declared before the cluster so it outlives every posted fan-out into it
+    cold_cluster cluster;
+    plexus::testing::inspect(cluster.consumer).engine().add_observer(obs);
+    std::optional<plexus::publisher<>> pub;
+    delivery got;
+    bring_up_relayed_stream(cluster, pub);
+    plexus::subscriber<> sub = subscribe_delivery(cluster.consumer, got);
+    cluster.pump([&] { return cluster.origin->count_subscribers(std::string{k_topic}) >= 1; });
+
+    // Baseline delivery over the first incarnation anchors the consumer's forward dedup window high — the
+    // exact condition that wedges a naive revive whose splice restarts its sequence at 0.
+    publish_and_await(cluster, *pub, got, "first");
+    REQUIRE(got.body == "first");
+    REQUIRE(find_participant(cluster.consumer, cluster.origin_id)->id == cluster.origin_id);
+
+    kill_relay_until_unreachable(cluster);
+    revive_and_check_recovered(cluster, obs);
+    // Demand re-propagates onto the origin over the revived legs before the recovery publish.
+    cluster.pump([&] { return cluster.origin->count_subscribers(std::string{k_topic}) >= 1; });
+    check_delivery_after_revive(cluster, *pub, got);
 
     // No identity churn across the whole cycle: exactly one reachable delta and NO disappeared for the
     // origin (a re-appear would churn the identity at the notification level). The graph generation

@@ -127,35 +127,10 @@ struct unix_reconnect
             , resp_procedures{io, k_long_timeout, sink}
             , drops_seen(0)
     {
-        transport.on_accepted(
-                [this](std::unique_ptr<pasio::unix_channel> ch)
-                {
-                    resp_ctx.channel   = std::move(ch);
-                    resp_ctx.node_name = "requester-node";
-                    responder.emplace(resp_ctx, io, make_cfg(0x01), k_long_timeout, resp_messages, resp_procedures, true, sink);
-                    responder->start();
-                });
-        transport.on_dialed(
-                [this](std::unique_ptr<pasio::unix_channel> ch, const pio::endpoint &)
-                {
-                    req_ctx.channel   = std::move(ch);
-                    req_ctx.node_name = "responder-node";
-                    requester.emplace(req_ctx, io, make_cfg(0x02), k_long_timeout, req_messages, req_procedures, false, sink);
-                    requester->start();
-                    // Route a transport DROP — not a clean close — to the driver through the
-                    // session's production drop seam, set AFTER start() (start() owns the
-                    // channel's on_error); a clean tear_down sets m_torn_down first.
-                    requester->on_transport_drop(
-                            [this]
-                            {
-                                ++drops_seen;
-                                driver->on_channel_dropped();
-                            });
-                });
-
+        wire_responder();
+        wire_requester();
         if(listen_first)
             transport.listen({"unix", sock.path});
-
         driver.emplace(transport, io, cfg, pio::endpoint{"unix", sock.path}, k_seed);
         // A shared transport's single dial-failure callback cannot belong to one of many
         // drivers, so the owner routes a failure to its sole driver.
@@ -177,6 +152,40 @@ struct unix_reconnect
     bool both_complete() const
     {
         return requester && responder && requester->is_complete() && responder->is_complete();
+    }
+
+private:
+    void wire_responder()
+    {
+        transport.on_accepted(
+                [this](std::unique_ptr<pasio::unix_channel> ch)
+                {
+                    resp_ctx.channel   = std::move(ch);
+                    resp_ctx.node_name = "requester-node";
+                    responder.emplace(resp_ctx, io, make_cfg(0x01), k_long_timeout, resp_messages, resp_procedures, true, sink);
+                    responder->start();
+                });
+    }
+
+    void wire_requester()
+    {
+        transport.on_dialed(
+                [this](std::unique_ptr<pasio::unix_channel> ch, const pio::endpoint &)
+                {
+                    req_ctx.channel   = std::move(ch);
+                    req_ctx.node_name = "responder-node";
+                    requester.emplace(req_ctx, io, make_cfg(0x02), k_long_timeout, req_messages, req_procedures, false, sink);
+                    requester->start();
+                    // Route a transport DROP — not a clean close — to the driver through the
+                    // session's production drop seam, set AFTER start() (start() owns the
+                    // channel's on_error); a clean tear_down sets m_torn_down first.
+                    requester->on_transport_drop(
+                            [this]
+                            {
+                                ++drops_seen;
+                                driver->on_channel_dropped();
+                            });
+                });
     }
 };
 

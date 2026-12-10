@@ -22,6 +22,7 @@
 #include <string>
 #include <vector>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 
 namespace pasio = plexus::asio;
@@ -38,6 +39,52 @@ std::vector<std::byte> bytes_of(std::string_view s)
     return v;
 }
 
+// Server side: a listener accepts a channel the publisher fans out over.
+std::uint16_t listen_loopback(pasio::asio_listener &listener, std::unique_ptr<pasio::asio_channel> &server_channel)
+{
+    listener.on_accepted([&server_channel](std::unique_ptr<pasio::asio_channel> ch) { server_channel = std::move(ch); });
+    listener.start({"tcp", "127.0.0.1:0"});
+    return listener.port();
+}
+
+// The asio channel delivers a COMPLETE header-on frame to on_data (it re-frames
+// each reassembled frame), so the client routes it through a frame_router — the
+// router owns the frame_header strip + type switch and hands the inner
+// unidirectional payload to its consumer. This exercises the unified receive
+// contract honestly rather than hand-stripping the header in the test.
+void route_unidirectional(pio::frame_router &router, std::optional<std::vector<std::byte>> &received)
+{
+    router.on_unidirectional(
+            [&received](const wire::frame_header &, std::span<const std::byte> inner)
+            {
+                auto decoded = wire::decode_unidirectional(inner);
+                if(decoded)
+                    received = std::vector<std::byte>(decoded->data.begin(), decoded->data.end());
+            });
+}
+
+// Pump the context until the accept completes so server_channel is live.
+void dial_loopback(::asio::io_context &io, pasio::asio_channel &client, std::uint16_t port, const std::unique_ptr<pasio::asio_channel> &server_channel)
+{
+    ::asio::ip::tcp::endpoint server_ep(::asio::ip::make_address("127.0.0.1"), port);
+    client.socket().connect(server_ep);
+    client.start_read();
+
+    while(!server_channel)
+        io.poll_one();
+}
+
+// A GENEROUS wall-clock backstop, not a tight deadline: the happy path returns
+// the instant the payload lands, so a wide bound only keeps a contended host
+// from slipping the clock before the (completed-anyway) round-trip is observed;
+// a real regression still fails on the predicate never coming true.
+void poll_until_received(::asio::io_context &io, const std::optional<std::vector<std::byte>> &received)
+{
+    auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+    while(!received && std::chrono::steady_clock::now() < deadline)
+        io.poll();
+}
+
 // Run one full subscribe-publish-receive round-trip over real TCP loopback.
 // Returns the opaque payload the subscriber received (the inner unidirectional
 // data the reassembler delivered), or nullopt if nothing arrived. Each call
@@ -46,40 +93,17 @@ std::vector<std::byte> bytes_of(std::string_view s)
 std::optional<std::vector<std::byte>> one_roundtrip(std::span<const std::byte> payload, std::string_view fqn)
 {
     ::asio::io_context io;
-
-    // Server side: a listener accepts a channel the publisher fans out over.
     pasio::asio_listener listener(io);
     std::unique_ptr<pasio::asio_channel> server_channel;
-    listener.on_accepted([&](std::unique_ptr<pasio::asio_channel> ch) { server_channel = std::move(ch); });
-    listener.start({"tcp", "127.0.0.1:0"});
-    auto port = listener.port();
+    const std::uint16_t port = listen_loopback(listener, server_channel);
 
-    // Client side: dial the listener and read the framed message. The asio
-    // channel now delivers a COMPLETE header-on frame to on_data (it re-frames
-    // each reassembled frame), so the client routes it through a frame_router —
-    // the router owns the frame_header strip + type switch and hands the inner
-    // unidirectional payload to its consumer. This exercises the unified receive
-    // contract honestly rather than hand-stripping the header in the test.
     pasio::asio_channel client(io);
     std::optional<std::vector<std::byte>> received;
     plexus::log::null_logger router_sink;
     pio::frame_router router{router_sink};
-    router.on_unidirectional(
-            [&](const wire::frame_header &, std::span<const std::byte> inner)
-            {
-                auto decoded = wire::decode_unidirectional(inner);
-                if(decoded)
-                    received = std::vector<std::byte>(decoded->data.begin(), decoded->data.end());
-            });
+    route_unidirectional(router, received);
     client.on_data([&](std::span<const std::byte> frame) { router.route(frame); });
-
-    ::asio::ip::tcp::endpoint server_ep(::asio::ip::make_address("127.0.0.1"), port);
-    client.socket().connect(server_ep);
-    client.start_read();
-
-    // Pump the context until the accept completes so server_channel is live.
-    while(!server_channel)
-        io.poll_one();
+    dial_loopback(io, client, port, server_channel);
 
     // The publisher-side forwarder fans toward the accepted server channel.
     // attach_for_fanout answers with a framed subscribe_response, which reassembles
@@ -92,16 +116,7 @@ std::optional<std::vector<std::byte>> one_roundtrip(std::span<const std::byte> p
     REQUIRE(fwd.attach_for_fanout(sub, fqn));
 
     fwd.publish(fqn, payload);
-
-    // Drive the context until the payload arrives. A GENEROUS wall-clock backstop, not
-    // a tight deadline: the happy path returns the instant the payload lands, so a wide
-    // bound only keeps a contended host from slipping the clock before the
-    // (completed-anyway) round-trip is observed; a real regression still fails on the
-    // predicate never coming true.
-    auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
-    while(!received && std::chrono::steady_clock::now() < deadline)
-        io.poll();
-
+    poll_until_received(io, received);
     return received;
 }
 

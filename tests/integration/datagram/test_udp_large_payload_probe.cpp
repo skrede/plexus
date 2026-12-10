@@ -33,75 +33,87 @@ struct large_result
     std::chrono::milliseconds last_wall;
 };
 
+struct large_envelope
+{
+    std::size_t budget;
+    std::size_t global_default;
+    std::size_t reassembly_budget;
+    std::size_t backpressure;
+    plexus::datagram::detail::udp_arq_options arq;
+};
+
+// A multi-megabyte reassembly over the paced ARQ takes well past the 5 s default
+// per-message reclaim window, which would evict the partial mid-flight; extend it so an
+// honest slow large message completes (the reclaim still bounds a genuinely stalled one).
+pasio::udp_transport large_transport(::asio::io_context &io, const large_envelope &env, pasio::udp_transport::arq_type::schedule hs_ladder)
+{
+    constexpr ms reassembly_timeout{60000};
+    return pasio::udp_transport{io,
+                                env.budget,
+                                hs_ladder,
+                                env.arq,
+                                pio::congestion::block,
+                                pasio::detail::udp_inbound_demux::default_max_peers,
+                                k_socket_buf,
+                                k_socket_buf,
+                                pasio::udp_server::default_send_queue_bytes,
+                                env.global_default,
+                                env.reassembly_budget,
+                                env.backpressure,
+                                reassembly_timeout};
+}
+
+void listen_collecting(::asio::io_context &io, pasio::udp_transport &server, std::unique_ptr<pasio::udp_channel> &accepted, std::vector<std::vector<std::byte>> &got)
+{
+    server.on_accepted(
+            [&accepted, &got](std::unique_ptr<pasio::udp_channel> ch)
+            {
+                accepted = std::move(ch);
+                accepted->on_data([&got](std::span<const std::byte> b) { got.emplace_back(b.begin(), b.end()); });
+            });
+    server.listen({"udp", "127.0.0.1:0"});
+    plexus::testing::pump_until(io, [&] { return server.port() != 0; }, k_pump_bound);
+}
+
+std::chrono::milliseconds roundtrip_once(const large_envelope &env, std::size_t payload_size, int iter)
+{
+    using clock = std::chrono::steady_clock;
+    ::asio::io_context io;
+    pasio::udp_transport server = large_transport(io, env, pasio::udp_transport::arq_type::default_ladder);
+    pasio::udp_transport client = large_transport(io, env, fast_hs);
+
+    std::unique_ptr<pasio::udp_channel> accepted, dialed;
+    std::vector<std::vector<std::byte>> got;
+    listen_collecting(io, server, accepted, got);
+    client.on_dialed([&](std::unique_ptr<pasio::udp_channel> ch, const pio::endpoint &) { dialed = std::move(ch); });
+    client.dial({"udpr", "127.0.0.1:" + std::to_string(server.port())});
+    plexus::testing::pump_until(io, [&] { return dialed && accepted; }, k_pump_bound);
+    REQUIRE(dialed != nullptr);
+    REQUIRE(accepted != nullptr);
+
+    auto payload  = make_payload(payload_size, static_cast<std::uint8_t>(iter));
+    const auto t0 = clock::now();
+    dialed->send(payload);
+    plexus::testing::pump_until(io, [&] { return !got.empty(); }, ms{55000});
+    const auto wall = std::chrono::duration_cast<std::chrono::milliseconds>(clock::now() - t0);
+
+    REQUIRE(got.size() == 1);
+    REQUIRE(equal_bytes(got.front(), payload));
+    return wall;
+}
+
 large_result roundtrip_large(std::size_t budget, std::size_t payload_size, std::size_t global_default, std::size_t reassembly_budget, plexus::datagram::detail::udp_arq_options arq,
                              int iterations)
 {
-    // A multi-megabyte reassembly over the paced ARQ takes well past the 5 s default
-    // per-message reclaim window, which would evict the partial mid-flight; extend it so an
-    // honest slow large message completes (the reclaim still bounds a genuinely stalled one).
-    constexpr ms reassembly_timeout{60000};
-    using clock = std::chrono::steady_clock;
-    int proven  = 0;
+    // The backpressure queue holds the message's not-yet-windowed fragments, so it must
+    // reach the whole message (plus headroom); the kernel buffers are raised to the
+    // host max so the paced in-flight batch is buffered, not dropped at the socket.
+    const large_envelope env{budget, global_default, reassembly_budget, payload_size + 4u * 1024u * 1024u, arq};
+    int proven = 0;
     std::chrono::milliseconds last_wall{0};
     for(int iter = 0; iter < iterations; ++iter)
     {
-        // The backpressure queue holds the message's not-yet-windowed fragments, so it must
-        // reach the whole message (plus headroom); the kernel buffers are raised to the
-        // host max so the paced in-flight batch is buffered, not dropped at the socket.
-        const std::size_t backpressure = payload_size + 4u * 1024u * 1024u;
-        ::asio::io_context io;
-        pasio::udp_transport server{io,
-                                    budget,
-                                    pasio::udp_transport::arq_type::default_ladder,
-                                    arq,
-                                    pio::congestion::block,
-                                    pasio::detail::udp_inbound_demux::default_max_peers,
-                                    k_socket_buf,
-                                    k_socket_buf,
-                                    pasio::udp_server::default_send_queue_bytes,
-                                    global_default,
-                                    reassembly_budget,
-                                    backpressure,
-                                    reassembly_timeout};
-        pasio::udp_transport client{io,
-                                    budget,
-                                    fast_hs,
-                                    arq,
-                                    pio::congestion::block,
-                                    pasio::detail::udp_inbound_demux::default_max_peers,
-                                    k_socket_buf,
-                                    k_socket_buf,
-                                    pasio::udp_server::default_send_queue_bytes,
-                                    global_default,
-                                    reassembly_budget,
-                                    backpressure,
-                                    reassembly_timeout};
-
-        std::unique_ptr<pasio::udp_channel> accepted, dialed;
-        std::vector<std::vector<std::byte>> got;
-        server.on_accepted(
-                [&](std::unique_ptr<pasio::udp_channel> ch)
-                {
-                    accepted = std::move(ch);
-                    accepted->on_data([&](std::span<const std::byte> b) { got.emplace_back(b.begin(), b.end()); });
-                });
-        server.listen({"udp", "127.0.0.1:0"});
-        plexus::testing::pump_until(io, [&] { return server.port() != 0; }, k_pump_bound);
-
-        client.on_dialed([&](std::unique_ptr<pasio::udp_channel> ch, const pio::endpoint &) { dialed = std::move(ch); });
-        client.dial({"udpr", "127.0.0.1:" + std::to_string(server.port())});
-        plexus::testing::pump_until(io, [&] { return dialed && accepted; }, k_pump_bound);
-        REQUIRE(dialed != nullptr);
-        REQUIRE(accepted != nullptr);
-
-        auto payload  = make_payload(payload_size, static_cast<std::uint8_t>(iter));
-        const auto t0 = clock::now();
-        dialed->send(payload);
-        plexus::testing::pump_until(io, [&] { return !got.empty(); }, ms{55000});
-        last_wall = std::chrono::duration_cast<std::chrono::milliseconds>(clock::now() - t0);
-
-        REQUIRE(got.size() == 1);
-        REQUIRE(equal_bytes(got.front(), payload));
+        last_wall = roundtrip_once(env, payload_size, iter);
         ++proven;
     }
     return {proven, last_wall};
