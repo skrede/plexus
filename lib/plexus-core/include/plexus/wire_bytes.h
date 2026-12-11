@@ -7,6 +7,7 @@
 #include <memory>
 #include <cstddef>
 #include <utility>
+#include <type_traits>
 
 namespace plexus {
 
@@ -18,7 +19,11 @@ class wire_bytes
 public:
     using owner_type = ByteOwner;
 
-    wire_bytes() = default;
+    constexpr wire_bytes() noexcept(std::is_nothrow_default_constructible_v<owner_type>)
+            : m_view()
+            , m_owner()
+    {
+    }
 
     wire_bytes(std::span<const std::byte> view, owner_type owner)
             : m_view(view)
@@ -59,7 +64,7 @@ public:
 
 private:
     std::span<const std::byte> m_view;
-    owner_type m_owner{};
+    owner_type m_owner;
 };
 
 }
