@@ -29,7 +29,7 @@ struct tallied_storage : plexus::io::fixed_peer_storage<8>
 
     bool put(const plexus::node_id &id, const plexus::io::endpoint &ep, std::uint64_t now)
     {
-        const bool admitted = fixed_peer_storage::put(id, ep, now);
+        const bool admitted = plexus::io::fixed_peer_storage<8>::put(id, ep, now);
         tally               = dropped();
         return admitted;
     }
