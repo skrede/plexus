@@ -176,12 +176,14 @@ private:
                     // close — to the driver through the session's production drop seam. The
                     // seam is set AFTER start() (start() owns the channel's on_error); a clean
                     // tear_down sets m_torn_down first, so it does not fire here.
-                    plexus::testing::inspect(*requester).hooks().on_transport_drop(
-                            [this]
-                            {
-                                ++drops_seen;
-                                driver->on_channel_dropped();
-                            });
+                    plexus::testing::inspect(*requester)
+                            .hooks()
+                            .on_transport_drop(
+                                    [this]
+                                    {
+                                        ++drops_seen;
+                                        driver->on_channel_dropped();
+                                    });
                 });
     }
 };

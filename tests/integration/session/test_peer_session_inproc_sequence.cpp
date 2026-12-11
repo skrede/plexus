@@ -50,12 +50,14 @@ struct demanded_link
         l.drive();
         REQUIRE(l.resp_messages.attach(l.responder->msg_peer(), "topic"));
         l.drive();
-        plexus::testing::inspect(*l.responder).hooks().on_frame_dropped(
-                [this](const drop_event &e)
-                {
-                    if(e.cause == drop_cause::replay)
-                        ++replays;
-                });
+        plexus::testing::inspect(*l.responder)
+                .hooks()
+                .on_frame_dropped(
+                        [this](const drop_event &e)
+                        {
+                            if(e.cause == drop_cause::replay)
+                                ++replays;
+                        });
     }
 
     void receive(const std::vector<std::byte> &frame)

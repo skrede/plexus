@@ -120,12 +120,14 @@ TEST_CASE("forwarded_dedup_delivery: a double-injected forwarded frame delivers 
 
     std::size_t deliveries = 0;
     std::optional<plexus::io::message_info> last;
-    plexus::testing::inspect(*link.responder).hooks().on_message_with_info(
-            [&](std::string_view, std::span<const std::byte>, const plexus::io::message_info &info)
-            {
-                ++deliveries;
-                last = info;
-            });
+    plexus::testing::inspect(*link.responder)
+            .hooks()
+            .on_message_with_info(
+                    [&](std::string_view, std::span<const std::byte>, const plexus::io::message_info &info)
+                    {
+                        ++deliveries;
+                        last = info;
+                    });
 
     const node_id origin = id_of(0xB0);
     const auto inner     = capture_source_identity_frame("relayed.topic", "relayed-body");
