@@ -613,7 +613,7 @@ TEST_CASE("io.security_attach the registry threads the install hook in productio
     channel->connect_to({"inproc", "peer"}); // a plaintext STREAM channel
     const plexus::node_id inbound = reg.accept_session(std::move(channel));
 
-    session *responder = reg.session_for(inbound);
+    session *responder = reg.directory().session_for(inbound);
     REQUIRE(responder != nullptr);
 
     responder->on_receive(matched_request(0x07));

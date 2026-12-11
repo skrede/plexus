@@ -1,8 +1,6 @@
 #ifndef HPP_GUARD_PLEXUS_IO_DETAIL_ROUTING_LIFECYCLE_H
 #define HPP_GUARD_PLEXUS_IO_DETAIL_ROUTING_LIFECYCLE_H
 
-#include "plexus/io/detail/routing_session_scan.h"
-
 #include "plexus/io/routing_engine.h"
 #include "plexus/io/lifecycle_event.h"
 #include "plexus/io/handshake_protocol.h"
@@ -38,7 +36,7 @@ template<typename Policy, typename Transport, typename Clock, typename Peers, ty
     requires plexus::Policy<Policy> && transport_backend<Transport, Policy>
 void routing_engine<Policy, Transport, Clock, Peers, Topics, Liveliness, GraphLog, Emitter, Splice>::note_identity_down(const lifecycle_event &ev)
 {
-    if(detail::any_session_for(m_registry, ev.id))
+    if(m_registry.directory().any_session_for(ev.id))
         return;
     m_monitor.deregister_endpoint(ev.id);
     m_coordinator.on_peer_dead(ev.node_name);
@@ -67,7 +65,7 @@ void routing_engine<Policy, Transport, Clock, Peers, Topics, Liveliness, GraphLo
         case lifecycle_edge::dead:
             return note_identity_down(ev);
         case lifecycle_edge::rejected:
-            if(!detail::any_session_for(m_registry, ev.id))
+            if(!m_registry.directory().any_session_for(ev.id))
                 m_peer_liveliness.note_session_down(ev.id, now_for_aging());
             return;
     }
@@ -83,9 +81,9 @@ void routing_engine<Policy, Transport, Clock, Peers, Topics, Liveliness, GraphLo
 {
     if(ev.edge != lifecycle_edge::disconnected && ev.edge != lifecycle_edge::dead)
         return;
-    session_type *torn = m_registry.session_for(ev.id);
+    session_type *torn = m_registry.directory().session_for(ev.id);
     const node_id who  = torn != nullptr && torn->peer_identity() != node_id{} ? torn->peer_identity() : ev.id;
-    if(!detail::any_session_for(m_registry, who))
+    if(!m_registry.directory().any_session_for(who))
     {
         m_relay.withdraw(who);
         m_relay.clear_decline(who);
@@ -104,7 +102,7 @@ template<typename Policy, typename Transport, typename Clock, typename Peers, ty
     requires plexus::Policy<Policy> && transport_backend<Transport, Policy>
 void routing_engine<Policy, Transport, Clock, Peers, Topics, Liveliness, GraphLog, Emitter, Splice>::arm_relayed_suppression(const node_id &slot_id)
 {
-    session_type *s = detail::live_session_for(*this, slot_id);
+    session_type *s = m_registry.directory().live_session_for(slot_id);
     if(s == nullptr)
         return;
     const node_id proven = s->peer_identity();
@@ -140,7 +138,7 @@ void routing_engine<Policy, Transport, Clock, Peers, Topics, Liveliness, GraphLo
     }
     if(is_session_live_edge(ev.edge))
         arm_relayed_suppression(ev.id);
-    m_announcer.post_identity_edge(ev, [this](std::string_view node_name) { return detail::carries_label(m_registry, node_name); });
+    m_announcer.post_identity_edge(ev, [this](std::string_view node_name) { return m_registry.directory().carries_label(node_name); });
 }
 
 }

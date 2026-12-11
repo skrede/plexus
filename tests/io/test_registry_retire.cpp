@@ -46,7 +46,7 @@ TEST_CASE("registry_retire a dialed channel for an endpoint no slot claims is re
     slot_rebuild_fixture fx;
     slot_channel &channel = dial_completion(fx, {"tcp", "203.0.113.9:4200"});
     require_retired(fx, channel, fx.probe(0));
-    REQUIRE_FALSE(fx.registry.has_session(fx.peer));
+    REQUIRE_FALSE(fx.registry.directory().has_session(fx.peer));
 }
 
 TEST_CASE("registry_retire a dialed channel arriving after its slot's redial was denied is retired through the slot's cell", "[io][registry_retire]")
@@ -55,7 +55,7 @@ TEST_CASE("registry_retire a dialed channel arriving after its slot's redial was
     fx.registry.deny_redial(fx.peer);
     slot_channel &channel = dial_completion(fx, fx.dialed);
     require_retired(fx, channel, fx.probe(0));
-    REQUIRE_FALSE(fx.registry.has_session(fx.peer));
+    REQUIRE_FALSE(fx.registry.directory().has_session(fx.peer));
 }
 
 TEST_CASE("registry_retire an accept whose next inbound id a slot already holds gets a fresh slot and a session", "[io][registry_retire]")
@@ -66,6 +66,6 @@ TEST_CASE("registry_retire an accept whose next inbound id a slot already holds 
 
     const plexus::node_id accepted = fx.registry.accept_session(std::make_unique<slot_channel>(fx.executor, fx.probes.emplace_back()));
     REQUIRE(accepted != taken);
-    REQUIRE(fx.registry.has_session(accepted));
+    REQUIRE(fx.registry.directory().has_session(accepted));
     REQUIRE_FALSE(fx.probe(0).closed);
 }

@@ -3,7 +3,6 @@
 
 #include "plexus/io/detail/pending_ops.h"
 #include "plexus/io/detail/relay_splice.h"
-#include "plexus/io/detail/routing_session_scan.h"
 
 #include "plexus/io/report_options.h"
 #include "plexus/io/forward_options.h"
@@ -65,7 +64,7 @@ public:
     template<typename Engine>
     void on_ready(Engine &e, const node_id &id)
     {
-        session_type *fresh = detail::live_session_for(e, id);
+        session_type *fresh = e.registry().directory().live_session_for(id);
         if(fresh == nullptr)
             return;
         const node_id peer = fresh->peer_identity();
@@ -78,7 +77,7 @@ public:
     // candidate) is a relay source.
     void maybe_refresh(const node_id &node)
     {
-        if(node == m_self || !detail::any_session_for(m_registry, node))
+        if(node == m_self || !m_registry.directory().any_session_for(node))
             return;
         note_origin(node);
     }

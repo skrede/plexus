@@ -2,7 +2,6 @@
 #define HPP_GUARD_PLEXUS_IO_DETAIL_PEER_LINKS_H
 
 #include "plexus/io/detail/observation_sinks.h"
-#include "plexus/io/detail/routing_session_scan.h"
 
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
@@ -49,7 +48,7 @@ public:
 
     void reach_peer(const node_id &id)
     {
-        if(m_registry.is_connected(id) || detail::any_session_for(m_registry, id))
+        if(m_registry.directory().is_connected(id) || m_registry.directory().any_session_for(id))
             return;
         auto ep = m_routes.peers().dial_target(id);
         if(!ep)
@@ -62,7 +61,7 @@ public:
     void dial_endpoint(const endpoint &ep)
     {
         const auto id = endpoint_id(ep);
-        if(m_registry.is_connected(id))
+        if(m_registry.directory().is_connected(id))
             return;
         if(!m_registry.ensure_slot(id, ep, node_name_of(id)) || has_live_session(id))
             return;
@@ -87,7 +86,7 @@ private:
     // complete session.
     bool has_live_session(const node_id &id)
     {
-        auto *s       = m_registry.session_for(id);
+        auto *s       = m_registry.directory().session_for(id);
         const auto &d = m_registry.driver_for(id);
         return s != nullptr && !s->pending().closing() && !d.redial_denied() && !d.is_surrendered();
     }
@@ -95,7 +94,7 @@ private:
     void on_dialed(std::unique_ptr<channel_type> channel, const endpoint &dialed)
     {
         m_sinks.wire_channel_drop(*channel);
-        m_sinks.wire_channel_peer_sinks(*channel, m_registry.id_for_endpoint(dialed).value_or(node_id{}));
+        m_sinks.wire_channel_peer_sinks(*channel, m_registry.directory().id_for_endpoint(dialed).value_or(node_id{}));
         m_registry.build_session_for_endpoint(dialed, std::move(channel));
     }
 

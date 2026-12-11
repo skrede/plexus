@@ -42,7 +42,7 @@ namespace {
 
 // A stub registry exposing only same_host_for, the one read the coordinator makes. It
 // records the verdict per node_name (fail-closed default false), mirroring the real
-// peer_session_registry::same_host_for shape.
+// session_directory::same_host_for shape.
 struct stub_registry
 {
     std::map<std::string, bool> verdicts;

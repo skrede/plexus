@@ -141,7 +141,7 @@ public:
             , m_relay(m_messages, m_registry, m_routes, m_report, m_ops, m_build.fsm_cfg.self_id, io::make_forward_ctx(forward))
             , m_monitor(m_executor)
             , m_peer_liveliness(m_liveliness)
-            , m_coordinator(m_registry)
+            , m_coordinator(m_registry.directory())
             , m_retry_timer(executor)
     {
         m_fanout.on_interest_changed([this](const observer &o, bool added) { note_interest(o, added); });
@@ -310,7 +310,7 @@ public:
         reach(id);
 
         m_messages.remember_demand(node_name_of(id), fqn, qos, type_id, type_name);
-        auto *session = detail::live_session_for(*this, id);
+        auto *session = m_registry.directory().live_session_for(id);
         if(session != nullptr)
             session->subscribe(fqn, qos, type_id, type_name);
     }
@@ -319,7 +319,7 @@ public:
               std::optional<std::chrono::nanoseconds> deadline = std::nullopt)
     {
         reach(id);
-        auto *session = detail::live_session_for(*this, id);
+        auto *session = m_registry.directory().live_session_for(id);
         if(session != nullptr)
             m_procedures.call(session->rpc_peer(), fqn, param, std::move(on_response), deadline, session->session_id());
         else
@@ -329,7 +329,7 @@ public:
     void unsubscribe(const node_id &id, std::string_view fqn)
     {
         m_messages.forget_remembered_demand(node_name_of(id), fqn);
-        auto *session = detail::live_session_for(*this, id);
+        auto *session = m_registry.directory().live_session_for(id);
         if(session != nullptr)
             session->unsubscribe(fqn);
     }
@@ -355,27 +355,27 @@ public:
 
     bool is_connected(const node_id &id) const
     {
-        return m_registry.is_connected(id);
+        return m_registry.directory().is_connected(id);
     }
 
     bool is_dead(const node_id &id) const
     {
-        return m_registry.is_dead(id);
+        return m_registry.directory().is_dead(id);
     }
 
     bool has_session(const node_id &id) const
     {
-        return m_registry.has_session(id);
+        return m_registry.directory().has_session(id);
     }
 
     std::uint32_t attempt_count(const node_id &id) const
     {
-        return m_registry.attempt_count(id);
+        return m_registry.directory().attempt_count(id);
     }
 
     session_type *session_for(const node_id &id)
     {
-        return m_registry.session_for(id);
+        return m_registry.directory().session_for(id);
     }
 
     const basic_known_peers<PeerStorage> &known() const noexcept
@@ -463,14 +463,14 @@ public:
         return m_registry;
     }
 
-    upgrade_coordinator<registry_type, channel_type> &coordinator() noexcept
+    upgrade_coordinator<typename registry_type::directory_type, channel_type> &coordinator() noexcept
     {
         return m_coordinator;
     }
 
     void inject_upgrade_receive(std::string_view node_name, std::span<const std::byte> frame)
     {
-        if(session_type *s = m_registry.session_for_name(node_name))
+        if(session_type *s = m_registry.directory().session_for_name(node_name))
             s->inject_receive(frame);
     }
 
@@ -577,7 +577,7 @@ private:
     PLEXUS_NO_UNIQUE_ADDRESS relay_type m_relay;
     liveliness_monitor<Policy, Clock, typename LivelinessStorage::monitor> m_monitor;
     peer_liveliness<typename LivelinessStorage::arbiter> m_peer_liveliness;
-    upgrade_coordinator<registry_type, channel_type> m_coordinator;
+    upgrade_coordinator<typename registry_type::directory_type, channel_type> m_coordinator;
     typename Policy::timer_type m_retry_timer;
     plexus::detail::move_only_function<void(const liveness_event &)> m_on_liveness_cb;
 

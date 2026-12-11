@@ -85,9 +85,9 @@ struct capturing_logger final : plexus::log::logger
 // The complete session whose HANDSHAKE-PROVEN identity is `proven`, if any (slots key by endpoint hash, not the proven
 // id, so a session is found by peer_identity, never a keyed lookup).
 template<typename Node>
-inline decltype(plexus::testing::inspect(std::declval<Node &>()).engine().registry().session_for(node_id{})) session_to(Node &n, const node_id &proven)
+inline decltype(plexus::testing::inspect(std::declval<Node &>()).engine().registry().directory().session_for(node_id{})) session_to(Node &n, const node_id &proven)
 {
-    decltype(plexus::testing::inspect(n).engine().registry().session_for(proven)) found = nullptr;
+    decltype(plexus::testing::inspect(n).engine().registry().directory().session_for(proven)) found = nullptr;
     plexus::testing::inspect(n).engine().registry().for_each_connected(
             [&](const node_id &, auto &s)
             {

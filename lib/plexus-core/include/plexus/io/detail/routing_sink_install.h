@@ -70,7 +70,7 @@ void routing_engine<Policy, Transport, Clock, Peers, Topics, Liveliness, GraphLo
     m_coordinator.on_companion_send(
             [this](std::string_view node_name, std::string_view fqn, companion_event event, reader_claim reader)
             {
-                const auto *session = m_registry.session_for_name(node_name);
+                const auto *session = m_registry.directory().session_for_name(node_name);
                 if(session != nullptr && session->is_complete())
                     m_messages.send_companion(session->msg_peer(), fqn, event, reader);
             });

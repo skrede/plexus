@@ -108,7 +108,7 @@ plexus::detail::move_only_function<void(std::span<const std::byte>)> deliver_fro
 template<typename Engine, typename Member>
 io::upgrade_receive mint_receive_lane(Engine &engine, Member &member, std::string_view node_name, std::string_view fqn)
 {
-    const auto *session = engine.registry().session_for_name(node_name);
+    const auto *session = engine.registry().directory().session_for_name(node_name);
     if(session == nullptr || !session->is_complete())
         return io::upgrade_receive{io::fallback_reason::transient};
     const std::string key{fqn};

@@ -38,10 +38,10 @@ TEST_CASE("slot_rebuild_sequencing a handshake completion that expired before it
     const std::int32_t initial = fx.probe(0).sends;
 
     fx.executor.timer().manufacture_expiry();
-    fx.registry.session_for(fx.peer)->tear_down();
+    fx.registry.directory().session_for(fx.peer)->tear_down();
     fx.hand();
     fx.executor.run_posted();
-    REQUIRE(fx.registry.has_session(fx.peer));
+    REQUIRE(fx.registry.directory().has_session(fx.peer));
     REQUIRE(fx.probe(1).sends == initial);
     REQUIRE_FALSE(fx.probe(1).closed);
 
@@ -55,12 +55,12 @@ TEST_CASE("slot_rebuild_sequencing a rebuild never destroys the old channel befo
 {
     slot_rebuild_fixture fx;
     fx.hand();
-    fx.registry.session_for(fx.peer)->tear_down();
+    fx.registry.directory().session_for(fx.peer)->tear_down();
     fx.hand();
     fx.executor.run_posted();
 
     REQUIRE(fx.probe(0).events == k_retired_in_order);
-    REQUIRE(fx.registry.has_session(fx.peer));
+    REQUIRE(fx.registry.directory().has_session(fx.peer));
     REQUIRE_FALSE(fx.probe(1).closed);
 }
 
@@ -71,7 +71,7 @@ TEST_CASE("slot_rebuild_sequencing a rebuild parked behind an unsettled old sess
     const std::int32_t initial = fx.probe(0).sends;
 
     fx.executor.timer().manufacture_expiry();
-    fx.registry.session_for(fx.peer)->tear_down();
+    fx.registry.directory().session_for(fx.peer)->tear_down();
     fx.hand();
     REQUIRE(fx.probe(1).sends == 0);
     REQUIRE(fx.probe(0).events.empty());
@@ -88,9 +88,9 @@ TEST_CASE("slot_rebuild_sequencing a rebuild parked behind a retired channel sti
     const std::int32_t initial = fx.probe(0).sends;
     first.hold();
 
-    fx.registry.session_for(fx.peer)->tear_down();
+    fx.registry.directory().session_for(fx.peer)->tear_down();
     fx.hand();
-    fx.registry.session_for(fx.peer)->tear_down();
+    fx.registry.directory().session_for(fx.peer)->tear_down();
     fx.hand();
     fx.executor.run_posted();
     REQUIRE(fx.probe(0).events.empty());

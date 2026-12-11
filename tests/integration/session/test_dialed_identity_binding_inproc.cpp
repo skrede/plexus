@@ -3,7 +3,7 @@
 #include "plexus/io/observer.h"
 #include "plexus/io/peer_liveliness_event.h"
 
-#include "plexus/io/detail/routing_session_scan.h"
+#include "plexus/io/detail/session_directory.h"
 
 #include "plexus/node_id.h"
 
@@ -103,7 +103,7 @@ TEST_CASE("dialed identity binding: a session proving the id serves demand and i
     t.net.a.subscribe(t.advertised, k_topic);
     t.net.drive();
     CHECK(t.rec.for_peer(t.advertised).rejected == 1);
-    CHECK(plexus::io::detail::live_session_for(t.net.a, t.advertised) != nullptr);
+    CHECK(t.net.a.registry().directory().live_session_for(t.advertised) != nullptr);
     c.hang_up(t.net.ep_a);
     t.net.drive();
     t.net.a.subscribe(t.advertised, k_topic);

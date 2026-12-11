@@ -25,7 +25,7 @@ void run_killed_origin_line_never_redialed()
     cold_cluster cluster;
     cluster.bring_up_serial();
     cluster.bring_up_tcp();
-    const std::optional<node_id> slot = plexus::testing::inspect(*cluster.relay).engine().registry().id_for_endpoint(cluster.serial_line);
+    const std::optional<node_id> slot = plexus::testing::inspect(*cluster.relay).engine().registry().directory().id_for_endpoint(cluster.serial_line);
     REQUIRE(slot.has_value());
     const std::uint32_t attempts = plexus::testing::inspect(*cluster.relay).engine().attempt_count(*slot);
 

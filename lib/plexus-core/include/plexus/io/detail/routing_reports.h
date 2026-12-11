@@ -2,7 +2,6 @@
 #define HPP_GUARD_PLEXUS_IO_DETAIL_ROUTING_REPORTS_H
 
 #include "plexus/io/detail/reported_routes.h"
-#include "plexus/io/detail/routing_session_scan.h"
 
 #include "plexus/io/routing_engine.h"
 
@@ -91,7 +90,7 @@ template<typename Policy, typename Transport, typename Clock, typename Peers, ty
     requires plexus::Policy<Policy> && transport_backend<Transport, Policy>
 void routing_engine<Policy, Transport, Clock, Peers, Topics, Liveliness, GraphLog, Emitter, Splice>::reset_windows_for_reporter(const node_id &id)
 {
-    if(session_type *s = detail::live_session_for(*this, id))
+    if(session_type *s = m_registry.directory().live_session_for(id))
         m_routes.peers().reset_reported_windows(s->peer_identity());
 }
 
@@ -116,7 +115,7 @@ void routing_engine<Policy, Transport, Clock, Peers, Topics, Liveliness, GraphLo
     if(oc == detail::report_admit::noted_new)
     {
         m_routes.record_origin(reporter, pr.origin);
-        if(detail::any_session_for(m_registry, pr.origin))
+        if(m_registry.directory().any_session_for(pr.origin))
             m_messages.suppress_relayed_from(pr.origin);
         bump_graph_generation(true, pr.origin, graph::change_kind::appeared);
     }
