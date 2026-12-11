@@ -1,6 +1,7 @@
 #include "test_stream_channel_asio_common.h"
 
 #include "plexus/testing/pump.h"
+#include "plexus/testing/inspect.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -121,7 +122,7 @@ struct session_under_peer
                     ctx.node_name = "raw-peer";
                     peer.emplace(ctx, io, make_cfg(0x02), k_long_timeout, messages, procedures, false, sink);
                     peer->start();
-                    peer->on_transport_drop([this] { ++drops; });
+                    plexus::testing::inspect(*peer).hooks().on_transport_drop([this] { ++drops; });
                 });
         listener.start({"tcp", "127.0.0.1:0"});
 

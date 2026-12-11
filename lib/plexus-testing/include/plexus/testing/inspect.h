@@ -32,7 +32,7 @@ detail::engine_view<Engine> inspect(Engine &engine) noexcept
 }
 
 template<typename Session>
-    requires requires(Session &session) { session.subscribes(inspection_access::key()); }
+    requires requires(Session &session) { session.lifecycle(inspection_access::key()); }
 detail::session_view<Session> inspect(Session &session) noexcept
 {
     return detail::session_view<Session>{session, inspection_access::key()};

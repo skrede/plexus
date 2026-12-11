@@ -30,6 +30,8 @@
 #include "plexus/policy.h"
 #include "plexus/executor_verbs.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <span>
@@ -301,7 +303,7 @@ TEST_CASE("shared receive route: a per-session on_message takes precedence over 
 
         // Install a per-session seam on the live A->B session: it must win.
         std::vector<std::string> via_session;
-        net.a.session_for(net.id_b)->on_message([&](std::string_view, std::span<const std::byte> d) { via_session.emplace_back(to_string(d)); });
+        plexus::testing::inspect(*net.a.session_for(net.id_b)).hooks().on_message([&](std::string_view, std::span<const std::byte> d) { via_session.emplace_back(to_string(d)); });
 
         net.publish(topic, payload);
 

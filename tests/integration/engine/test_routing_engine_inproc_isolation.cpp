@@ -1,5 +1,7 @@
 #include "test_routing_engine_inproc_common.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 using namespace routing_inproc_fixture;
@@ -24,7 +26,7 @@ TEST_CASE("inproc routing: a published message resolves to its own engine's rece
     REQUIRE(b_inbound->is_complete());
 
     std::vector<std::string> b_received;
-    b_inbound->on_message([&](std::string_view, std::span<const std::byte> d) { b_received.emplace_back(to_string(d)); });
+    plexus::testing::inspect(*b_inbound).hooks().on_message([&](std::string_view, std::span<const std::byte> d) { b_received.emplace_back(to_string(d)); });
 
     // B subscribes to A's topic, A admits B and publishes. The message resolves through
     // B's OWN node-shared forwarder to B's sink.

@@ -2,6 +2,7 @@
 #define HPP_GUARD_PLEXUS_IO_DETAIL_SESSION_INTAKE_H
 
 #include "plexus/io/detail/drop_event.h"
+#include "plexus/io/detail/session_hooks.h"
 #include "plexus/io/detail/session_events.h"
 #include "plexus/io/detail/handshake_driver.h"
 #include "plexus/io/detail/inbound_delivery.h"
@@ -21,8 +22,6 @@
 #include "plexus/wire/frame_codec.h"
 
 #include "plexus/policy.h"
-
-#include "plexus/detail/compat.h"
 
 #include <span>
 #include <cstddef>
@@ -45,10 +44,11 @@ class session_intake
     using clock_type   = typename session_lifecycle<Policy>::clock_type;
 
 public:
-    session_intake(session_type &session, session_lifecycle<Policy> &lifecycle, session_events<Policy> &events, session_teardown<Policy> &teardown, handshake_driver<Policy> &handshake,
-                   subscribe_tracker<Policy> &subscribes, inbound_dispatch<Policy> &dispatch, inbound_delivery<Policy> &delivery, attach_negotiator<Policy> &negotiator,
-                   channel_type &channel, plexus::detail::move_only_function<void()> &on_drop)
-            : m_channel(channel)
+    session_intake(session_type &session, session_hooks &hooks, session_lifecycle<Policy> &lifecycle, session_events<Policy> &events, session_teardown<Policy> &teardown,
+                   handshake_driver<Policy> &handshake, subscribe_tracker<Policy> &subscribes, inbound_dispatch<Policy> &dispatch, inbound_delivery<Policy> &delivery,
+                   attach_negotiator<Policy> &negotiator, channel_type &channel)
+            : m_hooks(hooks)
+            , m_channel(channel)
             , m_session(session)
             , m_events(events)
             , m_teardown(teardown)
@@ -58,7 +58,6 @@ public:
             , m_lifecycle(lifecycle)
             , m_subscribes(subscribes)
             , m_negotiator(negotiator)
-            , m_on_drop_cb(on_drop)
     {
     }
 
@@ -103,6 +102,7 @@ public:
     }
 
 private:
+    session_hooks &m_hooks;
     channel_type &m_channel;
     session_type &m_session;
     session_events<Policy> &m_events;
@@ -113,7 +113,6 @@ private:
     session_lifecycle<Policy> &m_lifecycle;
     subscribe_tracker<Policy> &m_subscribes;
     attach_negotiator<Policy> &m_negotiator;
-    plexus::detail::move_only_function<void()> &m_on_drop_cb;
 
     void wire_channel_seams()
     {
@@ -125,8 +124,8 @@ private:
                     // transport-drop reconnect.
                     if(e == io_error::would_block || e == io_error::message_too_large)
                         return;
-                    if(m_on_drop_cb && !m_lifecycle.torn_down && !m_lifecycle.closed_for_protocol_error)
-                        m_on_drop_cb();
+                    if(!m_lifecycle.torn_down && !m_lifecycle.closed_for_protocol_error)
+                        m_hooks.fire_transport_drop();
                 });
         m_channel.on_protocol_close([this](wire::close_cause cause) { m_teardown.protocol_close(cause); });
         if constexpr(requires(channel_type &c) { c.on_object([](const object_carrier &) {}); })

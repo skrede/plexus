@@ -1,5 +1,7 @@
 #include "test_routing_engine_asio_common.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 using namespace routing_asio_fixture;
@@ -50,8 +52,8 @@ TEST_CASE("routing over asio: one node dialing TWO peers near-simultaneously res
 
         // Per-slot sinks: B's bytes must reach the B-sink and C's the C-sink.
         std::vector<std::string> a_from_b, a_from_c;
-        a_to_b->on_message([&](std::string_view, std::span<const std::byte> d) { a_from_b.emplace_back(to_string(d)); });
-        a_to_c->on_message([&](std::string_view, std::span<const std::byte> d) { a_from_c.emplace_back(to_string(d)); });
+        plexus::testing::inspect(*a_to_b).hooks().on_message([&](std::string_view, std::span<const std::byte> d) { a_from_b.emplace_back(to_string(d)); });
+        plexus::testing::inspect(*a_to_c).hooks().on_message([&](std::string_view, std::span<const std::byte> d) { a_from_c.emplace_back(to_string(d)); });
 
         // Each remote files its sole accepted session under A's proven id.
         const auto inbound = make_id(0xA1);
@@ -135,8 +137,8 @@ TEST_CASE("routing over asio: a dial that completes OUT OF ORDER is correlated t
         REQUIRE(a_to_c != nullptr);
 
         std::vector<std::string> a_from_b, a_from_c;
-        a_to_b->on_message([&](std::string_view, std::span<const std::byte> d) { a_from_b.emplace_back(to_string(d)); });
-        a_to_c->on_message([&](std::string_view, std::span<const std::byte> d) { a_from_c.emplace_back(to_string(d)); });
+        plexus::testing::inspect(*a_to_b).hooks().on_message([&](std::string_view, std::span<const std::byte> d) { a_from_b.emplace_back(to_string(d)); });
+        plexus::testing::inspect(*a_to_c).hooks().on_message([&](std::string_view, std::span<const std::byte> d) { a_from_c.emplace_back(to_string(d)); });
 
         const auto inbound = make_id(0xA1);
         auto *b_in         = b.eng.session_for(inbound);

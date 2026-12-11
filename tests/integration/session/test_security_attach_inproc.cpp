@@ -27,6 +27,8 @@
 #include "plexus/wire/heartbeat.h"
 #include "plexus/wire/frame_codec.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <span>
@@ -185,8 +187,8 @@ std::vector<std::byte> psk_material(std::uint8_t seed, std::size_t len = 16)
 
 void observe(session &s, std::vector<security_event> &security, std::vector<lifecycle_event> &lifecycle, std::int32_t &installs, bool install)
 {
-    s.on_security([&security](const security_event &ev) { security.push_back(ev); });
-    s.on_lifecycle([&lifecycle](const lifecycle_event &ev) { lifecycle.push_back(ev); });
+    plexus::testing::inspect(s).hooks().on_security([&security](const security_event &ev) { security.push_back(ev); });
+    plexus::testing::inspect(s).hooks().on_lifecycle([&lifecycle](const lifecycle_event &ev) { lifecycle.push_back(ev); });
     if(install)
         s.on_install_security(
                 [&installs](const security_negotiation &)
@@ -551,8 +553,8 @@ TEST_CASE("io.security_attach an auth-only + datagram configuration is refused (
     // is engaged but NO install hook is wired — the auth-only datagram configuration.
     session responder{ctx, ex, make_cfg(0x08, &admit), k_long_timeout, messages, procedures, true, sink};
     responder.set_security_seam(&seam);
-    responder.on_security([&](const security_event &ev) { security.push_back(ev); });
-    responder.on_lifecycle([&](const lifecycle_event &ev) { lifecycle.push_back(ev); });
+    plexus::testing::inspect(responder).hooks().on_security([&](const security_event &ev) { security.push_back(ev); });
+    plexus::testing::inspect(responder).hooks().on_lifecycle([&](const lifecycle_event &ev) { lifecycle.push_back(ev); });
     responder.start();
 
     responder.on_receive(matched_request(0x07));

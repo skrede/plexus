@@ -15,6 +15,8 @@
 
 #include "plexus/node_id.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <span>
 #include <chrono>
 #include <memory>
@@ -103,9 +105,9 @@ inline void note_edge(session_end &end, plexus::io::lifecycle_edge edge)
 // incomplete session.
 inline void observe(session_end &end)
 {
-    end.live->on_lifecycle([&end](const plexus::io::lifecycle_event &e) { note_edge(end, e.edge); });
-    end.live->on_message([&end](std::string_view, std::span<const std::byte>) { fuzz_require(end.live->is_complete(), "on_message runs only on a complete session"); });
-    end.live->on_stamp_seen([&end](const plexus::node_id &) { fuzz_require(end.live->is_complete(), "on_stamp_seen runs only on a complete session"); });
+    plexus::testing::inspect(*end.live).hooks().on_lifecycle([&end](const plexus::io::lifecycle_event &e) { note_edge(end, e.edge); });
+    plexus::testing::inspect(*end.live).hooks().on_message([&end](std::string_view, std::span<const std::byte>) { fuzz_require(end.live->is_complete(), "on_message runs only on a complete session"); });
+    plexus::testing::inspect(*end.live).hooks().on_stamp_seen([&end](const plexus::node_id &) { fuzz_require(end.live->is_complete(), "on_stamp_seen runs only on a complete session"); });
 }
 
 // Two sessions stood up through the transport's listen/dial rendezvous: the dialed end is the requester and the

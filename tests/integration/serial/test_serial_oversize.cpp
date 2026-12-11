@@ -2,6 +2,8 @@
 
 #include "plexus/io/detail/drop_event.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <span>
@@ -61,7 +63,7 @@ struct serial_link
             , receiver_deliveries(0)
     {
         receiver_messages.declare("sized", plexus::topic_qos{});
-        receiver.on_message([this](std::string_view, std::span<const std::byte>) { ++receiver_deliveries; });
+        plexus::testing::inspect(receiver).hooks().on_message([this](std::string_view, std::span<const std::byte>) { ++receiver_deliveries; });
         receiver_ctx.channel->on_frame_dropped([this](wire::close_cause) { ++receiver_frame_drops; });
         sender_messages.on_drop([this](const pio::detail::drop_event &e) { sender_drops += (e.cause == pio::detail::drop_cause::oversize); });
     }

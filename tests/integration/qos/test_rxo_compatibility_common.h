@@ -30,6 +30,8 @@
 #include "plexus/policy.h"
 #include "plexus/topic_qos.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <span>
@@ -134,9 +136,9 @@ struct session_link
                     sub_ctx.node_name = "producer-node";
                     sub_ctx.peer_id   = make_cfg(0x01).self_id; // the producer's node_id
                     subscriber.emplace(sub_ctx, ex, make_cfg(0x02), k_long_timeout, sub_messages, sub_procedures, false, sink);
-                    subscriber->on_message([this](std::string_view, std::span<const std::byte> d) { received.emplace_back(to_string(d)); });
-                    subscriber->on_subscribe_refused([this](std::uint64_t, subscribe_status s) { refusals.push_back(s); });
-                    subscriber->on_subscribe_degraded([this](std::uint64_t, std::uint8_t bits) { degraded.push_back(bits); });
+                    plexus::testing::inspect(*subscriber).hooks().on_message([this](std::string_view, std::span<const std::byte> d) { received.emplace_back(to_string(d)); });
+                    plexus::testing::inspect(*subscriber).hooks().on_subscribe_refused([this](std::uint64_t, subscribe_status s) { refusals.push_back(s); });
+                    plexus::testing::inspect(*subscriber).hooks().on_subscribe_degraded([this](std::uint64_t, std::uint8_t bits) { degraded.push_back(bits); });
                     subscriber->start();
                 });
 

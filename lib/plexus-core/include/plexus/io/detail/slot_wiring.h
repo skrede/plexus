@@ -4,7 +4,9 @@
 #include "plexus/io/detail/drop_event.h"
 #include "plexus/io/detail/slot_state.h"
 #include "plexus/io/detail/slot_redial.h"
+#include "plexus/io/detail/session_hooks.h"
 #include "plexus/io/detail/slot_identity.h"
+#include "plexus/io/detail/engine_internal.h"
 
 #include "plexus/io/peer_kind.h"
 #include "plexus/io/endpoint_id.h"
@@ -49,12 +51,13 @@ public:
         handshake_fsm_config fsm_cfg = m_build.fsm_cfg;
         fsm_cfg.expected_peer_id     = expected_identity(m_state.record, inbound);
         m_state.session.emplace(m_state.record, m_build.executor, fsm_cfg, m_build.handshake_timeout, m_build.messages, m_build.procedures, inbound, m_build.logger);
-        m_redial.wire_drop(inbound);
-        wire_observer();
-        wire_admit_complete();
-        wire_frame_drops();
-        wire_message_route();
-        wire_object_route();
+        session_hooks &hooks = m_state.session->hooks(engine_internal_t{});
+        m_redial.wire_drop(hooks, inbound);
+        wire_observer(hooks);
+        wire_admit_complete(hooks);
+        wire_frame_drops(hooks);
+        wire_message_route(hooks);
+        wire_object_route(hooks);
         wire_security();
         if(scheme_is_best_effort(m_state.record.channel->remote_endpoint().scheme))
             m_state.session->set_subscribe_retry(m_build.subscribe_retry);
@@ -76,9 +79,9 @@ private:
         return r.peer_id;
     }
 
-    void wire_observer()
+    void wire_observer(session_hooks &hooks)
     {
-        m_state.session->on_lifecycle(
+        hooks.on_lifecycle(
                 [this](const lifecycle_event &ev)
                 {
                     m_redial.note_dial_connected(ev);
@@ -87,25 +90,25 @@ private:
                     m_identity.track_identity_claim(ev);
                     m_redial.note_dial_expired(ev);
                 });
-        wire_peer_notes();
-        m_state.session->on_security([&build = m_build](const security_event &ev) { build.session_observer.on_security(ev); });
+        wire_peer_notes(hooks);
+        hooks.on_security([&build = m_build](const security_event &ev) { build.session_observer.on_security(ev); });
     }
 
-    void wire_admit_complete()
+    void wire_admit_complete(session_hooks &hooks)
     {
-        m_state.session->on_admit_complete([this](const node_id &proven, peer_kind kind) { return m_identity.admit_complete(proven, kind); });
+        hooks.on_admit_complete([this](const node_id &proven, peer_kind kind) { return m_identity.admit_complete(proven, kind); });
     }
 
-    void wire_peer_notes()
+    void wire_peer_notes(session_hooks &hooks)
     {
-        m_state.session->on_stamp_seen(
+        hooks.on_stamp_seen(
                 [&build = m_build](const node_id &id)
                 {
                     if(build.on_stamp_seen)
                         build.on_stamp_seen(id);
                 });
         m_state.session->set_declines_relay(m_build.declines_relay);
-        m_state.session->on_decline_seen(
+        hooks.on_decline_seen(
                 [&build = m_build](const node_id &id, bool declines)
                 {
                     if(build.on_decline_seen)
@@ -113,9 +116,9 @@ private:
                 });
     }
 
-    void wire_frame_drops()
+    void wire_frame_drops(session_hooks &hooks)
     {
-        m_state.session->on_frame_dropped(
+        hooks.on_frame_dropped(
                 [&build = m_build](const drop_event &ev)
                 {
                     if(build.on_frame_dropped)
@@ -125,9 +128,9 @@ private:
 
     // Re-threaded on every reconnect rebuild: the per-session receive seam is lost on a rebuild,
     // the node-shared route is not.
-    void wire_message_route()
+    void wire_message_route(session_hooks &hooks)
     {
-        m_state.session->on_message_route(
+        hooks.on_message_route(
                 [&build = m_build](std::string_view fqn, std::span<const std::byte> data, const message_info &mi)
                 {
                     if(build.on_message)
@@ -135,9 +138,9 @@ private:
                 });
     }
 
-    void wire_object_route()
+    void wire_object_route(session_hooks &hooks)
     {
-        m_state.session->on_object_route(
+        hooks.on_object_route(
                 [&build = m_build](std::string_view fqn, const object_carrier &c)
                 {
                     if(build.on_object)

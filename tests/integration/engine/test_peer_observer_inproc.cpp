@@ -33,6 +33,8 @@
 #include "plexus/wire/subscribe.h"
 #include "plexus/wire/frame_codec.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <span>
@@ -373,7 +375,7 @@ TEST_CASE("inproc observer: on_peer_ready over the REAL loop, then the awaited p
         // fan-out (a never-firing ready would leave this empty).
         auto *a_to_b = net.a.session_for(net.id_b);
         std::vector<std::string> a_received;
-        a_to_b->on_message([&](std::string_view, std::span<const std::byte> d) { a_received.emplace_back(to_string(d)); });
+        plexus::testing::inspect(*a_to_b).hooks().on_message([&](std::string_view, std::span<const std::byte> d) { a_received.emplace_back(to_string(d)); });
 
         auto *b_inbound = net.b.session_for(net.id_a);
         REQUIRE(b_inbound != nullptr);

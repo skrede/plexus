@@ -30,6 +30,7 @@
 #include "plexus/policy.h"
 
 #include "plexus/testing/pump.h"
+#include "plexus/testing/inspect.h"
 #include "plexus/testing/platform.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -179,7 +180,7 @@ private:
                     // Route a transport DROP — not a clean close — to the driver through the
                     // session's production drop seam, set AFTER start() (start() owns the
                     // channel's on_error); a clean tear_down sets m_torn_down first.
-                    requester->on_transport_drop(
+                    plexus::testing::inspect(*requester).hooks().on_transport_drop(
                             [this]
                             {
                                 ++drops_seen;

@@ -24,6 +24,8 @@
 
 #include "plexus/policy.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <span>
@@ -176,8 +178,8 @@ struct session_link
                     resp_ctx.peer_id   = make_cfg(0x02, nullptr).self_id;
                     responder.emplace(resp_ctx, ex, make_cfg(0x01, resp_policy), k_long_timeout, resp_messages, resp_procedures, true, sink);
                     responder->set_security_seam(&resp_seam);
-                    responder->on_security([this](const security_event &ev) { resp_security.push_back(ev); });
-                    responder->on_lifecycle([this](const lifecycle_event &ev) { resp_lifecycle.push_back(ev); });
+                    plexus::testing::inspect(*responder).hooks().on_security([this](const security_event &ev) { resp_security.push_back(ev); });
+                    plexus::testing::inspect(*responder).hooks().on_lifecycle([this](const lifecycle_event &ev) { resp_lifecycle.push_back(ev); });
                     responder->on_install_security([](const security_negotiation &) { return true; });
                     responder->start();
                 });
@@ -189,8 +191,8 @@ struct session_link
                     req_ctx.peer_id   = make_cfg(0x01, nullptr).self_id;
                     requester.emplace(req_ctx, ex, make_cfg(0x02, req_policy), k_long_timeout, req_messages, req_procedures, false, sink);
                     requester->set_security_seam(&req_seam);
-                    requester->on_security([this](const security_event &ev) { req_security.push_back(ev); });
-                    requester->on_lifecycle([this](const lifecycle_event &ev) { req_lifecycle.push_back(ev); });
+                    plexus::testing::inspect(*requester).hooks().on_security([this](const security_event &ev) { req_security.push_back(ev); });
+                    plexus::testing::inspect(*requester).hooks().on_lifecycle([this](const lifecycle_event &ev) { req_lifecycle.push_back(ev); });
                     requester->on_install_security([](const security_negotiation &) { return true; });
                     requester->start();
                 });

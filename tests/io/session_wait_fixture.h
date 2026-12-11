@@ -27,6 +27,8 @@
 
 #include "plexus/node_id.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <span>
 #include <chrono>
 #include <memory>
@@ -123,8 +125,8 @@ struct accepted_session
         if(secured)
             secure();
         session->set_subscribe_retry(io::subscribe_retry_options{});
-        session->on_lifecycle([this](const io::lifecycle_event &e) { edges.push_back(e.edge); });
-        session->on_admit_complete([this](const node_id &, io::peer_kind) { return asked++ == 0 ? first : true; });
+        plexus::testing::inspect(*session).hooks().on_lifecycle([this](const io::lifecycle_event &e) { edges.push_back(e.edge); });
+        plexus::testing::inspect(*session).hooks().on_admit_complete([this](const node_id &, io::peer_kind) { return asked++ == 0 ? first : true; });
         session->start();
     }
 

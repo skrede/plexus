@@ -9,6 +9,8 @@
 
 #include "plexus/node_id.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <vector>
@@ -46,7 +48,7 @@ struct watched_acceptor : established_acceptor
             , edges_before(edges.size())
             , events()
     {
-        subject->on_security([this](const security_event &e) { events.push_back(e); });
+        plexus::testing::inspect(*subject).hooks().on_security([this](const security_event &e) { events.push_back(e); });
     }
 
     bool saw(lifecycle_edge edge) const

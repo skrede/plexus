@@ -151,15 +151,39 @@ public:
         return m_admit_complete_cb && !m_admit_complete_cb(peer, kind);
     }
 
-protected:
-    // Protected so the session deriving from this class lends them by reference to the parts that fire them.
+    void fire_transport_drop()
+    {
+        if(m_on_drop_cb)
+            m_on_drop_cb();
+    }
+
+    void fire_security(const security_event &ev)
+    {
+        if(m_on_security_cb)
+            m_on_security_cb(ev);
+    }
+
+    // The event is built only when a hook is set, since building it can allocate.
+    template<typename MakeEvent>
+    void fire_frame_dropped(MakeEvent &&make_event)
+    {
+        if(m_on_frame_dropped_cb)
+            m_on_frame_dropped_cb(make_event());
+    }
+
+    template<typename MakeEvent>
+    void fire_lifecycle(MakeEvent &&make_event)
+    {
+        if(m_on_lifecycle_cb)
+            m_on_lifecycle_cb(make_event());
+    }
+
+private:
     plexus::detail::move_only_function<void()> m_on_drop_cb;
+    plexus::detail::move_only_function<void(const node_id &)> m_on_stamp_seen_cb;
     plexus::detail::move_only_function<void(const security_event &)> m_on_security_cb;
     plexus::detail::move_only_function<void(const drop_event &)> m_on_frame_dropped_cb;
     plexus::detail::move_only_function<void(const lifecycle_event &)> m_on_lifecycle_cb;
-
-private:
-    plexus::detail::move_only_function<void(const node_id &)> m_on_stamp_seen_cb;
     plexus::detail::move_only_function<void(const node_id &, bool)> m_on_decline_seen_cb;
     plexus::detail::move_only_function<bool(const node_id &, peer_kind)> m_admit_complete_cb;
     plexus::detail::move_only_function<void(std::uint64_t, std::uint8_t)> m_on_subscribe_degraded_cb;

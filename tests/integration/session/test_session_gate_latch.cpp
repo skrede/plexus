@@ -6,6 +6,8 @@
 
 #include "plexus/io/detail/drop_event.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <span>
@@ -36,7 +38,7 @@ struct answered_dialer
             , ctx()
             , peer()
     {
-        dialer.subject->on_message([this](std::string_view, std::span<const std::byte> d) { received.emplace_back(to_string(d)); });
+        plexus::testing::inspect(*dialer.subject).hooks().on_message([this](std::string_view, std::span<const std::byte> d) { received.emplace_back(to_string(d)); });
     }
 
     void answer()

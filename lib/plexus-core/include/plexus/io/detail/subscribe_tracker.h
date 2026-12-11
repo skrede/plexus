@@ -40,11 +40,12 @@ class subscribe_tracker
     using channel_type = typename Policy::byte_channel_type;
 
 public:
-    subscribe_tracker(session_type &session, session_events<Policy> &events, session_establishment<Policy> &establishment, const bool &torn_down, session_timer<Policy> &timer,
-                      message_forwarder<Policy> &messages, peer_context<Policy> &ctx, channel_type &channel, log::logger &logger)
+    subscribe_tracker(session_type &session, session_hooks &hooks, session_events<Policy> &events, session_establishment<Policy> &establishment, const bool &torn_down,
+                      session_timer<Policy> &timer, message_forwarder<Policy> &messages, peer_context<Policy> &ctx, channel_type &channel, log::logger &logger)
             : m_armed(false)
             , m_redeclared(false)
             , m_logger(logger)
+            , m_hooks(hooks)
             , m_torn_down(torn_down)
             , m_session(session)
             , m_outstanding(0)
@@ -107,7 +108,7 @@ public:
             return;
         if(m_outstanding == 0)
             return m_logger.warn("plexus: subscribe_response with no outstanding match");
-        m_session.surface_subscribe_outcome(*resp);
+        m_hooks.surface_subscribe_outcome(*resp);
         if(!m_session.is_complete())
             return;
         note_offer(*resp);
@@ -121,6 +122,7 @@ private:
     bool m_armed;
     bool m_redeclared;
     log::logger &m_logger;
+    session_hooks &m_hooks;
     const bool &m_torn_down;
     session_type &m_session;
     std::uint16_t m_outstanding;
@@ -141,7 +143,7 @@ private:
     {
         m_events.report_drop(drop_cause::unacknowledged, entry.topic_hash);
         m_logger.warn("plexus: peer_session subscribe_unacknowledged");
-        m_session.surface_subscribe_outcome(wire::subscribe_response{.topic_hash = entry.topic_hash, .status = wire::subscribe_status::unacknowledged});
+        m_hooks.surface_subscribe_outcome(wire::subscribe_response{.topic_hash = entry.topic_hash, .status = wire::subscribe_status::unacknowledged});
         release();
     }
 

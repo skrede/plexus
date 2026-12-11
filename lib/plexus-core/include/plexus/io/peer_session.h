@@ -58,7 +58,7 @@ namespace plexus::io {
 
 template<typename Policy>
     requires plexus::Policy<Policy>
-class peer_session : public detail::session_hooks
+class peer_session
 {
 public:
     using channel_type  = typename Policy::byte_channel_type;
@@ -68,7 +68,8 @@ public:
 
     peer_session(peer_context<Policy> &ctx, executor_type executor, const handshake_fsm_config &fsm_cfg, std::chrono::nanoseconds handshake_timeout, message_forwarder<Policy> &messages,
                  procedure_forwarder<Policy> &procedures, bool is_inbound_bootstrap, log::logger &logger)
-            : m_logger(logger)
+            : m_hooks()
+            , m_logger(logger)
             , m_channel(*ctx.channel)
             , m_ctx(ctx)
             , m_fsm_cfg(fsm_cfg)
@@ -77,15 +78,15 @@ public:
             , m_sender(m_channel)
             , m_handshake_timeout(handshake_timeout)
             , m_lifecycle(executor)
-            , m_events(*this, m_lifecycle, ctx, m_channel, logger, m_on_frame_dropped_cb, m_on_lifecycle_cb, m_on_security_cb)
-            , m_delivery(*this, ctx, m_events, m_sender, messages, procedures, m_lifecycle.last_admitted, logger)
-            , m_handshake(*this, is_inbound_bootstrap, m_negotiator, m_fsm_cfg, m_sender, m_events, m_lifecycle.timer, m_handshake_timeout, m_lifecycle.torn_down,
+            , m_events(*this, m_hooks, m_lifecycle, ctx, m_channel, logger)
+            , m_delivery(*this, m_hooks, ctx, m_events, m_sender, messages, procedures, m_lifecycle.last_admitted, logger)
+            , m_handshake(*this, m_hooks, is_inbound_bootstrap, m_negotiator, m_fsm_cfg, m_sender, m_events, m_lifecycle.timer, m_handshake_timeout, m_lifecycle.torn_down,
                           m_lifecycle.session_id, ctx, m_channel, logger)
             , m_establishment(*this, m_lifecycle, m_events, m_handshake, m_negotiator, messages, ctx)
-            , m_subscribes(*this, m_events, m_establishment, m_lifecycle.torn_down, m_lifecycle.timer, messages, ctx, m_channel, logger)
-            , m_dispatch(*this, ctx, m_events, m_delivery, m_subscribes, m_handshake, messages, procedures, m_fsm_cfg, m_channel, logger)
+            , m_subscribes(*this, m_hooks, m_events, m_establishment, m_lifecycle.torn_down, m_lifecycle.timer, messages, ctx, m_channel, logger)
+            , m_dispatch(*this, m_hooks, ctx, m_events, m_delivery, m_subscribes, m_handshake, messages, procedures, m_fsm_cfg, m_channel, logger)
             , m_teardown(*this, m_lifecycle, m_events, m_handshake, m_subscribes, m_negotiator, messages, procedures, m_handshake_timeout, m_channel, logger)
-            , m_intake(*this, m_lifecycle, m_events, m_teardown, m_handshake, m_subscribes, m_dispatch, m_delivery, m_negotiator, m_channel, m_on_drop_cb)
+            , m_intake(*this, m_hooks, m_lifecycle, m_events, m_teardown, m_handshake, m_subscribes, m_dispatch, m_delivery, m_negotiator, m_channel)
             , m_declines_relay(false)
     {
     }
@@ -243,16 +244,6 @@ public:
         return m_lifecycle;
     }
 
-    detail::subscribe_tracker<Policy> &subscribes(plexus::detail::inspection_key) noexcept
-    {
-        return m_subscribes;
-    }
-
-    const detail::subscribe_tracker<Policy> &subscribes(plexus::detail::inspection_key) const noexcept
-    {
-        return m_subscribes;
-    }
-
     detail::inbound_delivery<Policy> &delivery(plexus::detail::inspection_key) noexcept
     {
         return m_delivery;
@@ -263,14 +254,14 @@ public:
         return m_delivery;
     }
 
-    detail::inbound_dispatch<Policy> &dispatch(plexus::detail::inspection_key) noexcept
+    detail::session_hooks &hooks(plexus::detail::inspection_key) noexcept
     {
-        return m_dispatch;
+        return m_hooks;
     }
 
-    const detail::inbound_dispatch<Policy> &dispatch(plexus::detail::inspection_key) const noexcept
+    const detail::session_hooks &hooks(plexus::detail::inspection_key) const noexcept
     {
-        return m_dispatch;
+        return m_hooks;
     }
 
     detail::handshake_driver<Policy> &handshake(plexus::detail::inspection_key) noexcept
@@ -283,24 +274,9 @@ public:
         return m_handshake;
     }
 
-    detail::session_events<Policy> &events(plexus::detail::inspection_key) noexcept
+    detail::session_hooks &hooks(detail::engine_internal_t) noexcept
     {
-        return m_events;
-    }
-
-    const detail::session_events<Policy> &events(plexus::detail::inspection_key) const noexcept
-    {
-        return m_events;
-    }
-
-    detail::control_sender<Policy> &sender(plexus::detail::inspection_key) noexcept
-    {
-        return m_sender;
-    }
-
-    const detail::control_sender<Policy> &sender(plexus::detail::inspection_key) const noexcept
-    {
-        return m_sender;
+        return m_hooks;
     }
 
     peer_kind kind(detail::engine_internal_t) const noexcept
@@ -344,6 +320,7 @@ public:
     }
 
 private:
+    detail::session_hooks m_hooks;
     log::logger &m_logger;
     channel_type &m_channel;
     peer_context<Policy> &m_ctx;

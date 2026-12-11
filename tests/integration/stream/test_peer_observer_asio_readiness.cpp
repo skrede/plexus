@@ -1,5 +1,7 @@
 #include "test_peer_observer_asio_common.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 using namespace observer_asio_fixture;
@@ -33,7 +35,7 @@ TEST_CASE("observer over asio: on_peer_ready over the REAL loop, then the awaite
         // A's per-session sink — proving the subscribe round-trip wired the fan-out.
         auto *a_to_b = a.eng.session_for(id_b);
         std::vector<std::string> a_received;
-        a_to_b->on_message([&](std::string_view, std::span<const std::byte> d) { a_received.emplace_back(to_string(d)); });
+        plexus::testing::inspect(*a_to_b).hooks().on_message([&](std::string_view, std::span<const std::byte> d) { a_received.emplace_back(to_string(d)); });
 
         auto *b_inbound = b.eng.session_for(make_id(0xA1));
         REQUIRE(b_inbound != nullptr);

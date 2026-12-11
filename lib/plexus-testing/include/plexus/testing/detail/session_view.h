@@ -11,13 +11,10 @@ template<typename Session>
 class session_view
 {
 public:
-    using subscribes_type = decltype(std::declval<Session &>().subscribes(std::declval<plexus::detail::inspection_key>()));
-    using delivery_type   = decltype(std::declval<Session &>().delivery(std::declval<plexus::detail::inspection_key>()));
-    using dispatch_type   = decltype(std::declval<Session &>().dispatch(std::declval<plexus::detail::inspection_key>()));
-    using handshake_type  = decltype(std::declval<Session &>().handshake(std::declval<plexus::detail::inspection_key>()));
-    using lifecycle_type  = decltype(std::declval<Session &>().lifecycle(std::declval<plexus::detail::inspection_key>()));
-    using events_type     = decltype(std::declval<Session &>().events(std::declval<plexus::detail::inspection_key>()));
-    using sender_type     = decltype(std::declval<Session &>().sender(std::declval<plexus::detail::inspection_key>()));
+    using delivery_type  = decltype(std::declval<Session &>().delivery(std::declval<plexus::detail::inspection_key>()));
+    using handshake_type = decltype(std::declval<Session &>().handshake(std::declval<plexus::detail::inspection_key>()));
+    using lifecycle_type = decltype(std::declval<Session &>().lifecycle(std::declval<plexus::detail::inspection_key>()));
+    using hooks_type     = decltype(std::declval<Session &>().hooks(std::declval<plexus::detail::inspection_key>()));
 
     session_view(Session &session, plexus::detail::inspection_key key) noexcept
             : m_session(session)
@@ -25,19 +22,9 @@ public:
     {
     }
 
-    subscribes_type subscribes() const noexcept
-    {
-        return m_session.subscribes(m_key);
-    }
-
     delivery_type delivery() const noexcept
     {
         return m_session.delivery(m_key);
-    }
-
-    dispatch_type dispatch() const noexcept
-    {
-        return m_session.dispatch(m_key);
     }
 
     handshake_type handshake() const noexcept
@@ -50,14 +37,9 @@ public:
         return m_session.lifecycle(m_key);
     }
 
-    events_type events() const noexcept
+    hooks_type hooks() const noexcept
     {
-        return m_session.events(m_key);
-    }
-
-    sender_type sender() const noexcept
-    {
-        return m_session.sender(m_key);
+        return m_session.hooks(m_key);
     }
 
 private:

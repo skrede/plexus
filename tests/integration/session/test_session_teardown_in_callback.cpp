@@ -11,6 +11,8 @@
 
 #include "plexus/node_id.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <span>
@@ -64,7 +66,7 @@ struct teardown_acceptor : established_acceptor
 
     void tear_down_on_message()
     {
-        subject->on_message([this](std::string_view, std::span<const std::byte>) { subject->tear_down(); });
+        plexus::testing::inspect(*subject).hooks().on_message([this](std::string_view, std::span<const std::byte>) { subject->tear_down(); });
     }
 
     void count_companion_events(std::uint32_t tear_down_on = 0)
@@ -125,8 +127,8 @@ TEST_CASE("session teardown: a message callback that tears the session down stop
 TEST_CASE("session teardown: a stamp callback that tears the session down stops the decline callback", "[integration][session_teardown]")
 {
     teardown_acceptor f;
-    f.subject->on_stamp_seen([&f](const plexus::node_id &) { f.subject->tear_down(); });
-    f.subject->on_decline_seen([&f](const plexus::node_id &, bool) { ++f.declines; });
+    plexus::testing::inspect(*f.subject).hooks().on_stamp_seen([&f](const plexus::node_id &) { f.subject->tear_down(); });
+    plexus::testing::inspect(*f.subject).hooks().on_decline_seen([&f](const plexus::node_id &, bool) { ++f.declines; });
 
     f.inject(frame_for(wire::msg_type::heartbeat));
 
@@ -140,7 +142,7 @@ TEST_CASE("session teardown: a degraded subscribe callback that tears the sessio
     f.count_companion_events();
     f.subject->subscribe(k_topic);
     f.settle();
-    f.subject->on_subscribe_degraded([&f](std::uint64_t, std::uint8_t) { f.subject->tear_down(); });
+    plexus::testing::inspect(*f.subject).hooks().on_subscribe_degraded([&f](std::uint64_t, std::uint8_t) { f.subject->tear_down(); });
 
     f.inject(subscribe_response_frame(wire::subscribe_status::subscribed_degraded));
 

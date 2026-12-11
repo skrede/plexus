@@ -2,6 +2,8 @@
 
 #include "plexus/io/lifecycle_event.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <chrono>
@@ -30,7 +32,7 @@ TEST_CASE("serial listen: a link whose dialer has not spoken stays open past the
     serial_session requester{req_ctx, io, make_cfg(0x02), k_long_timeout, req_messages, req_procedures, false, sink};
     serial_session responder{resp_ctx, io, make_cfg(0x01), k_window, resp_messages, resp_procedures, true, sink};
     std::int32_t edges = 0;
-    responder.on_lifecycle([&edges](const pio::lifecycle_event &) { ++edges; });
+    plexus::testing::inspect(responder).hooks().on_lifecycle([&edges](const pio::lifecycle_event &) { ++edges; });
     responder.start();
     settle(io, k_window * 3);
 

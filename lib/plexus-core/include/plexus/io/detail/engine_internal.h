@@ -17,6 +17,9 @@ class routing_engine;
 namespace plexus::io::detail {
 
 template<typename Policy, typename Transport, typename Clock>
+class slot_wiring;
+
+template<typename Policy, typename Transport, typename Clock>
 class slot_identity;
 
 template<typename Policy>
@@ -32,6 +35,9 @@ class subscribe_retry;
 class engine_internal_t
 {
     engine_internal_t() = default;
+
+    template<typename Policy, typename Transport, typename Clock>
+    friend class slot_wiring;
 
     template<typename Policy, typename Transport, typename Clock>
     friend class slot_identity;

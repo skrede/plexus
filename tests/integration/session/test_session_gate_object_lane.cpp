@@ -67,8 +67,8 @@ void hand_object(lone_session &f, counted_slot &held)
 
 void watch(lone_session &f, object_probe &probe)
 {
-    f.subject->on_object_route([&probe](std::string_view fqn, const object_carrier &) { probe.routed.emplace_back(fqn); });
-    f.subject->on_frame_dropped([&probe](const drop_event &e) { probe.drops.push_back(e); });
+    plexus::testing::inspect(*f.subject).hooks().on_object_route([&probe](std::string_view fqn, const object_carrier &) { probe.routed.emplace_back(fqn); });
+    plexus::testing::inspect(*f.subject).hooks().on_frame_dropped([&probe](const drop_event &e) { probe.drops.push_back(e); });
 }
 
 void check_refused(const object_probe &probe, const counted_slot &held)

@@ -26,6 +26,8 @@
 
 #include "plexus/node_id.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <span>
@@ -112,7 +114,7 @@ TEST_CASE("envelope gate: an oversized forwarded frame drops-with-count at the s
         // The narrow peer resolves the relayed topic so a delivered forwarded frame is observable.
         peer_messages.declare("gated", plexus::topic_qos{});
         std::size_t peer_deliveries = 0;
-        peer.on_message([&](std::string_view, std::span<const std::byte>) { ++peer_deliveries; });
+        plexus::testing::inspect(peer).hooks().on_message([&](std::string_view, std::span<const std::byte>) { ++peer_deliveries; });
 
         // The splice's drop-with-count surfaces as an append-only drop_event row carrying the cause.
         std::size_t oversize_drops = 0;

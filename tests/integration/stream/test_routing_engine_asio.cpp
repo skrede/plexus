@@ -1,5 +1,7 @@
 #include "test_routing_engine_asio_common.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 using namespace routing_asio_fixture;
@@ -60,7 +62,7 @@ TEST_CASE("routing over asio: a demand subscribe carries a real published messag
         auto *a_to_b = a.eng.session_for(id_b);
         REQUIRE(a_to_b != nullptr);
         std::vector<std::string> a_received;
-        a_to_b->on_message([&](std::string_view, std::span<const std::byte> d) { a_received.emplace_back(to_string(d)); });
+        plexus::testing::inspect(*a_to_b).hooks().on_message([&](std::string_view, std::span<const std::byte> d) { a_received.emplace_back(to_string(d)); });
 
         const auto inbound = make_id(0xA1);
         auto *b_inbound    = b.eng.session_for(inbound);

@@ -2,6 +2,7 @@
 #define HPP_GUARD_PLEXUS_IO_DETAIL_INBOUND_DELIVERY_H
 
 #include "plexus/io/detail/drop_event.h"
+#include "plexus/io/detail/session_hooks.h"
 #include "plexus/io/detail/control_sender.h"
 #include "plexus/io/detail/session_events.h"
 #include "plexus/io/detail/topic_delivery.h"
@@ -49,9 +50,10 @@ class inbound_delivery
     using rpc_peer_type = typename procedure_forwarder<Policy>::peer;
 
 public:
-    inbound_delivery(session_type &session, peer_context<Policy> &ctx, session_events<Policy> &events, control_sender<Policy> &sender, message_forwarder<Policy> &messages,
-                     procedure_forwarder<Policy> &procedures, time_point &last_admitted, log::logger &logger)
+    inbound_delivery(session_type &session, session_hooks &hooks, peer_context<Policy> &ctx, session_events<Policy> &events, control_sender<Policy> &sender,
+                     message_forwarder<Policy> &messages, procedure_forwarder<Policy> &procedures, time_point &last_admitted, log::logger &logger)
             : m_logger(logger)
+            , m_hooks(hooks)
             , m_session(session)
             , m_msg_peer{*ctx.channel, ctx.node_name}
             , m_rpc_peer{*ctx.channel, ctx.node_name}
@@ -95,7 +97,7 @@ public:
     deliver_verdict deliver_data(const wire::frame_header &hdr, std::span<const std::byte> inner)
     {
         const bool has_source_identity = (hdr.flags & wire::k_flag_source_identity) != 0;
-        const deliver_outcome outcome  = m_session.template deliver_to_sink<deliver_outcome>(
+        const deliver_outcome outcome  = m_hooks.deliver_to_sink<deliver_outcome>(
                 [&] { return stamp(hdr); }, [&](const message_info &info, auto &&sink)
                 { return m_messages.deliver_demanded(m_msg_peer, sequence_gating::gated, inner, info, m_ctx.peer_id, has_source_identity, sink); });
         if(outcome.verdict == deliver_verdict::unsolicited)
@@ -111,9 +113,9 @@ public:
     bool deliver_relayed(const wire::frame_header &hdr, std::span<const std::byte> inner, const node_id &source)
     {
         const bool has_source_identity = (hdr.flags & wire::k_flag_source_identity) != 0;
-        const deliver_outcome outcome  = m_session.template deliver_to_sink<deliver_outcome>(
-                [&] { return stamp(hdr); }, [&](const message_info &info, auto &&sink)
-                { return m_messages.deliver_demanded(m_msg_peer, sequence_gating::ungated, inner, info, source, has_source_identity, sink); });
+        const deliver_outcome outcome =
+                m_hooks.deliver_to_sink<deliver_outcome>([&] { return stamp(hdr); }, [&](const message_info &info, auto &&sink)
+                                                         { return m_messages.deliver_demanded(m_msg_peer, sequence_gating::ungated, inner, info, source, has_source_identity, sink); });
         if(outcome.verdict == deliver_verdict::unsolicited)
             note_unsolicited(outcome.topic_hash);
         return outcome.verdict != deliver_verdict::undecodable;
@@ -147,12 +149,13 @@ public:
             m_logger.warn("plexus: peer_session object_topic_unknown");
             return release(c);
         }
-        m_session.fire_object_route(fqn, c);
+        m_hooks.fire_object_route(fqn, c);
         release(c);
     }
 
 private:
     log::logger &m_logger;
+    session_hooks &m_hooks;
     session_type &m_session;
     msg_peer_type m_msg_peer;
     rpc_peer_type m_rpc_peer;

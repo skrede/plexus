@@ -25,6 +25,8 @@
 
 #include "plexus/node_id.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <span>
 #include <chrono>
 #include <memory>
@@ -153,9 +155,9 @@ struct psk_role_end
         s->set_security_seam(&seam);
         s->set_attach_entropy(counter_rand(rand_seed));
         s->set_attach_prover(attach_prover{key, real_keyed_hmac()});
-        s->on_security([this](const security_event &ev) { security.push_back(ev); });
-        s->on_lifecycle([this](const lifecycle_event &ev) { lifecycle.push_back(ev); });
-        s->on_stamp_seen([this](const plexus::node_id &) { ++stamps; });
+        plexus::testing::inspect(*s).hooks().on_security([this](const security_event &ev) { security.push_back(ev); });
+        plexus::testing::inspect(*s).hooks().on_lifecycle([this](const lifecycle_event &ev) { lifecycle.push_back(ev); });
+        plexus::testing::inspect(*s).hooks().on_stamp_seen([this](const plexus::node_id &) { ++stamps; });
         s->on_install_security(
                 [this](const security_negotiation &)
                 {

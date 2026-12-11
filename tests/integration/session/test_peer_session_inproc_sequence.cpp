@@ -8,6 +8,8 @@
 #include "plexus/wire/topic_hash.h"
 #include "plexus/wire/frame_codec.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <string>
@@ -48,7 +50,7 @@ struct demanded_link
         l.drive();
         REQUIRE(l.resp_messages.attach(l.responder->msg_peer(), "topic"));
         l.drive();
-        l.responder->on_frame_dropped(
+        plexus::testing::inspect(*l.responder).hooks().on_frame_dropped(
                 [this](const drop_event &e)
                 {
                     if(e.cause == drop_cause::replay)

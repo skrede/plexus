@@ -16,6 +16,7 @@
 #include "plexus/policy.h"
 
 #include "plexus/testing/pump.h"
+#include "plexus/testing/inspect.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -102,7 +103,7 @@ struct dial_tcp_link
                     resp_ctx.channel   = std::move(ch);
                     resp_ctx.node_name = "requester-node";
                     responder.emplace(resp_ctx, io, make_cfg(0x01), timeout, resp_messages, resp_procedures, true, sink);
-                    responder->on_message([this](std::string_view, std::span<const std::byte> d) { resp_received.emplace_back(to_string(d)); });
+                    plexus::testing::inspect(*responder).hooks().on_message([this](std::string_view, std::span<const std::byte> d) { resp_received.emplace_back(to_string(d)); });
                     responder->start();
                 });
         transport.on_dialed(
@@ -111,7 +112,7 @@ struct dial_tcp_link
                     req_ctx.channel   = std::move(ch);
                     req_ctx.node_name = "responder-node";
                     requester.emplace(req_ctx, io, make_cfg(0x02), timeout, req_messages, req_procedures, false, sink);
-                    requester->on_message([this](std::string_view, std::span<const std::byte> d) { req_received.emplace_back(to_string(d)); });
+                    plexus::testing::inspect(*requester).hooks().on_message([this](std::string_view, std::span<const std::byte> d) { req_received.emplace_back(to_string(d)); });
                     requester->start();
                 });
 

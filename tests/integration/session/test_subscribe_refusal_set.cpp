@@ -9,6 +9,8 @@
 #include "plexus/wire/subscribe.h"
 #include "plexus/wire/topic_hash.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <vector>
@@ -61,8 +63,8 @@ struct subscribing_acceptor : pre_handshake_acceptor
 private:
     void record_outcomes()
     {
-        subject->on_subscribe_refused([this](std::uint64_t, wire::subscribe_status status) { refused.push_back(status); });
-        subject->on_subscribe_degraded([this](std::uint64_t, std::uint8_t) { ++degraded; });
+        plexus::testing::inspect(*subject).hooks().on_subscribe_refused([this](std::uint64_t, wire::subscribe_status status) { refused.push_back(status); });
+        plexus::testing::inspect(*subject).hooks().on_subscribe_degraded([this](std::uint64_t, std::uint8_t) { ++degraded; });
         plexus::io::detail::companion_hooks<inproc_channel<>> hooks;
         hooks.event_cb = [this](auto &&...) { ++companion_events; };
         messages.on_companion(std::move(hooks));

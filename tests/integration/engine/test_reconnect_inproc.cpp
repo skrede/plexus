@@ -32,6 +32,7 @@
 
 #include "support/alloc_counter.h"
 
+#include "plexus/testing/inspect.h"
 #include "plexus/testing/inline_verbs.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -331,7 +332,7 @@ private:
         ctx.channel   = std::move(ch);
         ctx.node_name = accepted ? "requester-node" : "responder-node";
         s.emplace(ctx, ex, make_cfg(accepted ? 0x01 : 0x02), k_long_timeout, m, p, accepted, sink);
-        s->on_message([&received](std::string_view, std::span<const std::byte> d) { received.emplace_back(to_string(d)); });
+        plexus::testing::inspect(*s).hooks().on_message([&received](std::string_view, std::span<const std::byte> d) { received.emplace_back(to_string(d)); });
         s->start();
     }
 };

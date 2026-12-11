@@ -35,6 +35,8 @@
 #include "plexus/policy.h"
 #include "plexus/executor_verbs.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <span>
@@ -366,7 +368,7 @@ TEST_CASE("multipeer inproc: a reconnected peer's previous-epoch straggler is dr
         const auto dead_local = a_to_p->session_id();
 
         std::vector<std::string> a_received;
-        a_to_p->on_message([&](std::string_view, std::span<const std::byte> d) { a_received.emplace_back(std::string{reinterpret_cast<const char *>(d.data()), d.size()}); });
+        plexus::testing::inspect(*a_to_p).hooks().on_message([&](std::string_view, std::span<const std::byte> d) { a_received.emplace_back(std::string{reinterpret_cast<const char *>(d.data()), d.size()}); });
 
         net.drop_peer(0);
         net.drive(); // process the real drop: slot 0's driver arms its backoff
@@ -378,7 +380,7 @@ TEST_CASE("multipeer inproc: a reconnected peer's previous-epoch straggler is dr
         // Re-wire the sink on the reconnected slot-0 session and latch the live PEER
         // epoch with a real publish from the peer's reconnected inbound session. The
         // gate compares an incoming frame's session_id against THIS latched peer epoch.
-        a_to_p->on_message([&](std::string_view, std::span<const std::byte> d) { a_received.emplace_back(std::string{reinterpret_cast<const char *>(d.data()), d.size()}); });
+        plexus::testing::inspect(*a_to_p).hooks().on_message([&](std::string_view, std::span<const std::byte> d) { a_received.emplace_back(std::string{reinterpret_cast<const char *>(d.data()), d.size()}); });
         auto *p_inbound = p.eng.session_for(make_id(0xA1));
         REQUIRE(p_inbound != nullptr);
         const auto live_epoch = p_inbound->session_id();

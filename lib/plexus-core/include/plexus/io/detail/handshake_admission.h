@@ -2,6 +2,7 @@
 #define HPP_GUARD_PLEXUS_IO_DETAIL_HANDSHAKE_ADMISSION_H
 
 #include "plexus/io/detail/warn_line.h"
+#include "plexus/io/detail/session_hooks.h"
 #include "plexus/io/detail/session_timer.h"
 #include "plexus/io/detail/engine_internal.h"
 #include "plexus/io/detail/handshake_replies.h"
@@ -39,11 +40,12 @@ class handshake_admission
     using channel_type = typename Policy::byte_channel_type;
 
 public:
-    handshake_admission(session_type &session, bool is_inbound_bootstrap, const handshake_fsm &fsm, handshake_replies<Policy> &replies, attach_negotiator<Policy> &negotiator,
-                        session_timer<Policy> &timer, const std::chrono::nanoseconds &timeout, const bool &torn_down, std::uint64_t &session_id, peer_context<Policy> &ctx,
-                        channel_type &channel, log::logger &logger)
+    handshake_admission(session_type &session, session_hooks &hooks, bool is_inbound_bootstrap, const handshake_fsm &fsm, handshake_replies<Policy> &replies,
+                        attach_negotiator<Policy> &negotiator, session_timer<Policy> &timer, const std::chrono::nanoseconds &timeout, const bool &torn_down, std::uint64_t &session_id,
+                        peer_context<Policy> &ctx, channel_type &channel, log::logger &logger)
             : m_logger(logger)
             , m_key_unconfirmed(false)
+            , m_hooks(hooks)
             , m_torn_down(torn_down)
             , m_channel(channel)
             , m_session(session)
@@ -94,7 +96,7 @@ public:
             return;
         m_key_unconfirmed = false;
         m_timer.cancel();
-        if(m_session.admit_refused(m_session.peer_identity(), kind()))
+        if(m_hooks.admit_refused(m_session.peer_identity(), kind()))
             return m_session.demote_loser(engine_internal_t{});
         m_session.establish(engine_internal_t{});
     }
@@ -102,6 +104,7 @@ public:
 private:
     log::logger &m_logger;
     bool m_key_unconfirmed;
+    session_hooks &m_hooks;
     const bool &m_torn_down;
     channel_type &m_channel;
     session_type &m_session;
@@ -125,7 +128,7 @@ private:
     void admit()
     {
         const bool held = m_negotiator.engaged() && kind() == peer_kind::accepted;
-        if(!held && m_session.admit_refused(m_session.peer_identity(), kind()))
+        if(!held && m_hooks.admit_refused(m_session.peer_identity(), kind()))
             return m_session.demote_loser(engine_internal_t{});
         if(const install_result result = m_negotiator.install_on_accept(channel_is_self_securing()); result != install_result::installed)
             return result == install_result::no_hook ? m_replies.refuse_posture() : m_replies.refuse_degraded();

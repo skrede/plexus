@@ -1,5 +1,7 @@
 #include "test_peer_session_inproc_common.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 using namespace peer_session_inproc_fixture;
@@ -20,7 +22,7 @@ TEST_CASE("inproc peer_session: the opt-in 3-arg callback delivers a message_inf
         // register it on the responder so the published frame's metadata reaches it.
         plexus::io::message_info got{};
         bool got_one = false;
-        l.responder->on_message_with_info(
+        plexus::testing::inspect(*l.responder).hooks().on_message_with_info(
                 [&](std::string_view, std::span<const std::byte> d, const plexus::io::message_info &mi)
                 {
                     got     = mi;
@@ -69,7 +71,7 @@ TEST_CASE("inproc peer_session: a source-identity publish populates message_info
 
         plexus::io::message_info got{};
         bool got_one = false;
-        l.requester->on_message_with_info(
+        plexus::testing::inspect(*l.requester).hooks().on_message_with_info(
                 [&](std::string_view, std::span<const std::byte> d, const plexus::io::message_info &mi)
                 {
                     got     = mi;

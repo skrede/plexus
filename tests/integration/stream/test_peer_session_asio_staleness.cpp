@@ -1,5 +1,7 @@
 #include "test_peer_session_asio_common.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 using namespace peer_session_asio_fixture;
@@ -20,7 +22,7 @@ TEST_CASE("asio peer_session: the 3-arg callback reports NON-intra-process local
 
         plexus::io::message_info got{};
         bool got_one = false;
-        l.responder->on_message_with_info(
+        plexus::testing::inspect(*l.responder).hooks().on_message_with_info(
                 [&](std::string_view, std::span<const std::byte> d, const plexus::io::message_info &mi)
                 {
                     got     = mi;

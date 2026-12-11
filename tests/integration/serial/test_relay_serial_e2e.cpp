@@ -20,6 +20,8 @@
 
 #include "plexus/node_id.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <span>
@@ -104,7 +106,7 @@ TEST_CASE("a relay lifts a serial-attached origin's real-wire declaration into a
 
         // Killing the origin drops the live serial path: the relay withdraws the origin downstream.
         std::optional<std::vector<std::byte>> withdrawn;
-        relay.on_transport_drop([&] { emitter.withdraw(origin_id, [&](const wire::peer_report &pr) { withdrawn = wire::encode_peer_report(pr); }); });
+        plexus::testing::inspect(relay).hooks().on_transport_drop([&] { emitter.withdraw(origin_id, [&](const wire::peer_report &pr) { withdrawn = wire::encode_peer_report(pr); }); });
         origin_ctx.channel->close();
         plexus::testing::pump_until(io, [&] { return withdrawn.has_value(); }, k_pump_bound);
         REQUIRE(withdrawn.has_value());

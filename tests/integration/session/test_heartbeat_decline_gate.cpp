@@ -17,6 +17,8 @@
 
 #include "plexus/node_id.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <span>
@@ -91,7 +93,7 @@ TEST_CASE("heartbeat_decline_gate: a pre-handshake decline heartbeat does not mu
     REQUIRE_FALSE(link.responder->is_complete());
 
     std::vector<std::pair<node_id, bool>> declines;
-    link.responder->on_decline_seen([&](const node_id &id, bool declining) { declines.emplace_back(id, declining); });
+    plexus::testing::inspect(*link.responder).hooks().on_decline_seen([&](const node_id &id, bool declining) { declines.emplace_back(id, declining); });
 
     link.responder->inject_receive(heartbeat_decline_frame());
     link.ex.drain();
@@ -107,7 +109,7 @@ TEST_CASE("heartbeat_decline_gate: a decline heartbeat on a completed session is
     REQUIRE(link.responder->is_complete());
 
     std::vector<std::pair<node_id, bool>> declines;
-    link.responder->on_decline_seen([&](const node_id &id, bool declining) { declines.emplace_back(id, declining); });
+    plexus::testing::inspect(*link.responder).hooks().on_decline_seen([&](const node_id &id, bool declining) { declines.emplace_back(id, declining); });
 
     link.responder->inject_receive(heartbeat_decline_frame());
     link.drive();

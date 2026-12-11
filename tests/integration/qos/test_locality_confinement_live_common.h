@@ -4,6 +4,7 @@
 #include "test_locality_confinement_common.h"
 
 #include "plexus/testing/pump.h"
+#include "plexus/testing/inspect.h"
 #include "plexus/testing/platform.h"
 
 #ifdef PLEXUS_HAVE_ASIO_MUX
@@ -74,7 +75,7 @@ struct live_link
                     sub_ctx.channel   = std::move(ch);
                     sub_ctx.node_name = "publisher-node";
                     subscriber.emplace(sub_ctx, io, make_cfg(0x01), std::chrono::hours(1), sub_messages, sub_procedures, true, sink);
-                    subscriber->on_message([this](std::string_view, std::span<const std::byte> d) { received.emplace_back(reinterpret_cast<const char *>(d.data()), d.size()); });
+                    plexus::testing::inspect(*subscriber).hooks().on_message([this](std::string_view, std::span<const std::byte> d) { received.emplace_back(reinterpret_cast<const char *>(d.data()), d.size()); });
                     subscriber->start();
                 });
         transport.on_dialed(

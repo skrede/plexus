@@ -3,6 +3,7 @@
 
 #include "plexus/io/detail/warn_line.h"
 #include "plexus/io/detail/drop_event.h"
+#include "plexus/io/detail/session_hooks.h"
 #include "plexus/io/detail/engine_internal.h"
 #include "plexus/io/detail/session_lifecycle.h"
 
@@ -19,8 +20,6 @@
 
 #include "plexus/policy.h"
 #include "plexus/node_id.h"
-
-#include "plexus/detail/compat.h"
 
 #include <string>
 #include <cstdint>
@@ -43,18 +42,14 @@ class session_events
     using clock_type   = typename session_lifecycle<Policy>::clock_type;
 
 public:
-    session_events(session_type &session, session_lifecycle<Policy> &lifecycle, peer_context<Policy> &ctx, channel_type &channel, log::logger &logger,
-                   plexus::detail::move_only_function<void(const drop_event &)> &on_frame_dropped, plexus::detail::move_only_function<void(const lifecycle_event &)> &on_lifecycle,
-                   plexus::detail::move_only_function<void(const security_event &)> &on_security)
+    session_events(session_type &session, session_hooks &hooks, session_lifecycle<Policy> &lifecycle, peer_context<Policy> &ctx, channel_type &channel, log::logger &logger)
             : m_logger(logger)
+            , m_hooks(hooks)
             , m_channel(channel)
             , m_session(session)
             , m_ctx(ctx)
             , m_lifecycle(lifecycle)
             , m_malformed_warning(k_malformed_warning_interval)
-            , m_on_security_cb(on_security)
-            , m_on_frame_dropped_cb(on_frame_dropped)
-            , m_on_lifecycle_cb(on_lifecycle)
     {
     }
 
@@ -63,8 +58,7 @@ public:
 
     void report_drop(drop_cause cause, std::uint64_t topic_hash = 0)
     {
-        if(m_on_frame_dropped_cb)
-            m_on_frame_dropped_cb(drop_event{cause, tier_of(m_channel.remote_endpoint().scheme), 0, topic_hash, m_ctx.peer_id, 1});
+        m_hooks.fire_frame_dropped([&] { return drop_event{cause, tier_of(m_channel.remote_endpoint().scheme), 0, topic_hash, m_ctx.peer_id, 1}; });
     }
 
     void report_malformed()
@@ -73,36 +67,35 @@ public:
         m_malformed_warning.note(m_logger, "plexus: peer_session malformed_frame", clock_type::now());
     }
 
-    // An accepted session's slot key is provisional until its identity is proven, so its rejected edge names the
-    // identity the handshake recorded instead, which is node_id{} for every refusal before completion.
     void fire_lifecycle(lifecycle_edge edge, handshake_outcome reason = handshake_outcome::none)
     {
-        if(!m_on_lifecycle_cb)
-            return;
-        const disconnect_cause cause = edge == lifecycle_edge::disconnected ? m_lifecycle.disconnect_cause : disconnect_cause::unspecified;
-        if(edge != lifecycle_edge::rejected || m_session.kind(engine_internal_t{}) == peer_kind::dialed)
-            return m_on_lifecycle_cb(lifecycle_event{edge, m_ctx.peer_id, m_ctx.node_name, m_session.kind(engine_internal_t{}), reason, cause});
-        const node_id &proven = m_session.peer_identity();
-        m_on_lifecycle_cb(lifecycle_event{edge, proven, proven == node_id{} ? std::string{} : node_name_of(proven), peer_kind::accepted, reason, cause});
+        m_hooks.fire_lifecycle([&] { return lifecycle_of(edge, reason); });
     }
 
     void fire_security(security_kind kind, security_cause cause = security_cause::none)
     {
-        if(!m_on_security_cb)
-            return;
-        m_on_security_cb(security_event{kind, m_ctx.peer_id, cause});
+        m_hooks.fire_security(security_event{kind, m_ctx.peer_id, cause});
     }
 
 private:
     log::logger &m_logger;
+    session_hooks &m_hooks;
     channel_type &m_channel;
     session_type &m_session;
     peer_context<Policy> &m_ctx;
     session_lifecycle<Policy> &m_lifecycle;
     rate_limited_warning<clock_type> m_malformed_warning;
-    plexus::detail::move_only_function<void(const security_event &)> &m_on_security_cb;
-    plexus::detail::move_only_function<void(const drop_event &)> &m_on_frame_dropped_cb;
-    plexus::detail::move_only_function<void(const lifecycle_event &)> &m_on_lifecycle_cb;
+
+    // An accepted session's slot key is provisional until its identity is proven, so its rejected edge names the
+    // identity the handshake recorded instead, which is node_id{} for every refusal before completion.
+    lifecycle_event lifecycle_of(lifecycle_edge edge, handshake_outcome reason) const
+    {
+        const disconnect_cause cause = edge == lifecycle_edge::disconnected ? m_lifecycle.disconnect_cause : disconnect_cause::unspecified;
+        if(edge != lifecycle_edge::rejected || m_session.kind(engine_internal_t{}) == peer_kind::dialed)
+            return lifecycle_event{edge, m_ctx.peer_id, m_ctx.node_name, m_session.kind(engine_internal_t{}), reason, cause};
+        const node_id &proven = m_session.peer_identity();
+        return lifecycle_event{edge, proven, proven == node_id{} ? std::string{} : node_name_of(proven), peer_kind::accepted, reason, cause};
+    }
 };
 
 }

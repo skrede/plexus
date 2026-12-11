@@ -21,6 +21,8 @@
 #include "plexus/node_id.h"
 #include "plexus/topic_qos.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <span>
 #include <array>
 #include <memory>
@@ -148,10 +150,10 @@ private:
         ctx.node_name = "peer-node";
         ctx.peer_id   = make_cfg(accepted ? 0x02 : 0x01).self_id;
         subject.emplace(ctx, ex, self, k_long_timeout, messages, procedures, accepted, sink);
-        subject->on_message([this](std::string_view, std::span<const std::byte>) { ++fx.messages; });
-        subject->on_stamp_seen([this](const plexus::node_id &) { ++fx.stamps; });
-        subject->on_lifecycle([this](const plexus::io::lifecycle_event &e) { edges.push_back(e.edge); });
-        subject->on_frame_dropped([this](const plexus::io::detail::drop_event &e) { fx.drops.push_back(e.cause); });
+        plexus::testing::inspect(*subject).hooks().on_message([this](std::string_view, std::span<const std::byte>) { ++fx.messages; });
+        plexus::testing::inspect(*subject).hooks().on_stamp_seen([this](const plexus::node_id &) { ++fx.stamps; });
+        plexus::testing::inspect(*subject).hooks().on_lifecycle([this](const plexus::io::lifecycle_event &e) { edges.push_back(e.edge); });
+        plexus::testing::inspect(*subject).hooks().on_frame_dropped([this](const plexus::io::detail::drop_event &e) { fx.drops.push_back(e.cause); });
         subject->start();
     }
 };

@@ -2,6 +2,7 @@
 #define HPP_GUARD_PLEXUS_IO_DETAIL_SLOT_REDIAL_H
 
 #include "plexus/io/detail/slot_state.h"
+#include "plexus/io/detail/session_hooks.h"
 #include "plexus/io/detail/slot_identity.h"
 
 #include "plexus/io/peer_kind.h"
@@ -66,13 +67,13 @@ public:
             tear_down_denied();
     }
 
-    void wire_drop(bool inbound)
+    void wire_drop(session_hooks &hooks, bool inbound)
     {
         m_dropped = false;
         if(inbound)
-            wire_inbound_drop();
+            wire_inbound_drop(hooks);
         else
-            wire_dialed_drop();
+            wire_dialed_drop(hooks);
     }
 
     void note_dial_connected(const lifecycle_event &ev)
@@ -109,9 +110,9 @@ private:
 
     // Set only on dialed slots — an accepted slot owns no redial. The slot outlives the session that holds
     // this closure, and keeps its address when it is re-filed under another key.
-    void wire_dialed_drop()
+    void wire_dialed_drop(session_hooks &hooks)
     {
-        m_state.session->on_transport_drop(
+        hooks.on_transport_drop(
                 [this]
                 {
                     if(m_identity.close_if_superseded(peer_kind::dialed))
@@ -123,9 +124,9 @@ private:
     }
 
     // An accepted slot's drop tears down with no redial — the dialer owns reconnection.
-    void wire_inbound_drop()
+    void wire_inbound_drop(session_hooks &hooks)
     {
-        m_state.session->on_transport_drop(
+        hooks.on_transport_drop(
                 [this]
                 {
                     if(m_state.session && !m_identity.close_if_superseded(peer_kind::accepted))

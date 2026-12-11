@@ -29,6 +29,8 @@
 
 #include "plexus/node_id.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <span>
@@ -118,7 +120,7 @@ TEST_CASE("forwarded_dedup_delivery: a double-injected forwarded frame delivers 
 
     std::size_t deliveries = 0;
     std::optional<plexus::io::message_info> last;
-    link.responder->on_message_with_info(
+    plexus::testing::inspect(*link.responder).hooks().on_message_with_info(
             [&](std::string_view, std::span<const std::byte>, const plexus::io::message_info &info)
             {
                 ++deliveries;
