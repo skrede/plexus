@@ -84,8 +84,8 @@ inline std::vector<std::byte> data_frame(const std::string &payload, std::uint64
     return captured_frame(wire::msg_type::unidirectional,
                           [&](msg_forwarder &f, const msg_forwarder::peer &p)
                           {
-                              f.attach_for_fanout(p, k_topic);
-                              f.publish(k_topic, as_bytes(payload), session_id);
+                              f.admission().attach_for_fanout(p, k_topic);
+                              f.publisher().publish(k_topic, as_bytes(payload), session_id);
                           });
 }
 

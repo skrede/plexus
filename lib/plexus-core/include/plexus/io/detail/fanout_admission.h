@@ -73,7 +73,7 @@ public:
 
     // Each refusal replies a status, registers no fan-out entry, and returns false — a per-topic
     // refusal, never a peer teardown.
-    bool attach_for_fanout(const peer &p, std::string_view fqn, std::optional<std::uint64_t> subscriber_type_id, const subscriber_qos &sub_qos)
+    bool attach_for_fanout(const peer &p, std::string_view fqn, std::optional<std::uint64_t> subscriber_type_id = std::nullopt, const subscriber_qos &sub_qos = subscriber_qos{})
     {
         auto hash             = wire::fqn_topic_hash(fqn);
         const bool undeclared = sub_qos.posture == attach_posture::strict && subscriber_type_id && !m_endpoint.registry().producer_type_id(hash);

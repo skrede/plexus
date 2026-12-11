@@ -89,12 +89,12 @@ TEST_CASE("a durability=none subscriber gets ZERO retained frames on subscribe",
         plexus::log::null_logger sink;
         forwarder fwd{sink};
         fwd.latch("topic");
-        fwd.publish("topic", as_bytes(std::string{"retained-v1"}));
+        fwd.publisher().publish("topic", as_bytes(std::string{"retained-v1"}));
         ex.drain();
 
         subscriber_qos q;
         q.durability_mode = durability::none;
-        REQUIRE(fwd.attach_for_fanout(peer, "topic", std::nullopt, q));
+        REQUIRE(fwd.admission().attach_for_fanout(peer, "topic", std::nullopt, q));
         ex.drain();
 
         REQUIRE(data_bodies(cap).empty()); // none -> no retained frame
@@ -114,12 +114,12 @@ TEST_CASE("a durability=latest subscriber gets EXACTLY ONE retained frame", "[du
         plexus::log::null_logger sink;
         forwarder fwd{sink};
         fwd.latch("topic");
-        fwd.publish("topic", as_bytes(std::string{"retained-v1"}));
+        fwd.publisher().publish("topic", as_bytes(std::string{"retained-v1"}));
         ex.drain();
 
         subscriber_qos q;
         q.durability_mode = durability::latest;
-        REQUIRE(fwd.attach_for_fanout(peer, "topic", std::nullopt, q));
+        REQUIRE(fwd.admission().attach_for_fanout(peer, "topic", std::nullopt, q));
         ex.drain();
 
         auto bodies = data_bodies(cap);
@@ -139,13 +139,13 @@ TEST_CASE("a default-qos subscriber gets ZERO retained frames (default == none)"
     plexus::log::null_logger sink;
     forwarder fwd{sink};
     fwd.latch("topic");
-    fwd.publish("topic", as_bytes(std::string{"retained-v1"}));
+    fwd.publisher().publish("topic", as_bytes(std::string{"retained-v1"}));
     ex.drain();
 
     // No qos argument: the default durability is none, the maximally-accepting state.
     // An unstated subscriber request never silently demands retention, so a plain
     // subscribe declines latch replay until it explicitly opts into latest/all.
-    REQUIRE(fwd.attach_for_fanout(peer, "topic"));
+    REQUIRE(fwd.admission().attach_for_fanout(peer, "topic"));
     ex.drain();
 
     REQUIRE(data_bodies(cap).empty()); // default none -> no retained frame
@@ -162,12 +162,12 @@ TEST_CASE("a durability=all subscriber replays as latest against the depth-1 slo
     plexus::log::null_logger sink;
     forwarder fwd{sink};
     fwd.latch("topic");
-    fwd.publish("topic", as_bytes(std::string{"retained-v1"}));
+    fwd.publisher().publish("topic", as_bytes(std::string{"retained-v1"}));
     ex.drain();
 
     subscriber_qos q;
     q.durability_mode = durability::all;
-    REQUIRE(fwd.attach_for_fanout(peer, "topic", std::nullopt, q));
+    REQUIRE(fwd.admission().attach_for_fanout(peer, "topic", std::nullopt, q));
     ex.drain();
 
     auto bodies = data_bodies(cap);

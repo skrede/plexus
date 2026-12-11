@@ -16,13 +16,13 @@ TEST_CASE("durability=all with replay_depth caps to the most-recent replay_depth
         forwarder fwd{sink};
         fwd.declare("topic", topic_qos{.latch = true, .depth = 5});
         for(int i = 0; i < 5; ++i)
-            fwd.publish("topic", as_bytes("v" + std::to_string(i)));
+            fwd.publisher().publish("topic", as_bytes("v" + std::to_string(i)));
         ex.drain();
 
         subscriber_qos q;
         q.durability_mode = durability::all;
         q.replay_depth    = 2;
-        REQUIRE(fwd.attach_for_fanout(peer, "topic", std::nullopt, q));
+        REQUIRE(fwd.admission().attach_for_fanout(peer, "topic", std::nullopt, q));
         ex.drain();
 
         auto bodies = data_bodies(cap);
@@ -44,13 +44,13 @@ TEST_CASE("a depth-1 ring stays byte-identical to last-writer-wins (all/latest/n
         plexus::log::null_logger sink;
         forwarder fwd{sink};
         fwd.latch("topic"); // depth-1 convenience
-        fwd.publish("topic", as_bytes(std::string{"v1"}));
-        fwd.publish("topic", as_bytes(std::string{"v2"}));
+        fwd.publisher().publish("topic", as_bytes(std::string{"v1"}));
+        fwd.publisher().publish("topic", as_bytes(std::string{"v2"}));
         ex.drain();
 
         subscriber_qos q;
         q.durability_mode = mode;
-        REQUIRE(fwd.attach_for_fanout(peer, "topic", std::nullopt, q));
+        REQUIRE(fwd.admission().attach_for_fanout(peer, "topic", std::nullopt, q));
         ex.drain();
         return data_bodies(cap);
     };

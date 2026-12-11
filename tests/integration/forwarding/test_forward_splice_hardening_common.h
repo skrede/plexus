@@ -63,9 +63,9 @@ inline std::vector<std::byte> capture_inner(std::string_view fqn, std::size_t bo
     log::null_logger sink;
     forwarder producer{sink};
     producer.declare(fqn, topic_qos{});
-    producer.attach_for_fanout(forwarder::peer{sub, "producer"}, fqn);
+    producer.admission().attach_for_fanout(forwarder::peer{sub, "producer"}, fqn);
     ex.drain();
-    producer.publish(fqn, std::vector<std::byte>(body_size, std::byte{0xA5}));
+    producer.publisher().publish(fqn, std::vector<std::byte>(body_size, std::byte{0xA5}));
     ex.drain();
     return framed;
 }
@@ -97,7 +97,7 @@ struct relay_fixture
             : ex{bus}
             , fwd{log_sink}
     {
-        fwd.on_drop([this](const io::detail::drop_event &e) { drops.push_back(e.cause); });
+        fwd.egress().on_drop([this](const io::detail::drop_event &e) { drops.push_back(e.cause); });
     }
 
     std::size_t drops_of(io::detail::drop_cause cause) const

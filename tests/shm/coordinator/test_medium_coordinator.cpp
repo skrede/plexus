@@ -480,7 +480,7 @@ TEST_CASE("shm.coordinator the forwarder emits the demand 0->1/1->0 exactly once
     {
         plexus::log::null_logger log_sink;
         forwarder fwd{log_sink};
-        fwd.on_demand_transition([&edges](std::string_view, std::string_view fqn, demand_transition d, demand_role r) { edges.push_back({std::string{fqn}, d, r}); });
+        fwd.events().on_demand_transition([&edges](std::string_view, std::string_view fqn, demand_transition d, demand_role r) { edges.push_back({std::string{fqn}, d, r}); });
 
         REQUIRE(fwd.attach(peer, "alpha"));       // 0->1: up
         REQUIRE_FALSE(fwd.attach(peer, "alpha")); // already held: no emit

@@ -14,17 +14,17 @@ TEST_CASE("latch replay targets only the new subscriber, no double-receive", "[l
     plexus::log::null_logger sink;
     forwarder fwd{sink};
     fwd.latch("topic");
-    REQUIRE(fwd.attach_for_fanout(peer_a, "topic")); // A before the publish
+    REQUIRE(fwd.admission().attach_for_fanout(peer_a, "topic")); // A before the publish
     ex.drain();
     cap_a.frames.clear();
 
-    fwd.publish("topic", as_bytes(std::string{"the-value"})); // A gets it live, once
+    fwd.publisher().publish("topic", as_bytes(std::string{"the-value"})); // A gets it live, once
     ex.drain();
 
     // B (the late joiner) must declare durability::latest — only that durability gets the replay.
     plexus::io::subscriber_qos sub_qos_b;
     sub_qos_b.durability_mode = plexus::io::durability::latest;
-    REQUIRE(fwd.attach_for_fanout(peer_b, "topic", std::nullopt,
+    REQUIRE(fwd.admission().attach_for_fanout(peer_b, "topic", std::nullopt,
                                   sub_qos_b)); // B after — gets the replay
     ex.drain();
 
@@ -45,8 +45,8 @@ TEST_CASE("latch retention survives subscriber churn", "[latch][forwarder]")
     plexus::log::null_logger sink;
     forwarder fwd{sink};
     fwd.latch("topic");
-    fwd.publish("topic", as_bytes(std::string{"survivor"}));
-    REQUIRE(fwd.attach_for_fanout(peer_a, "topic"));
+    fwd.publisher().publish("topic", as_bytes(std::string{"survivor"}));
+    REQUIRE(fwd.admission().attach_for_fanout(peer_a, "topic"));
     ex.drain();
     fwd.detach_all(peer_a); // the last subscriber leaves
 
@@ -56,7 +56,7 @@ TEST_CASE("latch retention survives subscriber churn", "[latch][forwarder]")
     // The new late joiner must declare durability::latest — only that durability gets the replay.
     plexus::io::subscriber_qos sub_qos_b;
     sub_qos_b.durability_mode = plexus::io::durability::latest;
-    REQUIRE(fwd.attach_for_fanout(peer_b, "topic", std::nullopt, sub_qos_b)); // a new late joiner
+    REQUIRE(fwd.admission().attach_for_fanout(peer_b, "topic", std::nullopt, sub_qos_b)); // a new late joiner
     ex.drain();
 
     auto bodies = data_bodies(cap_b);
@@ -75,14 +75,14 @@ TEST_CASE("multi-publisher to one latched topic is last-writer-wins", "[latch][f
     plexus::log::null_logger sink;
     forwarder fwd{sink};
     fwd.latch("topic");
-    fwd.publish("topic", as_bytes(std::string{"writer-1"}));
-    fwd.publish("topic", as_bytes(std::string{"writer-2"}));
+    fwd.publisher().publish("topic", as_bytes(std::string{"writer-1"}));
+    fwd.publisher().publish("topic", as_bytes(std::string{"writer-2"}));
     ex.drain();
 
     // The subscriber must declare durability::latest — only that durability gets the replay.
     plexus::io::subscriber_qos sub_qos;
     sub_qos.durability_mode = plexus::io::durability::latest;
-    REQUIRE(fwd.attach_for_fanout(peer, "topic", std::nullopt, sub_qos));
+    REQUIRE(fwd.admission().attach_for_fanout(peer, "topic", std::nullopt, sub_qos));
     ex.drain();
     auto bodies = data_bodies(cap);
     REQUIRE(bodies.size() == 1);

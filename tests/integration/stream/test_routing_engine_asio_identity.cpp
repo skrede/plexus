@@ -67,8 +67,8 @@ TEST_CASE("routing over asio: one node dialing TWO peers near-simultaneously res
         // are redundant — settle to let the subscribe round-trips wire the fanout.
         settle(io);
 
-        b.eng.messages().publish("topic-b", as_bytes(from_b), b_in->session_id());
-        c.eng.messages().publish("topic-c", as_bytes(from_c), c_in->session_id());
+        b.eng.messages().publisher().publish("topic-b", as_bytes(from_b), b_in->session_id());
+        c.eng.messages().publisher().publish("topic-c", as_bytes(from_c), c_in->session_id());
         plexus::testing::pump_until(io, [&] { return !a_from_b.empty() && !a_from_c.empty(); }, k_pump_bound);
 
         // Each frame resolved to its OWN source-peer identity — no cross-attribution.
@@ -151,8 +151,8 @@ TEST_CASE("routing over asio: a dial that completes OUT OF ORDER is correlated t
         // are redundant — settle to let the subscribe round-trips wire the fanout.
         settle(io);
 
-        b.eng.messages().publish("topic-b", as_bytes(from_b), b_in->session_id());
-        c.eng.messages().publish("topic-c", as_bytes(from_c), c_in->session_id());
+        b.eng.messages().publisher().publish("topic-b", as_bytes(from_b), b_in->session_id());
+        c.eng.messages().publisher().publish("topic-c", as_bytes(from_c), c_in->session_id());
         plexus::testing::pump_until(io, [&] { return !a_from_b.empty() && !a_from_c.empty(); }, k_pump_bound);
 
         // No cross-attribution: B's bytes reached the B-slot and C's the C-slot, and

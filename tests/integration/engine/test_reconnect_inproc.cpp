@@ -230,9 +230,9 @@ std::vector<std::byte> make_data_frame(const std::string &payload, std::uint64_t
     std::vector<std::byte> captured;
     capture.on_data([&](std::span<const std::byte> f) { captured.assign(f.begin(), f.end()); });
     msg_forwarder::peer peer{tx, "x"};
-    framer.attach_for_fanout(peer, "topic");
+    framer.admission().attach_for_fanout(peer, "topic");
     ex.drain();
-    framer.publish("topic", as_bytes(payload), session_id);
+    framer.publisher().publish("topic", as_bytes(payload), session_id);
     ex.drain();
     return captured;
 }
@@ -514,9 +514,9 @@ TEST_CASE("inproc reconnect: each reconnect mints a fresh epoch and the stalenes
         // Subscribe so the responder resolves the topic; latch the live epoch with a
         // real publish from the reconnected requester.
         REQUIRE(h.resp_messages.attach(h.responder->msg_peer(), "topic"));
-        REQUIRE(h.req_messages.attach_for_fanout(h.requester->msg_peer(), "topic"));
+        REQUIRE(h.req_messages.admission().attach_for_fanout(h.requester->msg_peer(), "topic"));
         h.drive();
-        h.req_messages.publish("topic", as_bytes(std::string{"live"}), live_epoch);
+        h.req_messages.publisher().publish("topic", as_bytes(std::string{"live"}), live_epoch);
         h.drive();
         REQUIRE(h.resp_received.size() == 1);
         REQUIRE(h.responder->peer_session_id() == live_epoch);
@@ -576,13 +576,13 @@ TEST_CASE("inproc reconnect: the POST-RECONNECT publish loop stays frame-once (p
         {
             channels.push_back(std::make_unique<sink_channel>(sx));
             peers.push_back(forwarder::peer{*channels.back(), "node-" + std::to_string(i)});
-            REQUIRE(fwd.attach_for_fanout(peers.back(), fqn));
+            REQUIRE(fwd.admission().attach_for_fanout(peers.back(), fqn));
         }
-        fwd.publish(fqn, as_bytes(payload)); // warm-up: reach the steady owner-buffer size
+        fwd.publisher().publish(fqn, as_bytes(payload)); // warm-up: reach the steady owner-buffer size
         plexus::testing::reset_alloc_count();
         const auto before = plexus::testing::alloc_count();
         for(int i = 0; i < K; ++i)
-            fwd.publish(fqn, as_bytes(payload));
+            fwd.publisher().publish(fqn, as_bytes(payload));
         return plexus::testing::alloc_count() - before;
     };
 

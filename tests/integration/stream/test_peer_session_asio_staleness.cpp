@@ -33,9 +33,9 @@ TEST_CASE("asio peer_session: the 3-arg callback reports NON-intra-process local
                         });
 
         REQUIRE(l.resp_messages.attach(l.responder->msg_peer(), "topic"));
-        REQUIRE(l.req_messages.attach_for_fanout(l.requester->msg_peer(), "topic"));
+        REQUIRE(l.req_messages.admission().attach_for_fanout(l.requester->msg_peer(), "topic"));
         l.settle();
-        l.req_messages.publish("topic", as_bytes(payload), l.requester->session_id());
+        l.req_messages.publisher().publish("topic", as_bytes(payload), l.requester->session_id());
 
         l.pump_until([&] { return !l.resp_received.empty(); });
         REQUIRE(got_one);
@@ -68,11 +68,11 @@ TEST_CASE("asio peer_session: the data-path staleness gate FIRES over TCP - a mi
         REQUIRE(l.responder->is_complete());
 
         REQUIRE(l.resp_messages.attach(l.responder->msg_peer(), "topic"));
-        REQUIRE(l.req_messages.attach_for_fanout(l.requester->msg_peer(), "topic"));
+        REQUIRE(l.req_messages.admission().attach_for_fanout(l.requester->msg_peer(), "topic"));
         l.settle();
 
         // A real publish over TCP latches the requester's epoch on the responder.
-        l.req_messages.publish("topic", as_bytes(good), l.requester->session_id());
+        l.req_messages.publisher().publish("topic", as_bytes(good), l.requester->session_id());
         l.pump_until([&] { return !l.resp_received.empty(); });
         REQUIRE(l.resp_received.size() == 1);
         const auto latched = l.responder->peer_session_id();

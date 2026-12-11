@@ -24,7 +24,7 @@ TEST_CASE("rxo compatibility: a pub max-message-bytes over the sub-requested cei
             REQUIRE(l.refusals[0] == subscribe_status::incompatible_qos);
             REQUIRE(l.degraded.empty());
 
-            l.prod_messages.publish("topic", as_bytes("payload"), l.producer->session_id());
+            l.prod_messages.publisher().publish("topic", as_bytes("payload"), l.producer->session_id());
             l.drive();
             REQUIRE(l.received.empty()); // refused: no fan-out entry, no data
         }
@@ -41,7 +41,7 @@ TEST_CASE("rxo compatibility: a pub max-message-bytes over the sub-requested cei
             REQUIRE(l.degraded[0] != 0);
             REQUIRE((l.degraded[0] & k_rxo_field_max_message_bytes) != 0);
 
-            l.prod_messages.publish("topic", as_bytes("payload"), l.producer->session_id());
+            l.prod_messages.publisher().publish("topic", as_bytes("payload"), l.producer->session_id());
             l.drive();
             REQUIRE(l.received.size() == 1);
             REQUIRE(l.received[0] == "payload");

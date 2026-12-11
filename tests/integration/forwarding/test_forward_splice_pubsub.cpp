@@ -74,9 +74,9 @@ std::vector<std::byte> capture_inner(std::string_view fqn, std::string_view body
     log::null_logger sink;
     forwarder producer{sink};
     producer.declare(fqn, topic_qos{});
-    producer.attach_for_fanout(forwarder::peer{sub, "producer"}, fqn);
+    producer.admission().attach_for_fanout(forwarder::peer{sub, "producer"}, fqn);
     ex.drain();
-    producer.publish(fqn, as_bytes(std::string{body}));
+    producer.publisher().publish(fqn, as_bytes(std::string{body}));
     ex.drain();
     return framed;
 }
@@ -119,8 +119,8 @@ TEST_CASE("forward_splice_pubsub: an admitted frame re-fans to the subscriber wi
 {
     relay_fixture fx;
     fx.fwd.declare("relayed.topic", topic_qos{});
-    REQUIRE(fx.fwd.attach_for_fanout(forwarder::peer{fx.dest, "leaf"}, "relayed.topic"));
-    REQUIRE(fx.fwd.attach_for_fanout(forwarder::peer{fx.arrival, "up"}, "relayed.topic")); // also a subscriber
+    REQUIRE(fx.fwd.admission().attach_for_fanout(forwarder::peer{fx.dest, "leaf"}, "relayed.topic"));
+    REQUIRE(fx.fwd.admission().attach_for_fanout(forwarder::peer{fx.arrival, "up"}, "relayed.topic")); // also a subscriber
     fx.ex.drain();
     fx.dest_got.clear();
     fx.arrival_got.clear();
@@ -151,7 +151,7 @@ TEST_CASE("forward_splice_pubsub: an undemanded topic is not fanned (registry sc
 {
     relay_fixture fx;
     fx.fwd.declare("relayed.topic", topic_qos{});
-    REQUIRE(fx.fwd.attach_for_fanout(forwarder::peer{fx.dest, "leaf"}, "relayed.topic"));
+    REQUIRE(fx.fwd.admission().attach_for_fanout(forwarder::peer{fx.dest, "leaf"}, "relayed.topic"));
     fx.ex.drain();
     fx.dest_got.clear();
 
@@ -171,7 +171,7 @@ TEST_CASE("forward_splice_pubsub: the refcounted zero-copy knob retains an inbou
 {
     relay_fixture fx;
     fx.fwd.declare("relayed.topic", topic_qos{});
-    REQUIRE(fx.fwd.attach_for_fanout(forwarder::peer{fx.dest, "leaf"}, "relayed.topic"));
+    REQUIRE(fx.fwd.admission().attach_for_fanout(forwarder::peer{fx.dest, "leaf"}, "relayed.topic"));
     fx.ex.drain();
     fx.dest_got.clear();
 

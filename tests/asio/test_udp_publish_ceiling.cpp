@@ -51,7 +51,7 @@ struct publish_rig
         listen();
         dial();
         messages.declare("ceiling", plexus::topic_qos{});
-        messages.on_drop([this](const pio::detail::drop_event &e) { sender_drops += (e.cause == pio::detail::drop_cause::oversize); });
+        messages.egress().on_drop([this](const pio::detail::drop_event &e) { sender_drops += (e.cause == pio::detail::drop_cause::oversize); });
     }
 
     void listen()
@@ -81,7 +81,7 @@ struct publish_rig
     void publish(std::size_t body_size)
     {
         const std::vector<std::byte> body(body_size, std::byte{0x5A});
-        messages.publish("ceiling", body);
+        messages.publisher().publish("ceiling", body);
     }
 
     template<typename Pred>
@@ -99,7 +99,7 @@ TEST_CASE("udp publish ceiling: a publish over the leg's max message size is she
 {
     publish_rig rig;
     REQUIRE(rig.dialed != nullptr);
-    REQUIRE(rig.messages.attach_for_fanout(udp_msg_fwd::peer{*rig.dialed, "acceptor"}, "ceiling"));
+    REQUIRE(rig.messages.admission().attach_for_fanout(udp_msg_fwd::peer{*rig.dialed, "acceptor"}, "ceiling"));
 
     rig.publish(pio::global_default_max_message_bytes + 1);
     rig.publish(k_fitting_body);

@@ -202,7 +202,7 @@ struct object_net
     {
         auto *b_inbound = b_live_inbound();
         REQUIRE(b_inbound != nullptr);
-        b.messages().publish_object(topic, make_carrier(p, k_tag), [&] { return encode_value(p.value); }, b_inbound->session_id());
+        b.messages().publisher().publish_object(topic, make_carrier(p, k_tag), [&] { return encode_value(p.value); }, b_inbound->session_id());
         drive();
     }
 };

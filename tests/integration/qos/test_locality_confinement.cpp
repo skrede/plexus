@@ -38,34 +38,34 @@ TEST_CASE("locality confinement: the fan-out gate delivers a topic only to its i
 
         plexus::log::null_logger sink;
         forwarder fwd{sink};
-        REQUIRE(fwd.attach_for_fanout(forwarder::peer{local_ch, "local-node"}, fqn));
-        REQUIRE(fwd.attach_for_fanout(forwarder::peer{remote_ch, "remote-node"}, fqn));
+        REQUIRE(fwd.admission().attach_for_fanout(forwarder::peer{local_ch, "local-node"}, fqn));
+        REQUIRE(fwd.admission().attach_for_fanout(forwarder::peer{remote_ch, "remote-node"}, fqn));
 
         // process-only: reaches NO wire channel (process ships as confinement-only).
         fwd.declare(fqn, plexus::topic_qos{.reach = locality::process});
         const auto l0 = local_ch.sends, r0 = remote_ch.sends;
-        fwd.publish(fqn, as_bytes(payload));
+        fwd.publisher().publish(fqn, as_bytes(payload));
         REQUIRE(local_ch.sends - l0 == 0); // a process-only topic touches no off-process transport
         REQUIRE(remote_ch.sends - r0 == 0);
 
         // process|local: reaches the local channel, NEVER the remote one.
         fwd.declare(fqn, plexus::topic_qos{.reach = locality::process | locality::local});
         const auto l1 = local_ch.sends, r1 = remote_ch.sends;
-        fwd.publish(fqn, as_bytes(payload));
+        fwd.publisher().publish(fqn, as_bytes(payload));
         REQUIRE(local_ch.sends - l1 == 1);  // the local AF_UNIX-tier peer receives
         REQUIRE(remote_ch.sends - r1 == 0); // process|local NEVER goes remote
 
         // remote-only: reaches only the remote channel.
         fwd.declare(fqn, plexus::topic_qos{.reach = locality::remote});
         const auto l2 = local_ch.sends, r2 = remote_ch.sends;
-        fwd.publish(fqn, as_bytes(payload));
+        fwd.publisher().publish(fqn, as_bytes(payload));
         REQUIRE(local_ch.sends - l2 == 0); // a local peer is NEVER reached by a remote topic
         REQUIRE(remote_ch.sends - r2 == 1);
 
         // any (default): reaches all wire channels.
         fwd.declare(fqn, plexus::topic_qos{.reach = locality::any});
         const auto l3 = local_ch.sends, r3 = remote_ch.sends;
-        fwd.publish(fqn, as_bytes(payload));
+        fwd.publisher().publish(fqn, as_bytes(payload));
         REQUIRE(local_ch.sends - l3 == 1);
         REQUIRE(remote_ch.sends - r3 == 1);
 

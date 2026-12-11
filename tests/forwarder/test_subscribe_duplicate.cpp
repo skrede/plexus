@@ -29,7 +29,7 @@ struct duplicate_fixture
             , peer(make_peer(ch, cap, "node-a"))
             , demand_ups(0)
     {
-        fwd.on_demand_transition(
+        fwd.events().on_demand_transition(
                 [this](std::string_view, std::string_view, demand_transition dir, demand_role role)
                 {
                     if(dir == demand_transition::up && role == demand_role::publisher)
@@ -59,8 +59,8 @@ plexus::io::subscriber_qos latest()
 TEST_CASE("subscribe duplicate: a repeated subscribe on one channel is answered", "[forwarder][subscribe_duplicate]")
 {
     duplicate_fixture f;
-    REQUIRE(f.fwd.attach_for_fanout(f.peer, "alpha"));
-    CHECK(f.fwd.attach_for_fanout(f.peer, "alpha"));
+    REQUIRE(f.fwd.admission().attach_for_fanout(f.peer, "alpha"));
+    CHECK(f.fwd.admission().attach_for_fanout(f.peer, "alpha"));
     f.ex.drain();
 
     CHECK(count_subscribe_responses(f.cap) == 2);
@@ -70,13 +70,13 @@ TEST_CASE("subscribe duplicate: a repeated subscribe adds no fan-out, replay or 
 {
     duplicate_fixture f;
     f.fwd.declare("alpha", plexus::topic_qos{.latch = true, .depth = 1});
-    f.fwd.publish("alpha", as_bytes(std::string{"retained"}));
-    f.fwd.attach_for_fanout(f.peer, "alpha", std::nullopt, latest());
-    f.fwd.attach_for_fanout(f.peer, "alpha", std::nullopt, latest());
+    f.fwd.publisher().publish("alpha", as_bytes(std::string{"retained"}));
+    f.fwd.admission().attach_for_fanout(f.peer, "alpha", std::nullopt, latest());
+    f.fwd.admission().attach_for_fanout(f.peer, "alpha", std::nullopt, latest());
     f.ex.drain();
     CHECK(count_data_frames(f.cap) == 1);
 
-    f.fwd.publish("alpha", as_bytes(std::string{"live"}));
+    f.fwd.publisher().publish("alpha", as_bytes(std::string{"live"}));
     f.ex.drain();
     CHECK(count_data_frames(f.cap) == 2);
     CHECK(f.demand_ups == 1);
@@ -85,13 +85,13 @@ TEST_CASE("subscribe duplicate: a repeated subscribe adds no fan-out, replay or 
 TEST_CASE("subscribe duplicate: one unsubscribe after a repeated subscribe detaches the channel", "[forwarder][subscribe_duplicate]")
 {
     duplicate_fixture f;
-    f.fwd.attach_for_fanout(f.peer, "alpha");
-    f.fwd.attach_for_fanout(f.peer, "alpha");
-    CHECK(f.fwd.detach_for_fanout(f.peer, "alpha"));
+    f.fwd.admission().attach_for_fanout(f.peer, "alpha");
+    f.fwd.admission().attach_for_fanout(f.peer, "alpha");
+    CHECK(f.fwd.admission().detach_for_fanout(f.peer, "alpha"));
     f.ex.drain();
     f.cap.frames.clear();
 
-    f.fwd.publish("alpha", as_bytes(std::string{"after"}));
+    f.fwd.publisher().publish("alpha", as_bytes(std::string{"after"}));
     f.ex.drain();
     CHECK(count_data_frames(f.cap) == 0);
 }

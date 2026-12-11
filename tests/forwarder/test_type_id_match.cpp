@@ -13,7 +13,7 @@ TEST_CASE("type_id_match: a matching type_id stays subscribed", "[forwarder][typ
     plexus::log::null_logger sink;
     forwarder fwd{sink};
     fwd.declare("alpha", plexus::topic_qos{}, std::uint64_t{0xABCD});
-    REQUIRE(fwd.attach_for_fanout(peer, "alpha", std::uint64_t{0xABCD}));
+    REQUIRE(fwd.admission().attach_for_fanout(peer, "alpha", std::uint64_t{0xABCD}));
     ex.drain();
 
     const auto status = first_response_status(cap);
@@ -34,7 +34,7 @@ TEST_CASE("type_id_match: a mismatched type_id is refused with type_mismatch", "
     fwd.declare("alpha", plexus::topic_qos{}, std::uint64_t{0xABCD});
     // The subscriber declares a different type_id; the producer refuses it and does
     // NOT register the fan-out entry (attach_for_fanout returns false).
-    REQUIRE_FALSE(fwd.attach_for_fanout(peer, "alpha", std::uint64_t{0x1234}));
+    REQUIRE_FALSE(fwd.admission().attach_for_fanout(peer, "alpha", std::uint64_t{0x1234}));
     ex.drain();
 
     const auto status = first_response_status(cap);
@@ -53,7 +53,7 @@ TEST_CASE("type_id_match: an undeclared producer type accepts any subscriber typ
     plexus::log::null_logger sink;
     forwarder fwd{sink};
     // No declared producer type_id for "alpha": any subscriber type_id is accepted.
-    REQUIRE(fwd.attach_for_fanout(peer, "alpha", std::uint64_t{0x1234}));
+    REQUIRE(fwd.admission().attach_for_fanout(peer, "alpha", std::uint64_t{0x1234}));
     ex.drain();
 
     const auto status = first_response_status(cap);
@@ -73,7 +73,7 @@ TEST_CASE("type_id_match: an undeclared subscriber type is accepted against a ty
     forwarder fwd{sink};
     fwd.declare("alpha", plexus::topic_qos{}, std::uint64_t{0xABCD});
     // The subscriber declares no type_id (std::nullopt) — absence is not a mismatch.
-    REQUIRE(fwd.attach_for_fanout(peer, "alpha", std::nullopt));
+    REQUIRE(fwd.admission().attach_for_fanout(peer, "alpha", std::nullopt));
     ex.drain();
 
     const auto status = first_response_status(cap);

@@ -189,8 +189,8 @@ struct route_net
         auto *b_inbound = b_live_inbound();
         REQUIRE(a_to_b != nullptr);
         REQUIRE(b_inbound != nullptr);
-        REQUIRE(a.messages().attach_for_fanout(a_to_b->msg_peer(), topic));
-        REQUIRE(b.messages().attach_for_fanout(b_inbound->msg_peer(), topic));
+        REQUIRE(a.messages().admission().attach_for_fanout(a_to_b->msg_peer(), topic));
+        REQUIRE(b.messages().admission().attach_for_fanout(b_inbound->msg_peer(), topic));
         drive();
     }
 
@@ -199,7 +199,7 @@ struct route_net
     {
         auto *b_inbound = b_live_inbound();
         REQUIRE(b_inbound != nullptr);
-        b.messages().publish(topic, as_bytes(payload), b_inbound->session_id());
+        b.messages().publisher().publish(topic, as_bytes(payload), b_inbound->session_id());
         drive();
     }
 };

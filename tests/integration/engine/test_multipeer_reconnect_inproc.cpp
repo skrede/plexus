@@ -121,9 +121,9 @@ std::vector<std::byte> make_data_frame(const std::string &payload, std::uint64_t
     std::vector<std::byte> captured;
     capture.on_data([&](std::span<const std::byte> f) { captured.assign(f.begin(), f.end()); });
     plexus::io::message_forwarder<manual_policy>::peer peer{tx, "x"};
-    framer.attach_for_fanout(peer, "topic");
+    framer.admission().attach_for_fanout(peer, "topic");
     ex.drain();
-    framer.publish("topic", as_bytes(payload), session_id);
+    framer.publisher().publish("topic", as_bytes(payload), session_id);
     ex.drain();
     return captured;
 }
@@ -387,9 +387,9 @@ TEST_CASE("multipeer inproc: a reconnected peer's previous-epoch straggler is dr
         REQUIRE(p_inbound != nullptr);
         const auto live_epoch = p_inbound->session_id();
         REQUIRE(net.a.messages().attach(a_to_p->msg_peer(), "topic"));
-        REQUIRE(p.eng.messages().attach_for_fanout(p_inbound->msg_peer(), "topic"));
+        REQUIRE(p.eng.messages().admission().attach_for_fanout(p_inbound->msg_peer(), "topic"));
         net.drive();
-        p.eng.messages().publish("topic", as_bytes(std::string{"live"}), live_epoch);
+        p.eng.messages().publisher().publish("topic", as_bytes(std::string{"live"}), live_epoch);
         net.drive();
         REQUIRE(a_received.size() == 1);
         REQUIRE(a_received.front() == "live");

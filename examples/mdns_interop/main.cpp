@@ -114,8 +114,8 @@ int main()
     plexus::log::null_logger sink;
     pio::message_forwarder<pasio::asio_policy> fwd{sink};
     pio::message_forwarder<pasio::asio_policy>::peer sub{*server_channel, "peer-node"};
-    fwd.attach_for_fanout(sub, fqn);
-    fwd.publish(fqn, payload);
+    fwd.admission().attach_for_fanout(sub, fqn);
+    fwd.publisher().publish(fqn, payload);
 
     // Drive the ONE context: the SAME poll loop runs the TCP completions AND the mDNS
     // announce/query/recv/timer handlers. Run past the round-trip AND the browse's

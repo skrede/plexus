@@ -198,21 +198,21 @@ TEST_CASE("egress_priority: a realtime frame leaves a stalled destination before
         // Two topics over the SAME destination, one background and one realtime.
         fwd.declare("bg", topic_qos{.priority = io::priority::background});
         fwd.declare("rt", topic_qos{.priority = io::priority::realtime});
-        REQUIRE(fwd.attach_for_fanout(stall_forwarder::peer{ch, "node-a"}, "bg"));
-        REQUIRE(fwd.attach_for_fanout(stall_forwarder::peer{ch, "node-a"}, "rt"));
+        REQUIRE(fwd.admission().attach_for_fanout(stall_forwarder::peer{ch, "node-a"}, "bg"));
+        REQUIRE(fwd.admission().attach_for_fanout(stall_forwarder::peer{ch, "node-a"}, "rt"));
         st.sends.clear(); // drop the subscribe_response control frames
 
         // Stall the destination so every publish bands but nothing drains.
         st.reported = io::detail::k_low_water + 1;
         for(int i = 0; i < k_flood; ++i)
-            fwd.publish("bg", as_bytes("bg" + std::to_string(i)));
-        fwd.publish("rt", as_bytes(std::string{"REALTIME"})); // enqueued AFTER the whole flood
+            fwd.publisher().publish("bg", as_bytes("bg" + std::to_string(i)));
+        fwd.publisher().publish("rt", as_bytes(std::string{"REALTIME"})); // enqueued AFTER the whole flood
         REQUIRE(st.sends.empty());                            // nothing left the stalled destination yet
 
         // Release the stall and kick a drain with one more background publish; the band
         // backlog drains highest-first, so REALTIME must surface before any bg frame.
         st.reported = 0;
-        fwd.publish("bg", as_bytes(std::string{"bg-trigger"}));
+        fwd.publisher().publish("bg", as_bytes(std::string{"bg-trigger"}));
 
         // The realtime body must appear in the send order before ANY background body.
         std::size_t rt_index       = st.sends.size();
@@ -246,24 +246,24 @@ TEST_CASE("egress_priority: a flooded background band never delays a high frame 
 
         fwd.declare("bg", topic_qos{.priority = io::priority::background});
         fwd.declare("hi", topic_qos{.priority = io::priority::high});
-        REQUIRE(fwd.attach_for_fanout(stall_forwarder::peer{ch, "node-a"}, "bg"));
-        REQUIRE(fwd.attach_for_fanout(stall_forwarder::peer{ch, "node-a"}, "hi"));
+        REQUIRE(fwd.admission().attach_for_fanout(stall_forwarder::peer{ch, "node-a"}, "bg"));
+        REQUIRE(fwd.admission().attach_for_fanout(stall_forwarder::peer{ch, "node-a"}, "hi"));
         st.sends.clear();
 
         // Build a deep background backlog under a stall, then publish ONE high frame
         // mid-flood — also under the stall, so it joins the high band behind nothing.
         st.reported = io::detail::k_low_water + 1;
         for(int i = 0; i < k_flood; ++i)
-            fwd.publish("bg", as_bytes("bg" + std::to_string(i)));
-        fwd.publish("hi", as_bytes(std::string{"HIGH"}));
+            fwd.publisher().publish("bg", as_bytes("bg" + std::to_string(i)));
+        fwd.publisher().publish("hi", as_bytes(std::string{"HIGH"}));
         for(int i = k_flood; i < 2 * k_flood; ++i)
-            fwd.publish("bg", as_bytes("bg" + std::to_string(i)));
+            fwd.publisher().publish("bg", as_bytes("bg" + std::to_string(i)));
         REQUIRE(st.sends.empty());
 
         // Release and drain: the high band drains fully before the background band, so
         // the single high frame is the FIRST data frame out, ahead of the whole backlog.
         st.reported = 0;
-        fwd.publish("bg", as_bytes(std::string{"bg-trigger"}));
+        fwd.publisher().publish("bg", as_bytes(std::string{"bg-trigger"}));
 
         // The first data frame out must be HIGH (it never queued behind the background flood).
         std::string first_body;
@@ -305,7 +305,7 @@ TEST_CASE("egress_priority: a multi-band backlog drains in strict band-descendin
         fwd.declare("hi", topic_qos{.priority = io::priority::high});
         fwd.declare("rt", topic_qos{.priority = io::priority::realtime});
         for(const char *t : {"bg", "nm", "hi", "rt"})
-            REQUIRE(fwd.attach_for_fanout(stall_forwarder::peer{ch, "node-a"}, t));
+            REQUIRE(fwd.admission().attach_for_fanout(stall_forwarder::peer{ch, "node-a"}, t));
         st.sends.clear();
 
         // Interleave the four bands' publishes under a stall so nothing drains; the bands
@@ -313,15 +313,15 @@ TEST_CASE("egress_priority: a multi-band backlog drains in strict band-descendin
         st.reported = io::detail::k_low_water + 1;
         for(int i = 0; i < k_per_band; ++i)
         {
-            fwd.publish("bg", as_bytes("bg" + std::to_string(i)));
-            fwd.publish("nm", as_bytes("nm" + std::to_string(i)));
-            fwd.publish("hi", as_bytes("hi" + std::to_string(i)));
-            fwd.publish("rt", as_bytes("rt" + std::to_string(i)));
+            fwd.publisher().publish("bg", as_bytes("bg" + std::to_string(i)));
+            fwd.publisher().publish("nm", as_bytes("nm" + std::to_string(i)));
+            fwd.publisher().publish("hi", as_bytes("hi" + std::to_string(i)));
+            fwd.publisher().publish("rt", as_bytes("rt" + std::to_string(i)));
         }
         REQUIRE(st.sends.empty());
 
         st.reported = 0;
-        fwd.publish("rt", as_bytes(std::string{"rt-kick"})); // releases the stall and drains all bands
+        fwd.publisher().publish("rt", as_bytes(std::string{"rt-kick"})); // releases the stall and drains all bands
 
         // The expected order: realtime run (rt0..rt5, then rt-kick), then high, normal,
         // background — each band FIFO, the band boundary never crossed by a coalesced run.
@@ -362,16 +362,16 @@ TEST_CASE("egress_priority: inproc is unaffected - mixed priorities deliver in p
         inproc_forwarder fwd{log_sink};
         fwd.declare("bg", topic_qos{.priority = io::priority::background});
         fwd.declare("rt", topic_qos{.priority = io::priority::realtime});
-        REQUIRE(fwd.attach_for_fanout(inproc_forwarder::peer{ch, "node-a"}, "bg"));
-        REQUIRE(fwd.attach_for_fanout(inproc_forwarder::peer{ch, "node-a"}, "rt"));
+        REQUIRE(fwd.admission().attach_for_fanout(inproc_forwarder::peer{ch, "node-a"}, "bg"));
+        REQUIRE(fwd.admission().attach_for_fanout(inproc_forwarder::peer{ch, "node-a"}, "rt"));
         ex.drain();
         frames.clear();
 
         // inproc has no backpressured(): the scheduler short-circuits to direct
         // synchronous send, so a background-then-realtime publish keeps PUBLISH order
         // (no banding, no reorder) — byte-identical to the pre-scheduler path.
-        fwd.publish("bg", as_bytes(std::string{"first-bg"}));
-        fwd.publish("rt", as_bytes(std::string{"second-rt"}));
+        fwd.publisher().publish("bg", as_bytes(std::string{"first-bg"}));
+        fwd.publisher().publish("rt", as_bytes(std::string{"second-rt"}));
         ex.drain();
 
         std::vector<std::string> bodies;
@@ -423,18 +423,18 @@ TEST_CASE("egress_priority: the MUX/ERASED path bands - realtime leaves before a
 
         fwd.declare("bg", topic_qos{.priority = io::priority::background});
         fwd.declare("rt", topic_qos{.priority = io::priority::realtime});
-        REQUIRE(fwd.attach_for_fanout(erased_forwarder::peer{ch, "node-a"}, "bg"));
-        REQUIRE(fwd.attach_for_fanout(erased_forwarder::peer{ch, "node-a"}, "rt"));
+        REQUIRE(fwd.admission().attach_for_fanout(erased_forwarder::peer{ch, "node-a"}, "bg"));
+        REQUIRE(fwd.admission().attach_for_fanout(erased_forwarder::peer{ch, "node-a"}, "rt"));
         st.sends.clear();
 
         st.reported = io::detail::k_low_water + 1;
         for(int i = 0; i < k_flood; ++i)
-            fwd.publish("bg", as_bytes("bg" + std::to_string(i)));
-        fwd.publish("rt", as_bytes(std::string{"REALTIME"}));
+            fwd.publisher().publish("bg", as_bytes("bg" + std::to_string(i)));
+        fwd.publisher().publish("rt", as_bytes(std::string{"REALTIME"}));
         REQUIRE(st.sends.empty()); // the ERASED path banded (no always-accept short-circuit)
 
         st.reported = 0;
-        fwd.publish("bg", as_bytes(std::string{"bg-trigger"}));
+        fwd.publisher().publish("bg", as_bytes(std::string{"bg-trigger"}));
 
         std::size_t rt_index       = st.sends.size();
         std::size_t first_bg_index = st.sends.size();
@@ -535,18 +535,18 @@ TEST_CASE("egress_priority: drop_oldest evicts the oldest resident frame; surviv
         // normal band — it only releases the stall and kicks the inline drain.
         fwd.declare("t", topic_qos{.congestion = io::congestion::drop_oldest, .priority = io::priority::normal});
         fwd.declare("kick", topic_qos{.priority = io::priority::realtime});
-        REQUIRE(fwd.attach_for_fanout(stall_forwarder::peer{ch, "node-a"}, "t"));
-        REQUIRE(fwd.attach_for_fanout(stall_forwarder::peer{ch, "node-a"}, "kick"));
+        REQUIRE(fwd.admission().attach_for_fanout(stall_forwarder::peer{ch, "node-a"}, "t"));
+        REQUIRE(fwd.admission().attach_for_fanout(stall_forwarder::peer{ch, "node-a"}, "kick"));
         st.sends.clear();
 
         st.reported = io::detail::k_low_water + 1; // stall: every publish bands, nothing drains
         for(std::size_t i = 0; i < io::detail::k_band_depth; ++i)
-            fwd.publish("t", as_bytes("f" + std::to_string(i)));
-        fwd.publish("t", as_bytes(std::string{"OVERFLOW"})); // evicts f0
+            fwd.publisher().publish("t", as_bytes("f" + std::to_string(i)));
+        fwd.publisher().publish("t", as_bytes(std::string{"OVERFLOW"})); // evicts f0
         REQUIRE(st.sends.empty());
 
         st.reported = 0;
-        fwd.publish("kick", as_bytes(std::string{"KICK"})); // releases the stall and drains
+        fwd.publisher().publish("kick", as_bytes(std::string{"KICK"})); // releases the stall and drains
 
         // Drain order is highest band first: the realtime KICK leaves before the normal
         // band survivors, then f1..f{N-1}, OVERFLOW in FIFO order (f0 evicted, absent).
@@ -579,18 +579,18 @@ TEST_CASE("egress_priority: block refuses the new frame at a saturated band; it 
         stall_forwarder fwd{sink};
         fwd.declare("t", topic_qos{.congestion = io::congestion::block, .priority = io::priority::normal});
         fwd.declare("kick", topic_qos{.priority = io::priority::realtime});
-        REQUIRE(fwd.attach_for_fanout(stall_forwarder::peer{ch, "node-a"}, "t"));
-        REQUIRE(fwd.attach_for_fanout(stall_forwarder::peer{ch, "node-a"}, "kick"));
+        REQUIRE(fwd.admission().attach_for_fanout(stall_forwarder::peer{ch, "node-a"}, "t"));
+        REQUIRE(fwd.admission().attach_for_fanout(stall_forwarder::peer{ch, "node-a"}, "kick"));
         st.sends.clear();
 
         st.reported = io::detail::k_low_water + 1;
         for(std::size_t i = 0; i < io::detail::k_band_depth; ++i)
-            fwd.publish("t", as_bytes("f" + std::to_string(i)));
-        fwd.publish("t", as_bytes(std::string{"REFUSED"})); // refused, never admitted
+            fwd.publisher().publish("t", as_bytes("f" + std::to_string(i)));
+        fwd.publisher().publish("t", as_bytes(std::string{"REFUSED"})); // refused, never admitted
         REQUIRE(st.sends.empty());
 
         st.reported = 0;
-        fwd.publish("kick", as_bytes(std::string{"KICK"})); // releases the stall and drains
+        fwd.publisher().publish("kick", as_bytes(std::string{"KICK"})); // releases the stall and drains
 
         std::vector<std::string> expected{"KICK"};
         for(std::size_t i = 0; i < io::detail::k_band_depth; ++i)
@@ -615,15 +615,15 @@ TEST_CASE("egress_priority: a forced drop is observable per-topic-per-band on th
         plexus::log::null_logger sink;
         stall_forwarder fwd{sink};
         fwd.declare("t", topic_qos{.congestion = mode, .priority = io::priority::normal});
-        REQUIRE(fwd.attach_for_fanout(stall_forwarder::peer{ch, "node-a"}, "t"));
+        REQUIRE(fwd.admission().attach_for_fanout(stall_forwarder::peer{ch, "node-a"}, "t"));
 
         const std::size_t band = io::detail::band_of(io::priority::normal);
         st.reported            = io::detail::k_low_water + 1; // stalled: the band fills, then overflows
         for(std::size_t i = 0; i < io::detail::k_band_depth; ++i)
-            fwd.publish("t", as_bytes("f" + std::to_string(i)));
+            fwd.publisher().publish("t", as_bytes("f" + std::to_string(i)));
         REQUIRE(fwd.dropped("t", band, cause) == 0); // no overflow yet
         for(std::size_t i = 0; i < overflows; ++i)
-            fwd.publish("t", as_bytes("over" + std::to_string(i)));
+            fwd.publisher().publish("t", as_bytes("over" + std::to_string(i)));
 
         REQUIRE(fwd.dropped("t", band, cause) == overflows); // every overflow counted under its cause
         // The other causes for the same (topic, band) stay zero — the verdict is exact.
@@ -658,18 +658,18 @@ TEST_CASE("egress_priority: drop_newest refuses the new frame at a saturated ban
         stall_forwarder fwd{sink};
         fwd.declare("t", topic_qos{.congestion = io::congestion::drop_newest, .priority = io::priority::normal});
         fwd.declare("kick", topic_qos{.priority = io::priority::realtime});
-        REQUIRE(fwd.attach_for_fanout(stall_forwarder::peer{ch, "node-a"}, "t"));
-        REQUIRE(fwd.attach_for_fanout(stall_forwarder::peer{ch, "node-a"}, "kick"));
+        REQUIRE(fwd.admission().attach_for_fanout(stall_forwarder::peer{ch, "node-a"}, "t"));
+        REQUIRE(fwd.admission().attach_for_fanout(stall_forwarder::peer{ch, "node-a"}, "kick"));
         st.sends.clear();
 
         st.reported = io::detail::k_low_water + 1;
         for(std::size_t i = 0; i < io::detail::k_band_depth; ++i)
-            fwd.publish("t", as_bytes("f" + std::to_string(i)));
-        fwd.publish("t", as_bytes(std::string{"REFUSED"})); // refused, never admitted
+            fwd.publisher().publish("t", as_bytes("f" + std::to_string(i)));
+        fwd.publisher().publish("t", as_bytes(std::string{"REFUSED"})); // refused, never admitted
         REQUIRE(st.sends.empty());
 
         st.reported = 0;
-        fwd.publish("kick", as_bytes(std::string{"KICK"})); // releases the stall and drains
+        fwd.publisher().publish("kick", as_bytes(std::string{"KICK"})); // releases the stall and drains
 
         std::vector<std::string> expected{"KICK"};
         for(std::size_t i = 0; i < io::detail::k_band_depth; ++i)

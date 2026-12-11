@@ -129,7 +129,7 @@ TEST_CASE("forward_pubsub_transit: a purely-locally-demanded topic (only a self-
     ex.drain();
 
     const auto inner = capture_inner("local/only", "body");
-    relay.messages().originate_forwarded(wire::fqn_topic_hash("local/only"), make_id(0xB0), inner, nullptr);
+    relay.messages().hooks().originate_forwarded(wire::fqn_topic_hash("local/only"), make_id(0xB0), inner, nullptr);
     ex.drain();
 
     REQUIRE(count_forwarded(self_frames) == 0); // the self-route is excluded from non-local demand: no 0x0F onto the self-channel
@@ -152,19 +152,19 @@ TEST_CASE("forward_pubsub_transit: origination excludes the arrival session (loo
     std::vector<std::vector<std::byte>> rem_frames;
     rem_sink.on_data([&](std::span<const std::byte> f) { rem_frames.emplace_back(f.begin(), f.end()); });
 
-    relay.messages().attach_for_fanout(pubsub_forwarder::peer{rem, "downstream"}, "remote/topic");
+    relay.messages().admission().attach_for_fanout(pubsub_forwarder::peer{rem, "downstream"}, "remote/topic");
     ex.drain();
 
     const auto inner      = capture_inner("remote/topic", "body");
     const std::uint64_t h = wire::fqn_topic_hash("remote/topic");
 
     // The sole subscriber IS the arrival session: excluded, so a publisher never gets its own frame back.
-    relay.messages().originate_forwarded(h, make_id(0xB0), inner, &rem);
+    relay.messages().hooks().originate_forwarded(h, make_id(0xB0), inner, &rem);
     ex.drain();
     REQUIRE(count_forwarded(rem_frames) == 0);
 
     // A genuinely remote arrival (nullptr here) leaves the subscriber as non-local demand: it originates.
-    relay.messages().originate_forwarded(h, make_id(0xB0), inner, nullptr);
+    relay.messages().hooks().originate_forwarded(h, make_id(0xB0), inner, nullptr);
     ex.drain();
     REQUIRE(count_forwarded(rem_frames) == 1);
 }

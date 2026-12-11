@@ -113,9 +113,9 @@ std::optional<std::vector<std::byte>> one_roundtrip(std::span<const std::byte> p
     plexus::log::null_logger sink;
     pio::message_forwarder<pasio::asio_policy> fwd{sink};
     pio::message_forwarder<pasio::asio_policy>::peer sub{*server_channel, "client-node"};
-    REQUIRE(fwd.attach_for_fanout(sub, fqn));
+    REQUIRE(fwd.admission().attach_for_fanout(sub, fqn));
 
-    fwd.publish(fqn, payload);
+    fwd.publisher().publish(fqn, payload);
     poll_until_received(io, received);
     return received;
 }

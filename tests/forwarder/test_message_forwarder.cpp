@@ -112,13 +112,13 @@ TEST_CASE("frame-once fan-out delivers byte-identical frames to each subscriber"
 
         plexus::log::null_logger sink;
         forwarder fwd{sink};
-        REQUIRE(fwd.attach_for_fanout(peer_a, "alpha"));
-        REQUIRE(fwd.attach_for_fanout(peer_b, "alpha"));
+        REQUIRE(fwd.admission().attach_for_fanout(peer_a, "alpha"));
+        REQUIRE(fwd.admission().attach_for_fanout(peer_b, "alpha"));
         ex.drain();
         cap_a.frames.clear();
         cap_b.frames.clear();
 
-        fwd.publish("alpha", as_bytes(std::string{"payload-bytes"}));
+        fwd.publisher().publish("alpha", as_bytes(std::string{"payload-bytes"}));
         ex.drain();
 
         REQUIRE(cap_a.frames.size() == 1);
@@ -138,12 +138,12 @@ TEST_CASE("detach_all stops fan-out", "[forwarder]")
 
     plexus::log::null_logger sink;
     forwarder fwd{sink};
-    REQUIRE(fwd.attach_for_fanout(peer, "alpha"));
+    REQUIRE(fwd.admission().attach_for_fanout(peer, "alpha"));
     ex.drain();
     cap.frames.clear();
 
     fwd.detach_all(peer);
-    fwd.publish("alpha", as_bytes(std::string{"after-detach"}));
+    fwd.publisher().publish("alpha", as_bytes(std::string{"after-detach"}));
     ex.drain();
     REQUIRE(cap.frames.empty()); // no subscriber remains
 }

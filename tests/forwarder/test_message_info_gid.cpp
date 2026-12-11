@@ -27,7 +27,7 @@ TEST_CASE("message_info: declare(emit_source_identity) mints a stable, distinct 
     auto published_counter = [&](std::string_view fqn) -> std::optional<std::uint64_t>
     {
         framed.clear();
-        fwd.publish(fqn, as_bytes(std::string{"x"}));
+        fwd.publisher().publish(fqn, as_bytes(std::string{"x"}));
         ex.drain();
         auto hdr = plexus::wire::decode_header(framed);
         REQUIRE(hdr.has_value());
@@ -39,7 +39,7 @@ TEST_CASE("message_info: declare(emit_source_identity) mints a stable, distinct 
     };
 
     fwd.declare("alpha", plexus::topic_qos{}, std::nullopt, /*emit_source_identity=*/true);
-    REQUIRE(fwd.attach_for_fanout(peer, "alpha"));
+    REQUIRE(fwd.admission().attach_for_fanout(peer, "alpha"));
     ex.drain();
     const auto first = published_counter("alpha");
     REQUIRE(first.has_value());
@@ -52,7 +52,7 @@ TEST_CASE("message_info: declare(emit_source_identity) mints a stable, distinct 
 
     // A SECOND source-identity topic mints a DISTINCT counter.
     fwd.declare("beta", plexus::topic_qos{}, std::nullopt, /*emit_source_identity=*/true);
-    REQUIRE(fwd.attach_for_fanout(peer, "beta"));
+    REQUIRE(fwd.admission().attach_for_fanout(peer, "beta"));
     ex.drain();
     const auto beta = published_counter("beta");
     REQUIRE(beta.has_value());
@@ -60,7 +60,7 @@ TEST_CASE("message_info: declare(emit_source_identity) mints a stable, distinct 
 
     // A topic that did NOT declare source identity carries no counter (flag clear).
     fwd.declare("gamma", plexus::topic_qos{});
-    REQUIRE(fwd.attach_for_fanout(peer, "gamma"));
+    REQUIRE(fwd.admission().attach_for_fanout(peer, "gamma"));
     ex.drain();
     CHECK_FALSE(published_counter("gamma").has_value());
 }

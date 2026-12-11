@@ -145,8 +145,8 @@ public:
             , m_retry_timer(executor)
     {
         m_fanout.on_interest_changed([this](const observer &o, bool added) { note_interest(o, added); });
-        m_messages.set_forward_options(forward);
-        m_messages.set_consume_relayed(routes.usage != route_usage::never);
+        m_messages.intake().set_options(forward);
+        m_messages.intake().set_consume(routes.usage != route_usage::never);
         install_routing_sinks();
     }
 
@@ -269,7 +269,7 @@ public:
         m_routes.release_all_reporter_load(id);
         const bool changed = m_routes.peers().forget(id);
         m_registry.deny_redial(id);
-        m_messages.forward_dedup().reset_origin(id);
+        m_messages.intake().dedup().reset_origin(id);
         m_relay.withdraw(id);
         m_relay.clear_decline(id);
         m_routes.forget_reported(id);
@@ -336,7 +336,7 @@ public:
 
     void publish(std::string_view fqn, std::span<const std::byte> payload)
     {
-        m_messages.publish(fqn, payload);
+        m_messages.publisher().publish(fqn, payload);
     }
 
     // Under the identity the handshake asserts, so every count, enumeration and by-participant view, a polytype
@@ -401,7 +401,7 @@ public:
         m_route_options.usage  = usage;
         const bool declines    = usage == route_usage::never;
         m_build.declines_relay = declines;
-        m_messages.set_consume_relayed(!declines);
+        m_messages.intake().set_consume(!declines);
         m_registry.for_each_connected([declines](const node_id &, session_type &s) { s.set_declines_relay(declines); });
     }
 

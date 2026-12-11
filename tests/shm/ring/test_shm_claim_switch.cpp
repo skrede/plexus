@@ -58,9 +58,9 @@ struct placing_publisher
         lanes.on_lane_released([this](order_channel &channel) { fwd.forget_channel(channel); });
         lanes.set_topic_hint("t", plexus::io::dispatch_hint::frequent);
         lanes.on_local_publisher("t", true);
-        fwd.on_demand_transition([this](std::string_view node, std::string_view fqn, demand_transition dir, demand_role role) { lanes.on_edge(node, fqn, dir, role); });
-        fwd.on_companion_route([this](std::string_view node, std::string_view fqn, std::size_t bytes) { return lanes.companion_for(node, fqn, bytes); });
-        fwd.on_companion({.event_cb  = {},
+        fwd.events().on_demand_transition([this](std::string_view node, std::string_view fqn, demand_transition dir, demand_role role) { lanes.on_edge(node, fqn, dir, role); });
+        fwd.egress().on_companion_route([this](std::string_view node, std::string_view fqn, std::size_t bytes) { return lanes.companion_for(node, fqn, bytes); });
+        fwd.egress().on_companion({.event_cb  = {},
                           .switch_cb = {},
                           .place_cb  = [this](std::string_view fqn, reader_claim claim) { return lanes.place(fqn, claim); },
                           .offer_cb  = {},
@@ -80,14 +80,14 @@ struct placing_publisher
     void subscribe(const std::string &name, reader_claim claim)
     {
         order_channel &wire = wires.emplace_back(wire_log, wire_occupancy, wires.size() + 1);
-        fwd.attach_for_fanout(order_forwarder::peer{wire, name}, "t");
+        fwd.admission().attach_for_fanout(order_forwarder::peer{wire, name}, "t");
         lanes.on_companion(name, "t", companion_event::ready, claim);
     }
 
     void publish(std::uint32_t from, std::uint32_t to)
     {
         for(std::uint32_t n = from; n <= to; ++n)
-            fwd.publish("t", as_bytes(std::to_string(n)));
+            fwd.publisher().publish("t", as_bytes(std::to_string(n)));
     }
 
     std::size_t ring_occupancy;

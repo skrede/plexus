@@ -53,13 +53,13 @@ TEST_CASE("inproc peer_session: a dialed (one-directional) connection completes 
         // The established session is usable BOTH ways, each direction gated by the
         // sender's epoch (the receiver latches it).
         REQUIRE(l.resp_messages.attach(l.responder->msg_peer(), "down"));
-        REQUIRE(l.req_messages.attach_for_fanout(l.requester->msg_peer(), "down"));
+        REQUIRE(l.req_messages.admission().attach_for_fanout(l.requester->msg_peer(), "down"));
         REQUIRE(l.req_messages.attach(l.requester->msg_peer(), "up"));
-        REQUIRE(l.resp_messages.attach_for_fanout(l.responder->msg_peer(), "up"));
+        REQUIRE(l.resp_messages.admission().attach_for_fanout(l.responder->msg_peer(), "up"));
         l.drive();
 
-        l.req_messages.publish("down", as_bytes(downward), l.requester->session_id());
-        l.resp_messages.publish("up", as_bytes(upward), l.responder->session_id());
+        l.req_messages.publisher().publish("down", as_bytes(downward), l.requester->session_id());
+        l.resp_messages.publisher().publish("up", as_bytes(upward), l.responder->session_id());
         l.drive();
 
         REQUIRE(l.resp_received.size() == 1);
@@ -89,9 +89,9 @@ TEST_CASE("inproc peer_session: a real published message flows post-handshake an
         // receive tail); the requester fans the topic toward its peer, then publishes
         // carrying its minted epoch. The frame rides the live channel to the responder.
         REQUIRE(l.resp_messages.attach(l.responder->msg_peer(), "topic"));
-        REQUIRE(l.req_messages.attach_for_fanout(l.requester->msg_peer(), "topic"));
+        REQUIRE(l.req_messages.admission().attach_for_fanout(l.requester->msg_peer(), "topic"));
         l.drive();
-        l.req_messages.publish("topic", as_bytes(payload), l.requester->session_id());
+        l.req_messages.publisher().publish("topic", as_bytes(payload), l.requester->session_id());
         l.drive();
 
         REQUIRE(l.resp_received.size() == 1);

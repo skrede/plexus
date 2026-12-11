@@ -52,7 +52,7 @@ struct unsubscribe_pair
 
     bool publisher_holds_b()
     {
-        return plexus::testing::inspect(fx.a).engine().messages().has_remote_demand(plexus::wire::fqn_topic_hash(k_topic), nullptr);
+        return plexus::testing::inspect(fx.a).engine().messages().fan().has_remote_demand(plexus::wire::fqn_topic_hash(k_topic), nullptr);
     }
 
     void subscribe(handle &h, std::int32_t &received)

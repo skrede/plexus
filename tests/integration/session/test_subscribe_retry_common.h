@@ -111,7 +111,7 @@ struct retry_link
 
     void publish(std::string_view fqn, const std::string &payload)
     {
-        req_messages.publish(fqn, as_bytes(payload));
+        req_messages.publisher().publish(fqn, as_bytes(payload));
         ex.drain();
     }
 
@@ -152,8 +152,8 @@ private:
         req_messages.declare(k_topic, plexus::topic_qos{});
         req_messages.declare(k_other, plexus::topic_qos{});
         req_messages.declare(k_latched, plexus::topic_qos{.latch = true, .depth = 1});
-        req_messages.publish(k_latched, as_bytes("latched"));
-        req_messages.on_topic_edge([this](const plexus::graph::topic_edge &e) { req_declared.emplace_back(e.fqn); });
+        req_messages.publisher().publish(k_latched, as_bytes("latched"));
+        req_messages.hooks().on_topic_edge([this](const plexus::graph::topic_edge &e) { req_declared.emplace_back(e.fqn); });
     }
 
     void build(plexus::io::peer_context<manual_policy> &ctx, retry_channel &relay_end, std::optional<retry_session> &s, retry_messages &m, retry_procedures &p, bool accepted)

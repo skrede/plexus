@@ -56,7 +56,7 @@ struct answered_dialer
 
     void publish(const std::string &payload)
     {
-        messages.publish(k_topic, as_bytes(payload), peer->session_id());
+        messages.publisher().publish(k_topic, as_bytes(payload), peer->session_id());
         dialer.ex.drain();
     }
 

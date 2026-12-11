@@ -272,13 +272,13 @@ TEST_CASE("steady-state publish->frame-once->fan-out loop stays frame-once: per-
         {
             channels.push_back(std::make_unique<sink_channel>(ex));
             peers.push_back(forwarder::peer{*channels.back(), "node-" + std::to_string(i)});
-            REQUIRE(fwd.attach_for_fanout(peers.back(), fqn));
+            REQUIRE(fwd.admission().attach_for_fanout(peers.back(), fqn));
         }
-        fwd.publish(fqn, as_bytes(payload)); // warm-up: reach the steady owner-buffer size
+        fwd.publisher().publish(fqn, as_bytes(payload)); // warm-up: reach the steady owner-buffer size
         plexus::testing::reset_alloc_count();
         const auto before = plexus::testing::alloc_count();
         for(int i = 0; i < K; ++i)
-            fwd.publish(fqn, as_bytes(payload));
+            fwd.publisher().publish(fqn, as_bytes(payload));
         const auto after  = plexus::testing::alloc_count();
         std::size_t sends = 0;
         for(const auto &ch : channels)
@@ -319,14 +319,14 @@ TEST_CASE("steady-state depth-N history-ring retain adds no allocation beyond th
         forwarder fwd{log_sink};
         if(latched)
             fwd.declare(fqn, topic_qos{.latch = true, .depth = N});
-        REQUIRE(fwd.attach_for_fanout(peer, fqn));
+        REQUIRE(fwd.admission().attach_for_fanout(peer, fqn));
         // Warm-up: publish N times so EVERY ring slot's handle is first-touched.
         for(std::uint32_t i = 0; i < N; ++i)
-            fwd.publish(fqn, as_bytes(payload));
+            fwd.publisher().publish(fqn, as_bytes(payload));
         plexus::testing::reset_alloc_count();
         const auto before = plexus::testing::alloc_count();
         for(int i = 0; i < K; ++i)
-            fwd.publish(fqn, as_bytes(payload));
+            fwd.publisher().publish(fqn, as_bytes(payload));
         const auto after = plexus::testing::alloc_count();
         return after - before;
     };
@@ -376,12 +376,12 @@ TEST_CASE("steady-state message_info deliver path is zero-alloc", "[integration]
 
     // --- bytes-only path (gid flag clear) ---
     // Warm-up: one deliver exercises any first-touch growth in the resolution path.
-    fwd.deliver(peer, inner, info, src, /*has_source_identity=*/false, on_message);
+    fwd.delivery().deliver(inner, info, src, /*has_source_identity=*/false, on_message);
 
     plexus::testing::reset_alloc_count();
     auto before = plexus::testing::alloc_count();
     for(int i = 0; i < K; ++i)
-        fwd.deliver(peer, inner, info, src, /*has_source_identity=*/false, on_message);
+        fwd.delivery().deliver(inner, info, src, /*has_source_identity=*/false, on_message);
     auto after = plexus::testing::alloc_count();
 
     REQUIRE(seen == static_cast<std::size_t>(K) + 1); // every deliver reached the callback
@@ -400,12 +400,12 @@ TEST_CASE("steady-state message_info deliver path is zero-alloc", "[integration]
         if(!mi.source_identity || mi.source_identity->endpoint_counter() != 0x1234)
             gid_ok = false;
     };
-    fwd.deliver(peer, inner_gid, info, src, /*has_source_identity=*/true, on_gid); // warm-up
+    fwd.delivery().deliver(inner_gid, info, src, /*has_source_identity=*/true, on_gid); // warm-up
 
     plexus::testing::reset_alloc_count();
     before = plexus::testing::alloc_count();
     for(int i = 0; i < K; ++i)
-        fwd.deliver(peer, inner_gid, info, src, /*has_source_identity=*/true, on_gid);
+        fwd.delivery().deliver(inner_gid, info, src, /*has_source_identity=*/true, on_gid);
     after = plexus::testing::alloc_count();
 
     REQUIRE(gid_seen == static_cast<std::size_t>(K) + 1);
@@ -445,16 +445,16 @@ TEST_CASE("steady-state publish through the egress scheduler bands stays frame-o
         {
             channels.push_back(std::make_unique<banding_sink_channel>(ex));
             peers.push_back(forwarder::peer{*channels.back(), "node-" + std::to_string(i)});
-            REQUIRE(fwd.attach_for_fanout(peers.back(), fqn));
+            REQUIRE(fwd.admission().attach_for_fanout(peers.back(), fqn));
         }
         // Warm-up: cycle the in-use band's full pooled ring across all destinations so
         // every band slot's handle is first-touched, plus the scratch + band map nodes.
         for(std::size_t i = 0; i < warm; ++i)
-            fwd.publish(fqn, as_bytes(payload));
+            fwd.publisher().publish(fqn, as_bytes(payload));
         plexus::testing::reset_alloc_count();
         const auto before = plexus::testing::alloc_count();
         for(int i = 0; i < K; ++i)
-            fwd.publish(fqn, as_bytes(payload));
+            fwd.publisher().publish(fqn, as_bytes(payload));
         const auto after  = plexus::testing::alloc_count();
         std::size_t sends = 0;
         for(const auto &ch : channels)

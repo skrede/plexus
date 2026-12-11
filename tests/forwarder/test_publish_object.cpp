@@ -11,12 +11,12 @@ TEST_CASE("publish_object: a matching process-tier subscriber receives the objec
     sink_peer s(ex, "node-a");
 
     fwd.declare("alpha", plexus::topic_qos{}, k_tag);
-    REQUIRE(fwd.attach_for_fanout(s.peer(), "alpha", k_tag));
+    REQUIRE(fwd.admission().attach_for_fanout(s.peer(), "alpha", k_tag));
 
     counted_payload p;
     p.value          = "payload";
     int encode_calls = 0;
-    fwd.publish_object("alpha", make_carrier(p, k_tag),
+    fwd.publisher().publish_object("alpha", make_carrier(p, k_tag),
                        [&]
                        {
                            ++encode_calls;
@@ -43,12 +43,12 @@ TEST_CASE("publish_object: a bytes-family subscriber takes the byte path with on
 
     fwd.declare("alpha", plexus::topic_qos{}, k_tag);
     // No subscriber type_id: a bytes-family attach. Eligibility's type_id gate fails.
-    REQUIRE(fwd.attach_for_fanout(s.peer(), "alpha", std::nullopt));
+    REQUIRE(fwd.admission().attach_for_fanout(s.peer(), "alpha", std::nullopt));
 
     counted_payload p;
     p.value          = "payload";
     int encode_calls = 0;
-    fwd.publish_object("alpha", make_carrier(p, k_tag),
+    fwd.publisher().publish_object("alpha", make_carrier(p, k_tag),
                        [&]
                        {
                            ++encode_calls;
@@ -72,13 +72,13 @@ TEST_CASE("publish_object: a mixed subscriber set delivers object AND bytes with
     sink_peer bytes(ex, "node-bytes");
 
     fwd.declare("alpha", plexus::topic_qos{}, k_tag);
-    REQUIRE(fwd.attach_for_fanout(typed.peer(), "alpha", k_tag));
-    REQUIRE(fwd.attach_for_fanout(bytes.peer(), "alpha", std::nullopt));
+    REQUIRE(fwd.admission().attach_for_fanout(typed.peer(), "alpha", k_tag));
+    REQUIRE(fwd.admission().attach_for_fanout(bytes.peer(), "alpha", std::nullopt));
 
     counted_payload p;
     p.value          = "payload";
     int encode_calls = 0;
-    fwd.publish_object("alpha", make_carrier(p, k_tag),
+    fwd.publisher().publish_object("alpha", make_carrier(p, k_tag),
                        [&]
                        {
                            ++encode_calls;
@@ -106,12 +106,12 @@ TEST_CASE("publish_object: a tag mismatch falls back to the byte path", "[forwar
     // the published carrier carries a DIFFERENT wire tag — eligibility's tag compare
     // fails and the subscriber takes bytes.
     fwd.declare("alpha", plexus::topic_qos{}, k_tag);
-    REQUIRE(fwd.attach_for_fanout(s.peer(), "alpha", k_tag));
+    REQUIRE(fwd.admission().attach_for_fanout(s.peer(), "alpha", k_tag));
 
     counted_payload p;
     p.value          = "payload";
     int encode_calls = 0;
-    fwd.publish_object("alpha", make_carrier(p, 0x9999),
+    fwd.publisher().publish_object("alpha", make_carrier(p, 0x9999),
                        [&]
                        {
                            ++encode_calls;

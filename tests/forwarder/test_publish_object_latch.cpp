@@ -16,12 +16,12 @@ TEST_CASE("publish_object: a process-excluding reach mask produces no object and
     plexus::topic_qos qos;
     qos.reach = plexus::io::locality::remote;
     fwd.declare("alpha", qos, k_tag);
-    REQUIRE(fwd.attach_for_fanout(s.peer(), "alpha", k_tag));
+    REQUIRE(fwd.admission().attach_for_fanout(s.peer(), "alpha", k_tag));
 
     counted_payload p;
     p.value          = "payload";
     int encode_calls = 0;
-    fwd.publish_object("alpha", make_carrier(p, k_tag),
+    fwd.publisher().publish_object("alpha", make_carrier(p, k_tag),
                        [&]
                        {
                            ++encode_calls;
@@ -47,12 +47,12 @@ TEST_CASE("publish_object: a latched topic forces one encode even when every sub
     qos.latch = true;
     qos.depth = 1;
     fwd.declare("alpha", qos, k_tag);
-    REQUIRE(fwd.attach_for_fanout(typed.peer(), "alpha", k_tag));
+    REQUIRE(fwd.admission().attach_for_fanout(typed.peer(), "alpha", k_tag));
 
     counted_payload p;
     p.value          = "latched-payload";
     int encode_calls = 0;
-    fwd.publish_object("alpha", make_carrier(p, k_tag),
+    fwd.publisher().publish_object("alpha", make_carrier(p, k_tag),
                        [&]
                        {
                            ++encode_calls;
@@ -69,7 +69,7 @@ TEST_CASE("publish_object: a latched topic forces one encode even when every sub
     plexus::io::subscriber_qos latest_qos;
     latest_qos.durability_mode = plexus::io::durability::latest;
     sink_peer late(ex, "node-late");
-    REQUIRE(fwd.attach_for_fanout(late.peer(), "alpha", std::nullopt, latest_qos));
+    REQUIRE(fwd.admission().attach_for_fanout(late.peer(), "alpha", std::nullopt, latest_qos));
     ex.drain();
     CHECK(count_data_frames(late) == 1);
 }
@@ -88,7 +88,7 @@ TEST_CASE("publish_object: the caller reference is balanced when no subscriber m
     counted_payload p;
     p.value          = "payload";
     int encode_calls = 0;
-    fwd.publish_object("alpha", make_carrier(p, k_tag),
+    fwd.publisher().publish_object("alpha", make_carrier(p, k_tag),
                        [&]
                        {
                            ++encode_calls;

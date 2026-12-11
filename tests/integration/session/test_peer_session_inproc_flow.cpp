@@ -33,9 +33,9 @@ TEST_CASE("inproc peer_session: the opt-in 3-arg callback delivers a message_inf
                         });
 
         REQUIRE(l.resp_messages.attach(l.responder->msg_peer(), "topic"));
-        REQUIRE(l.req_messages.attach_for_fanout(l.requester->msg_peer(), "topic"));
+        REQUIRE(l.req_messages.admission().attach_for_fanout(l.requester->msg_peer(), "topic"));
         l.drive();
-        l.req_messages.publish("topic", as_bytes(payload), l.requester->session_id());
+        l.req_messages.publisher().publish("topic", as_bytes(payload), l.requester->session_id());
         l.drive();
 
         REQUIRE(got_one);
@@ -88,9 +88,9 @@ TEST_CASE("inproc peer_session: a source-identity publish populates message_info
         l.resp_messages.declare("topic", plexus::topic_qos{}, std::nullopt,
                                 /*emit_source_identity=*/true);
         REQUIRE(l.req_messages.attach(l.requester->msg_peer(), "topic"));
-        REQUIRE(l.resp_messages.attach_for_fanout(l.responder->msg_peer(), "topic"));
+        REQUIRE(l.resp_messages.admission().attach_for_fanout(l.responder->msg_peer(), "topic"));
         l.drive();
-        l.resp_messages.publish("topic", as_bytes(payload), l.responder->session_id());
+        l.resp_messages.publisher().publish("topic", as_bytes(payload), l.responder->session_id());
         l.drive();
 
         REQUIRE(got_one);

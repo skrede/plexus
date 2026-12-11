@@ -116,7 +116,7 @@ inline void prove_link_confinement(Link &l, const std::string &fqn, locality inc
     REQUIRE(l.subscriber->is_complete());
 
     REQUIRE(l.sub_messages.attach(l.subscriber->msg_peer(), fqn));
-    REQUIRE(l.pub_messages.attach_for_fanout(l.publisher->msg_peer(), fqn));
+    REQUIRE(l.pub_messages.admission().attach_for_fanout(l.publisher->msg_peer(), fqn));
     l.settle();
 
     const std::string payload = "live-confined-payload";
@@ -124,14 +124,14 @@ inline void prove_link_confinement(Link &l, const std::string &fqn, locality inc
     // Excluded reach: the publisher's fan-out gate drops the send — nothing arrives.
     l.pub_messages.declare(fqn, plexus::topic_qos{.reach = excluding_mask});
     l.received.clear();
-    l.pub_messages.publish(fqn, as_bytes(payload), l.publisher->session_id());
+    l.pub_messages.publisher().publish(fqn, as_bytes(payload), l.publisher->session_id());
     l.settle(std::chrono::milliseconds(40));
     REQUIRE(l.received.empty()); // an off-tier topic NEVER crosses this transport
 
     // Including reach: the same fan-out delivers over the real transport.
     l.pub_messages.declare(fqn, plexus::topic_qos{.reach = including_mask});
     l.received.clear();
-    l.pub_messages.publish(fqn, as_bytes(payload), l.publisher->session_id());
+    l.pub_messages.publisher().publish(fqn, as_bytes(payload), l.publisher->session_id());
     l.pump_until([&] { return !l.received.empty(); });
     REQUIRE(l.received.size() == 1);
     REQUIRE(l.received.front() == payload);

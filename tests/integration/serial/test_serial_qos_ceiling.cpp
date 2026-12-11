@@ -75,7 +75,7 @@ struct qos_link
     {
         relay_messages.declare("default", plexus::topic_qos{});
         relay_messages.declare("narrow", plexus::topic_qos{.max_message_bytes = k_narrow_max});
-        relay_messages.on_qos_change([this](const pio::qos_change_event &e) { edges.push_back(e.edge); });
+        relay_messages.events().on_qos_change([this](const pio::qos_change_event &e) { edges.push_back(e.edge); });
         plexus::testing::inspect(subscriber).hooks().on_message([this](std::string_view, std::span<const std::byte>) { ++deliveries; });
         plexus::testing::inspect(subscriber).hooks().on_subscribe_refused([this](std::uint64_t, wire::subscribe_status s) { refusals.push_back(s); });
         plexus::testing::inspect(subscriber).hooks().on_subscribe_degraded([this](std::uint64_t, std::uint8_t bits) { degraded.push_back(bits); });
@@ -95,7 +95,7 @@ struct qos_link
     void deliver(std::string_view fqn)
     {
         const std::vector<std::byte> body(k_fitting_body, std::byte{0x22});
-        relay_messages.publish(fqn, body, relay.session_id());
+        relay_messages.publisher().publish(fqn, body, relay.session_id());
         plexus::testing::pump_until(io, [this] { return deliveries > 0; }, k_pump_bound);
     }
 };

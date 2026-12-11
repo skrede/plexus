@@ -67,7 +67,7 @@ private:
         plexus::testing::inspect(*subject).hooks().on_subscribe_degraded([this](std::uint64_t, std::uint8_t) { ++degraded; });
         plexus::io::detail::companion_hooks<inproc_channel<>> hooks;
         hooks.event_cb = [this](auto &&...) { ++companion_events; };
-        messages.on_companion(std::move(hooks));
+        messages.egress().on_companion(std::move(hooks));
     }
 };
 

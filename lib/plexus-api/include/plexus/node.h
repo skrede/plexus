@@ -802,9 +802,8 @@ private:
             const bool has_source_identity         = (hdr->flags & wire::k_flag_source_identity) != 0;
             io::message_info info{};
             info.from_intra_process = true;
-            typename io::message_forwarder<engine_policy>::peer self{m_self_route.route(), m_service_name};
-            m_engine.messages().deliver(self, inner, info, m_id, has_source_identity,
-                                        [this](std::string_view fqn, std::span<const std::byte> data, const io::message_info &mi) { dispatch_message(fqn, data, mi); });
+            m_engine.messages().delivery().deliver(inner, info, m_id, has_source_identity,
+                                                   [this](std::string_view fqn, std::span<const std::byte> data, const io::message_info &mi) { dispatch_message(fqn, data, mi); });
         }
     }
 
@@ -893,9 +892,8 @@ private:
             const bool has_source_identity         = (hdr->flags & wire::k_flag_source_identity) != 0;
             io::message_info info{};
             info.from_intra_process = true;
-            typename io::message_forwarder<engine_policy>::peer self{*lane, m_service_name};
-            m_engine.messages().deliver(self, inner, info, m_id, has_source_identity,
-                                        [this](std::string_view fqn, std::span<const std::byte> data, const io::message_info &mi) { dispatch_message(fqn, data, mi); });
+            m_engine.messages().delivery().deliver(inner, info, m_id, has_source_identity,
+                                                   [this](std::string_view fqn, std::span<const std::byte> data, const io::message_info &mi) { dispatch_message(fqn, data, mi); });
         }
     }
 
@@ -956,9 +954,9 @@ private:
         s.declare_publisher = [](void *ctx, std::string_view fqn, const topic_qos &qos, bool emit, std::optional<std::uint64_t> type_id, std::string_view type_name,
                                  std::uint64_t schema_hint, std::optional<io::same_host_geometry> geometry, std::optional<io::topic_capture_rule> capture)
         { affine(ctx, "declare_publisher").declare_publisher_seam(fqn, qos, emit, type_id, type_name, schema_hint, geometry, capture); };
-        s.publish        = [](void *ctx, std::string_view fqn, std::span<const std::byte> bytes) { affine(ctx, "publish").m_engine.messages().publish(fqn, bytes); };
+        s.publish        = [](void *ctx, std::string_view fqn, std::span<const std::byte> bytes) { affine(ctx, "publish").m_engine.messages().publisher().publish(fqn, bytes); };
         s.publish_object = [](void *ctx, std::string_view fqn, const io::object_carrier &carrier, io::encode_thunk encode)
-        { affine(ctx, "publish_object").m_engine.messages().publish_object(fqn, carrier, [&] { return io::invoke(encode); }); };
+        { affine(ctx, "publish_object").m_engine.messages().publisher().publish_object(fqn, carrier, [&] { return io::invoke(encode); }); };
         s.register_subscriber = [](void *ctx, std::string_view fqn, const io::subscriber_qos &qos, io::bytes_cb cb, std::optional<std::uint64_t> type_id, std::string_view type_name,
                                    const void *native_key, io::object_dispatch dispatch, std::optional<io::topic_capture_rule> capture) -> registration_id
         { return affine(ctx, "register_subscriber").register_subscriber_seam(fqn, qos, std::move(cb), type_id, type_name, object_entry{native_key, std::move(dispatch)}, capture); };

@@ -97,13 +97,13 @@ void publish_then_subscribe_late(forwarder &fwd, forwarder::peer &sub, std::span
 {
     if(latched)
         fwd.latch(fqn);
-    fwd.publish(fqn, payload);
+    fwd.publisher().publish(fqn, payload);
 
     // The late subscriber explicitly requests single-newest replay; latch retention
     // is delivered only to a subscriber that declares the durability that asks for it.
     pio::subscriber_qos sub_qos;
     sub_qos.durability_mode = pio::durability::latest;
-    fwd.attach_for_fanout(sub, fqn, std::nullopt, sub_qos);
+    fwd.admission().attach_for_fanout(sub, fqn, std::nullopt, sub_qos);
 }
 
 late_join observe_late_join(::asio::io_context &io, forwarder &fwd, std::span<const std::byte> payload, std::string_view fqn, received_t &received)
@@ -118,7 +118,7 @@ late_join observe_late_join(::asio::io_context &io, forwarder &fwd, std::span<co
     // A live publish now fans out to the subscribed client in both cases — the
     // channel works; only the replay was conditional on the latch.
     received.reset();
-    fwd.publish(fqn, payload);
+    fwd.publisher().publish(fqn, payload);
     poll_until_received(io, received, std::chrono::seconds(2));
     out.after_live = received;
     return out;

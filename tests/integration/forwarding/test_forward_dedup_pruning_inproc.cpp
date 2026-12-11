@@ -103,7 +103,7 @@ struct dedup_line
 
     std::size_t windows()
     {
-        return sub.messages().forward_dedup().tracked();
+        return sub.messages().intake().dedup().tracked();
     }
 
     void run_for(std::chrono::nanoseconds d)

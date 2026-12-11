@@ -211,7 +211,7 @@ struct capture_net
     {
         auto *b_inbound = b_live_inbound();
         REQUIRE(b_inbound != nullptr);
-        b.messages().publish_object(
+        b.messages().publisher().publish_object(
                 k_topic, make_carrier(p, k_tag),
                 [&]
                 {

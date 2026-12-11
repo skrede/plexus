@@ -110,11 +110,11 @@ TEST_CASE("inproc peer_session: teardown drains the forwarders and resets the ep
 {
     session_link l;
     l.drive();
-    REQUIRE(l.req_messages.attach_for_fanout(l.requester->msg_peer(), "topic"));
+    REQUIRE(l.req_messages.admission().attach_for_fanout(l.requester->msg_peer(), "topic"));
     l.drive();
 
     // Latch the responder's view of the requester's epoch with a real publish.
-    l.req_messages.publish("topic", as_bytes(std::string{"x"}), l.requester->session_id());
+    l.req_messages.publisher().publish("topic", as_bytes(std::string{"x"}), l.requester->session_id());
     l.drive();
     REQUIRE(l.responder->peer_session_id() == l.requester->session_id());
 
@@ -123,9 +123,9 @@ TEST_CASE("inproc peer_session: teardown drains the forwarders and resets the ep
     REQUIRE(l.responder->peer_session_id() == 0);
 
     // After teardown the responder no longer fans toward its peer (detach_all dropped the entry).
-    l.resp_messages.attach_for_fanout(l.responder->msg_peer(), "back");
+    l.resp_messages.admission().attach_for_fanout(l.responder->msg_peer(), "back");
     l.resp_messages.detach_all(l.responder->msg_peer());
-    l.resp_messages.publish("back", as_bytes(std::string{"y"}), l.responder->session_id());
+    l.resp_messages.publisher().publish("back", as_bytes(std::string{"y"}), l.responder->session_id());
     l.drive();
     REQUIRE(l.req_received.empty());
 }

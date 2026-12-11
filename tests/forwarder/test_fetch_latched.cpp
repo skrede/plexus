@@ -93,26 +93,26 @@ TEST_CASE("a none+pull subscriber gets 0 on subscribe, then fetch_latched caps a
         forwarder fwd{sink};
         fwd.declare("topic", topic_qos{.latch = true, .depth = 5});
         for(int i = 0; i < 5; ++i)
-            fwd.publish("topic", as_bytes("v" + std::to_string(i)));
+            fwd.publisher().publish("topic", as_bytes("v" + std::to_string(i)));
         ex.drain();
 
         // none + pull: durability=none gates the push, so the subscribe replays nothing.
         subscriber_qos q;
         q.durability_mode = durability::none;
         q.delivery_mode   = delivery::pull;
-        REQUIRE(fwd.attach_for_fanout(peer, "topic", std::nullopt, q));
+        REQUIRE(fwd.admission().attach_for_fanout(peer, "topic", std::nullopt, q));
         ex.drain();
         REQUIRE(data_bodies(cap).empty());
 
         // fetch(3) -> the newest 3, oldest->newest.
         cap.frames.clear();
-        fwd.fetch_latched(peer, hash, 3);
+        fwd.latch().fetch_latched(peer, hash, 3);
         ex.drain();
         REQUIRE(data_bodies(cap) == std::vector<std::string>{"v2", "v3", "v4"});
 
         // fetch(10) -> capped at count (5), oldest->newest.
         cap.frames.clear();
-        fwd.fetch_latched(peer, hash, 10);
+        fwd.latch().fetch_latched(peer, hash, 10);
         ex.drain();
         REQUIRE(data_bodies(cap) == std::vector<std::string>{"v0", "v1", "v2", "v3", "v4"});
     }
@@ -128,7 +128,7 @@ TEST_CASE("fetch_latched against a never-declared topic replays zero frames (no 
 
     plexus::log::null_logger sink;
     forwarder fwd{sink};
-    fwd.fetch_latched(peer, plexus::wire::fqn_topic_hash("nope"), 5);
+    fwd.latch().fetch_latched(peer, plexus::wire::fqn_topic_hash("nope"), 5);
     ex.drain();
     REQUIRE(data_bodies(cap).empty());
 }

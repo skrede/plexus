@@ -44,16 +44,16 @@ TEST_CASE("switch_order a late companion route never overtakes frames queued on 
     plexus::log::null_logger sink;
     order_forwarder fwd{sink};
     fwd.declare("t", plexus::topic_qos{});
-    REQUIRE(fwd.attach_for_fanout(order_forwarder::peer{wire, "node-a"}, "t"));
+    REQUIRE(fwd.admission().attach_for_fanout(order_forwarder::peer{wire, "node-a"}, "t"));
 
     std::uint32_t n = 0;
-    fwd.on_companion_route([&](std::string_view, std::string_view, std::size_t)
+    fwd.egress().on_companion_route([&](std::string_view, std::string_view, std::size_t)
                            { return plexus::io::lane_route<order_channel>{n >= k_switch_at ? &ring : nullptr, true, plexus::io::k_no_reader}; });
     arrival_log expected;
     for(n = 1; n <= k_publishes; ++n)
     {
         wire_occupancy = n >= k_unstall_at ? 0 : wire_occupancy;
-        fwd.publish("t", as_bytes(std::to_string(n)));
+        fwd.publisher().publish("t", as_bytes(std::to_string(n)));
         expected.push_back(std::to_string(n));
     }
     REQUIRE(log == expected);
@@ -84,10 +84,10 @@ TEST_CASE("switch_order a lane that turns ready behind a wire backlog delivers e
     lanes.on_local_publisher("t", true);
     plexus::log::null_logger sink;
     order_forwarder fwd{sink};
-    fwd.on_demand_transition([&](std::string_view node, std::string_view fqn, plexus::io::demand_transition dir, plexus::io::demand_role role) { lanes.on_edge(node, fqn, dir, role); });
-    fwd.on_companion_route([&](std::string_view node, std::string_view fqn, std::size_t bytes) { return lanes.companion_for(node, fqn, bytes); });
+    fwd.events().on_demand_transition([&](std::string_view node, std::string_view fqn, plexus::io::demand_transition dir, plexus::io::demand_role role) { lanes.on_edge(node, fqn, dir, role); });
+    fwd.egress().on_companion_route([&](std::string_view node, std::string_view fqn, std::size_t bytes) { return lanes.companion_for(node, fqn, bytes); });
     fwd.declare("t", plexus::topic_qos{});
-    REQUIRE(fwd.attach_for_fanout(order_forwarder::peer{wire, "node-a"}, "t"));
+    REQUIRE(fwd.admission().attach_for_fanout(order_forwarder::peer{wire, "node-a"}, "t"));
     REQUIRE(ring != nullptr);
 
     arrival_log expected;
@@ -99,7 +99,7 @@ TEST_CASE("switch_order a lane that turns ready behind a wire backlog delivers e
             lanes.on_companion("node-a", "t", plexus::io::companion_event::ready);
         }
         wire_occupancy = n >= k_unstall_at ? 0 : wire_occupancy;
-        fwd.publish("t", as_bytes(std::to_string(n)));
+        fwd.publisher().publish("t", as_bytes(std::to_string(n)));
         expected.push_back(std::to_string(n));
     }
     REQUIRE(log == expected);
@@ -114,7 +114,7 @@ TEST_CASE("attach_order the subscriber records its demand before its subscribe l
     order_channel wire{log, occupancy, 3};
     plexus::log::null_logger sink;
     order_forwarder fwd{sink};
-    fwd.on_demand_transition(
+    fwd.events().on_demand_transition(
             [&](std::string_view, std::string_view, plexus::io::demand_transition dir, plexus::io::demand_role role)
             {
                 if(dir == plexus::io::demand_transition::up && role == plexus::io::demand_role::subscriber)

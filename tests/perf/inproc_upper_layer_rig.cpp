@@ -143,8 +143,8 @@ struct rig
         auto *b_inbound = b.session_for(make_id(0xA1));
         plexus::testing::inspect(*b_inbound).hooks().on_message([this](std::string_view, std::span<const std::byte>) { ++received; });
 
-        b.messages().attach_for_fanout(b_inbound->msg_peer(), "topic");
-        a.messages().attach_for_fanout(a_to_b->msg_peer(), "topic");
+        b.messages().admission().attach_for_fanout(b_inbound->msg_peer(), "topic");
+        a.messages().admission().attach_for_fanout(a_to_b->msg_peer(), "topic");
         ex.drain();
     }
 
@@ -152,7 +152,7 @@ struct rig
     // the single hot-path unit the profiler samples.
     void publish_once(const std::string &payload)
     {
-        a.messages().publish("topic", as_bytes(payload), a_to_b->session_id());
+        a.messages().publisher().publish("topic", as_bytes(payload), a_to_b->session_id());
         ex.drain();
     }
 };

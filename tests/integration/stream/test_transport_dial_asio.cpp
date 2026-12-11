@@ -173,9 +173,9 @@ TEST_CASE("asio transport: a real published message carrying the minted epoch fl
         REQUIRE(l.responder->is_complete());
 
         REQUIRE(l.resp_messages.attach(l.responder->msg_peer(), "topic"));
-        REQUIRE(l.req_messages.attach_for_fanout(l.requester->msg_peer(), "topic"));
+        REQUIRE(l.req_messages.admission().attach_for_fanout(l.requester->msg_peer(), "topic"));
         l.settle(); // drain the subscribe handshake
-        l.req_messages.publish("topic", as_bytes(payload), l.requester->session_id());
+        l.req_messages.publisher().publish("topic", as_bytes(payload), l.requester->session_id());
 
         l.pump_until([&] { return !l.resp_received.empty(); });
         REQUIRE(l.resp_received.size() == 1);

@@ -32,7 +32,7 @@ TEST_CASE("late subscriber to a latched topic gets the retained value published 
         plexus::log::null_logger sink;
         forwarder fwd{sink};
         fwd.latch("topic");
-        fwd.publish("topic", as_bytes(std::string{"retained-v1"})); // NO subscriber yet
+        fwd.publisher().publish("topic", as_bytes(std::string{"retained-v1"})); // NO subscriber yet
         ex.drain();
         REQUIRE(cap.frames.empty()); // nothing fanned out (no subscriber)
 
@@ -40,7 +40,7 @@ TEST_CASE("late subscriber to a latched topic gets the retained value published 
         // delivered only to a subscriber that declares the durability that asks for it.
         plexus::io::subscriber_qos sub_qos;
         sub_qos.durability_mode = plexus::io::durability::latest;
-        REQUIRE(fwd.attach_for_fanout(peer, "topic", std::nullopt, sub_qos)); // the late join
+        REQUIRE(fwd.admission().attach_for_fanout(peer, "topic", std::nullopt, sub_qos)); // the late join
         ex.drain();
 
         auto bodies = data_bodies(cap);
@@ -59,10 +59,10 @@ TEST_CASE("a non-latched topic does not replay on a late subscribe", "[latch][fo
 
     plexus::log::null_logger sink;
     forwarder fwd{sink};
-    fwd.publish("topic", as_bytes(std::string{"live-only"})); // not latched, no subscriber
+    fwd.publisher().publish("topic", as_bytes(std::string{"live-only"})); // not latched, no subscriber
     ex.drain();
 
-    REQUIRE(fwd.attach_for_fanout(peer, "topic"));
+    REQUIRE(fwd.admission().attach_for_fanout(peer, "topic"));
     ex.drain();
     REQUIRE(data_bodies(cap).empty()); // no replay; only the subscribe_response control frame
 }
@@ -78,11 +78,11 @@ TEST_CASE("a latched-but-never-published topic replays nothing (empty retention)
     plexus::log::null_logger sink;
     forwarder fwd{sink};
     fwd.latch("topic");
-    REQUIRE(fwd.attach_for_fanout(peer, "topic")); // subscribe BEFORE any publish
+    REQUIRE(fwd.admission().attach_for_fanout(peer, "topic")); // subscribe BEFORE any publish
     ex.drain();
     REQUIRE(data_bodies(cap).empty()); // nothing retained yet
 
-    fwd.publish("topic", as_bytes(std::string{"first-live"})); // arrives normally now
+    fwd.publisher().publish("topic", as_bytes(std::string{"first-live"})); // arrives normally now
     ex.drain();
     auto bodies = data_bodies(cap);
     REQUIRE(bodies.size() == 1);
@@ -102,15 +102,15 @@ TEST_CASE("depth=1 replays only the last latched value", "[latch][forwarder]")
         plexus::log::null_logger sink;
         forwarder fwd{sink};
         fwd.latch("topic");
-        fwd.publish("topic", as_bytes(std::string{"v1"}));
-        fwd.publish("topic", as_bytes(std::string{"v2"}));
+        fwd.publisher().publish("topic", as_bytes(std::string{"v1"}));
+        fwd.publisher().publish("topic", as_bytes(std::string{"v2"}));
         ex.drain();
 
         // Request single-newest replay: latch retention is replayed only when the
         // subscriber explicitly asks for it.
         plexus::io::subscriber_qos sub_qos;
         sub_qos.durability_mode = plexus::io::durability::latest;
-        REQUIRE(fwd.attach_for_fanout(peer, "topic", std::nullopt, sub_qos));
+        REQUIRE(fwd.admission().attach_for_fanout(peer, "topic", std::nullopt, sub_qos));
         ex.drain();
         auto bodies = data_bodies(cap);
         REQUIRE(bodies.size() == 1);

@@ -68,7 +68,7 @@ struct hint_pair
 
     bool a_holds_b()
     {
-        return plexus::testing::inspect(fx.a).engine().messages().has_remote_demand(plexus::wire::fqn_topic_hash(k_topic), nullptr);
+        return plexus::testing::inspect(fx.a).engine().messages().fan().has_remote_demand(plexus::wire::fqn_topic_hash(k_topic), nullptr);
     }
 };
 

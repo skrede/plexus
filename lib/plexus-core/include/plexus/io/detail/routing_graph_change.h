@@ -27,7 +27,7 @@ void routing_engine<Policy, Transport, Clock, Peers, Topics, Liveliness, GraphLo
                                        [this, now](const node_id &id)
                                        {
                                            m_routes.release_all_reporter_load(id);
-                                           m_messages.forward_dedup().reset_origin(id);
+                                           m_messages.intake().dedup().reset_origin(id);
                                            m_relay.withdraw(id);
                                            m_routes.forget_reported(id);
                                            bump_graph_generation(true, id, graph::change_kind::disappeared);

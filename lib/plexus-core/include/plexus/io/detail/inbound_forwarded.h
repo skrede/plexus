@@ -43,9 +43,9 @@ inline bool rpc_addressed_elsewhere(const wire::forwarded_frame &ff, const wire:
 template<typename Messages>
 bool forward_rpc_onward(Messages &messages, const wire::forwarded_frame &ff)
 {
-    if(!messages.forward_rpc_installed())
+    if(!messages.hooks().forward_rpc_installed())
         return false;
-    messages.forward_rpc(ff.origin, ff.destination, ff.hop, std::span<const std::byte>{ff.inner});
+    messages.hooks().forward_rpc(ff.origin, ff.destination, ff.hop, std::span<const std::byte>{ff.inner});
     return true;
 }
 
@@ -80,7 +80,7 @@ public:
         auto ff = wire::decode_forwarded_frame(inner);
         if(!ff)
             return m_events.report_malformed();
-        if(m_messages.admit_forwarded(*ff, m_fsm_cfg.self_id, arrival_relay) != forward_admission::admit)
+        if(m_messages.intake().admit(*ff, m_fsm_cfg.self_id, arrival_relay) != forward_admission::admit)
             return;
         auto hdr = wire::decode_header(ff->inner);
         if(!hdr)
@@ -101,7 +101,7 @@ public:
     // consulted BEFORE any header reconstruction, so a non-relay node does zero origination-path work.
     void originate_if_pubsub(const wire::frame_header &hdr, std::span<const std::byte> body)
     {
-        if(!m_messages.wants_refan())
+        if(!m_messages.hooks().wants_refan())
             return;
         const bool has_source_identity = (hdr.flags & wire::k_flag_source_identity) != 0;
         auto uni                       = wire::decode_unidirectional(body, has_source_identity);
@@ -109,7 +109,7 @@ public:
         if(!uni)
             return;
         const std::vector<std::byte> header_on_inner = wire::encode_frame(hdr, body);
-        m_messages.originate_forwarded(uni->header.topic_hash, m_session.peer_identity(), header_on_inner, &m_channel);
+        m_messages.hooks().originate_forwarded(uni->header.topic_hash, m_session.peer_identity(), header_on_inner, &m_channel);
     }
 
 private:
@@ -128,7 +128,7 @@ private:
     // (owner nullptr) when the probe is absent, so the byte layout is identical without it.
     void refan_if_pubsub(const wire::forwarded_frame &ff, const wire::frame_header &hdr)
     {
-        if(!m_messages.wants_refan() || hdr.type != wire::msg_type::unidirectional)
+        if(!m_messages.hooks().wants_refan() || hdr.type != wire::msg_type::unidirectional)
             return;
         const auto body = std::span<const std::byte>{ff.inner}.subspan(wire::header_size);
         auto uni        = wire::decode_unidirectional(body, (hdr.flags & wire::k_flag_source_identity) != 0);
@@ -137,7 +137,7 @@ private:
         const wire::shared_bytes *owner = nullptr;
         if constexpr(requires(channel_type &c) { c.last_frame_owner(); })
             owner = m_channel.last_frame_owner();
-        m_messages.refan_forwarded(uni->header.topic_hash, ff.origin, ff.hop, std::span<const std::byte>{ff.inner}, &m_channel, owner);
+        m_messages.hooks().refan_forwarded(uni->header.topic_hash, ff.origin, ff.hop, std::span<const std::byte>{ff.inner}, &m_channel, owner);
     }
 
     // A frame addressed HERE (destination self or unset) delivers by its inner type: a unidirectional lands
@@ -154,7 +154,7 @@ private:
                 // A relayed publish addressed here is consumed only when the node uses relayed routes AND no
                 // live direct session to this origin supersedes the relayed one; either posture drops it after
                 // admission so a re-fanning relay still sees a sequenced frame and re-arm stays gap-free.
-                if(!m_messages.consumes_relayed_from(ff.origin))
+                if(!m_messages.intake().consumes_from(ff.origin))
                     return true;
                 return m_delivery.deliver_relayed(hdr, body, ff.origin);
             case wire::msg_type::rpc_request:

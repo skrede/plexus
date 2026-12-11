@@ -95,7 +95,7 @@ TEST_CASE("write_once an object publish writes the lane once for the node and a 
     p.attach_self();
 
     const std::string body = "7";
-    p.fwd.publish_object("t", plexus::io::object_carrier{}, [&] { return as_bytes(body); });
+    p.fwd.publisher().publish_object("t", plexus::io::object_carrier{}, [&] { return as_bytes(body); });
 
     REQUIRE(p.ring_log == arrival_log{"7"});
     REQUIRE(r.log.empty());
@@ -114,7 +114,7 @@ TEST_CASE("write_once frames queued toward a remaining reader survive the self-r
     p.fwd.detach_local("t", *p.lanes.self_channel("t"));
     p.lanes.release_self("t");
     p.ring_occupancy = 0;
-    p.fwd.publish("t", as_bytes("4"));
+    p.fwd.publisher().publish("t", as_bytes("4"));
 
     REQUIRE(p.ring_log == numbered(1, 4));
 }
@@ -130,7 +130,7 @@ TEST_CASE("write_once a lost lane leaves no fan-out entry and no self-route behi
 
     REQUIRE(p.lanes.lane_for("t") == nullptr);
     REQUIRE(p.ring_log.empty());
-    REQUIRE_FALSE(p.fwd.has_remote_demand(plexus::wire::fqn_topic_hash("t"), nullptr));
+    REQUIRE_FALSE(p.fwd.fan().has_remote_demand(plexus::wire::fqn_topic_hash("t"), nullptr));
 }
 
 TEST_CASE("write_once a self-route's latched replay reaches only the node, never the lane its readers share", "[shm][write_once]")

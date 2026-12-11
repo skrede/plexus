@@ -147,7 +147,7 @@ TEST_CASE("foreign_thread: topics_blocking reads a churning topic table race-fre
                 int tick = 0;
                 while(!foreign_done.load(std::memory_order_acquire))
                 {
-                    plexus::testing::inspect(node).engine().messages().note_topic_edge(edge_for(tick % static_cast<int>(k_topic_names.size())));
+                    plexus::testing::inspect(node).engine().messages().hooks().note_topic_edge(edge_for(tick % static_cast<int>(k_topic_names.size())));
                     if(io.stopped())
                         io.restart();
                     io.poll();

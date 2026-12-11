@@ -123,12 +123,12 @@ TEST_CASE("latched retention adds no allocation beyond the frame-once publish", 
         sink_forwarder::peer peer{ch, "node-a"};
         if(latched)
             fwd.latch("topic");
-        fwd.attach_for_fanout(peer, "topic");
-        fwd.publish("topic", as_bytes(payload)); // warm-up: grow scratch AND first-touch the slot
+        fwd.admission().attach_for_fanout(peer, "topic");
+        fwd.publisher().publish("topic", as_bytes(payload)); // warm-up: grow scratch AND first-touch the slot
         plexus::testing::reset_alloc_count();
         const auto before = plexus::testing::alloc_count();
         for(int i = 0; i < K; ++i)
-            fwd.publish("topic", as_bytes(payload));
+            fwd.publisher().publish("topic", as_bytes(payload));
         const auto after = plexus::testing::alloc_count();
         REQUIRE(ch.sends() >= static_cast<std::size_t>(K)); // every latched publish fanned out
         return after - before;

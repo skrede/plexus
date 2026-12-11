@@ -32,7 +32,7 @@ TEST_CASE("subscription_directions a peer's subscribe is answered while this nod
 {
     one_peer t;
     REQUIRE(t.fwd.attach(t.peer, "alpha"));
-    REQUIRE(t.fwd.attach_for_fanout(t.peer, "alpha"));
+    REQUIRE(t.fwd.admission().attach_for_fanout(t.peer, "alpha"));
     t.ex.drain();
     REQUIRE(count_subscribe_responses(t.cap) == 1);
 }
@@ -40,7 +40,7 @@ TEST_CASE("subscription_directions a peer's subscribe is answered while this nod
 TEST_CASE("subscription_directions this node's subscribe goes out while the peer subscribes to the same topic here", "[forwarder]")
 {
     one_peer t;
-    REQUIRE(t.fwd.attach_for_fanout(t.peer, "alpha"));
+    REQUIRE(t.fwd.admission().attach_for_fanout(t.peer, "alpha"));
     REQUIRE(t.fwd.attach(t.peer, "alpha"));
     t.ex.drain();
     REQUIRE(count_subscribes(t.cap) == 1);
@@ -50,13 +50,13 @@ TEST_CASE("subscription_directions this node's unsubscribe goes out while the pe
 {
     one_peer t;
     t.fwd.attach(t.peer, "alpha");
-    t.fwd.attach_for_fanout(t.peer, "alpha");
+    t.fwd.admission().attach_for_fanout(t.peer, "alpha");
     t.ex.drain();
     t.cap.frames.clear();
     REQUIRE(t.fwd.detach(t.peer, "alpha"));
     t.ex.drain();
     REQUIRE(count_unsubscribes(t.cap) == 1);
-    t.fwd.publish("alpha", as_bytes(std::string{"after-own-unsubscribe"}));
+    t.fwd.publisher().publish("alpha", as_bytes(std::string{"after-own-unsubscribe"}));
     t.ex.drain();
     REQUIRE(count_data_frames(t.cap) == 1);
 }
@@ -65,11 +65,11 @@ TEST_CASE("subscription_directions the peer's unsubscribe leaves this node's sub
 {
     one_peer t;
     t.fwd.attach(t.peer, "alpha");
-    t.fwd.attach_for_fanout(t.peer, "alpha");
-    REQUIRE(t.fwd.detach_for_fanout(t.peer, "alpha"));
+    t.fwd.admission().attach_for_fanout(t.peer, "alpha");
+    REQUIRE(t.fwd.admission().detach_for_fanout(t.peer, "alpha"));
     t.ex.drain();
     t.cap.frames.clear();
-    t.fwd.publish("alpha", as_bytes(std::string{"after-peer-unsubscribe"}));
+    t.fwd.publisher().publish("alpha", as_bytes(std::string{"after-peer-unsubscribe"}));
     t.ex.drain();
     REQUIRE(count_data_frames(t.cap) == 0);
     REQUIRE(t.fwd.detach(t.peer, "alpha"));
@@ -83,7 +83,7 @@ TEST_CASE("subscription_directions subscribing to a peer does not fan this node'
     t.fwd.attach(t.peer, "alpha");
     t.ex.drain();
     t.cap.frames.clear();
-    t.fwd.publish("alpha", as_bytes(std::string{"unsolicited"}));
+    t.fwd.publisher().publish("alpha", as_bytes(std::string{"unsolicited"}));
     t.ex.drain();
     REQUIRE(count_data_frames(t.cap) == 0);
 }
@@ -92,14 +92,14 @@ TEST_CASE("subscription_directions a peer admitted while this node subscribes to
 {
     one_peer t;
     t.fwd.latch("alpha");
-    t.fwd.publish("alpha", as_bytes(std::string{"retained"}));
+    t.fwd.publisher().publish("alpha", as_bytes(std::string{"retained"}));
     t.ex.drain();
     t.fwd.attach(t.peer, "alpha");
     t.ex.drain();
     t.cap.frames.clear();
     plexus::io::subscriber_qos latest;
     latest.durability_mode = plexus::io::durability::latest;
-    REQUIRE(t.fwd.attach_for_fanout(t.peer, "alpha", std::nullopt, latest));
+    REQUIRE(t.fwd.admission().attach_for_fanout(t.peer, "alpha", std::nullopt, latest));
     t.ex.drain();
     REQUIRE(count_data_frames(t.cap) == 1);
 }

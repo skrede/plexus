@@ -75,7 +75,7 @@ TEST_CASE("a relay lifts a serial-attached origin's real-wire declaration into a
         // attributed by the receive consumers to the handshake-proven origin id.
         topic_type_table table;
         bool folded = false;
-        relay_messages.on_topic_edge(
+        relay_messages.hooks().on_topic_edge(
                 [&](const graph::topic_edge &e)
                 {
                     table.upsert(e);

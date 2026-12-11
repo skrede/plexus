@@ -30,7 +30,7 @@ std::vector<std::byte> admitted_envelope(std::vector<std::byte> inner)
 
 void install_refan(established_acceptor &f)
 {
-    f.messages.on_forward_refan([](auto &&...) {});
+    f.messages.hooks().on_forward_refan([](auto &&...) {});
 }
 
 void check_counted_once(const established_acceptor &f)
@@ -75,7 +75,7 @@ TEST_CASE("session malformed: a forwarded data body consumed locally is counted 
 TEST_CASE("session malformed: a forwarded data body a relay re-fans without consuming is counted once", "[integration][session_malformed]")
 {
     established_acceptor f;
-    f.messages.set_consume_relayed(false);
+    f.messages.intake().set_consume(false);
     install_refan(f);
 
     f.inject(admitted_envelope(frame_of(wire::msg_type::unidirectional, {})));

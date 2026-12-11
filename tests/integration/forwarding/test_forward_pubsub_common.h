@@ -85,9 +85,9 @@ inline std::vector<std::byte> capture_inner(std::string_view fqn, std::string_vi
     plexus::log::null_logger sink;
     pubsub_forwarder producer{sink};
     producer.declare(fqn, plexus::topic_qos{});
-    producer.attach_for_fanout(pubsub_forwarder::peer{subch, "producer"}, fqn);
+    producer.admission().attach_for_fanout(pubsub_forwarder::peer{subch, "producer"}, fqn);
     ex.drain();
-    producer.publish(fqn, as_bytes(std::string{body}));
+    producer.publisher().publish(fqn, as_bytes(std::string{body}));
     ex.drain();
     return framed;
 }

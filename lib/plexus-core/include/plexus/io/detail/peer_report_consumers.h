@@ -37,7 +37,7 @@ bool ingest_peer_report_frame(Forwarder &forwarder, const node_id &reporter, std
     auto pr = wire::decode_peer_report(inner);
     if(!pr)
         return false;
-    forwarder.note_peer_report(reporter, *pr);
+    forwarder.hooks().note_peer_report(reporter, *pr);
     return true;
 }
 

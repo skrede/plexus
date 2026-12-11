@@ -23,9 +23,9 @@ std::vector<std::byte> make_data_frame(const std::string &payload, std::uint64_t
     std::vector<std::byte> captured;
     capture.on_data([&](std::span<const std::byte> f) { captured.assign(f.begin(), f.end()); });
     msg_forwarder::peer peer{tx, "x"};
-    framer.attach_for_fanout(peer, "topic");
+    framer.admission().attach_for_fanout(peer, "topic");
     ex.drain();
-    framer.publish("topic", as_bytes(payload), session_id);
+    framer.publisher().publish("topic", as_bytes(payload), session_id);
     ex.drain();
     return captured;
 }
@@ -45,11 +45,11 @@ TEST_CASE("inproc peer_session: the data-path staleness gate FIRES - a mismatche
         session_link l;
         l.drive();
         REQUIRE(l.resp_messages.attach(l.responder->msg_peer(), "topic"));
-        REQUIRE(l.req_messages.attach_for_fanout(l.requester->msg_peer(), "topic"));
+        REQUIRE(l.req_messages.admission().attach_for_fanout(l.requester->msg_peer(), "topic"));
         l.drive();
 
         // A real publish latches the requester's epoch on the responder.
-        l.req_messages.publish("topic", as_bytes(good), l.requester->session_id());
+        l.req_messages.publisher().publish("topic", as_bytes(good), l.requester->session_id());
         l.drive();
         REQUIRE(l.resp_received.size() == 1);
         const auto latched = l.responder->peer_session_id();
@@ -91,7 +91,7 @@ TEST_CASE("inproc peer_session: the staleness gate distinguishes epochs beyond t
         session_link l;
         l.drive();
         REQUIRE(l.resp_messages.attach(l.responder->msg_peer(), "topic"));
-        REQUIRE(l.req_messages.attach_for_fanout(l.requester->msg_peer(), "topic"));
+        REQUIRE(l.req_messages.admission().attach_for_fanout(l.requester->msg_peer(), "topic"));
         l.drive();
 
         // A framed data frame carrying epoch 257 latches the FULL u64 epoch — not 1.

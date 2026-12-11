@@ -45,9 +45,9 @@ public:
     {
         if constexpr(!std::is_same_v<Splice, null_forward_splice>)
         {
-            m_messages.on_forward_refan([this](std::uint64_t hash, const node_id &origin, std::uint8_t hop, std::span<const std::byte> inner, const channel_type *arrival,
-                                               const wire::shared_bytes *owner) { m_splice.refan(m_messages, hash, origin, hop, inner, arrival, owner); });
-            m_messages.on_demand_transition(
+            m_messages.hooks().on_forward_refan([this](std::uint64_t hash, const node_id &origin, std::uint8_t hop, std::span<const std::byte> inner, const channel_type *arrival,
+                                                       const wire::shared_bytes *owner) { m_splice.refan(m_messages, hash, origin, hop, inner, arrival, owner); });
+            m_messages.events().on_demand_transition(
                     [this, &coordinator](std::string_view node_name, std::string_view fqn, demand_transition dir, demand_role role)
                     {
                         coordinator.on_edge(node_name, fqn, dir, role);
@@ -85,11 +85,11 @@ private:
     // 1, per-relay seq, arrival-excluded) and the receive-edge (origin, arrival-relay) dedup.
     void install_originate()
     {
-        m_messages.on_originate(
+        m_messages.hooks().on_originate(
                 [this](std::uint64_t hash, const node_id &origin, std::span<const std::byte> inner, const channel_type *arrival)
                 {
                     const std::string_view fqn = m_messages.fqn_for(hash);
-                    if(fqn.empty() || !m_splice.forward_scope_admits(fqn) || !m_messages.has_remote_demand(hash, static_cast<const void *>(arrival)))
+                    if(fqn.empty() || !m_splice.forward_scope_admits(fqn) || !m_messages.fan().has_remote_demand(hash, static_cast<const void *>(arrival)))
                         return;
                     m_splice.refan(m_messages, hash, origin, 0, inner, arrival, nullptr);
                 });

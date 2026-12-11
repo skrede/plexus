@@ -59,13 +59,13 @@ template<typename Policy, typename Transport, typename Clock, typename Peers, ty
     requires plexus::Policy<Policy> && transport_backend<Transport, Policy>
 void routing_engine<Policy, Transport, Clock, Peers, Topics, Liveliness, GraphLog, Emitter, Splice>::install_companion_sinks()
 {
-    m_messages.on_companion({.event_cb = [this](std::string_view node_name, std::string_view fqn, companion_event event, reader_claim reader)
-                             { m_coordinator.on_companion(node_name, fqn, event, reader); },
-                             .switch_cb = [this](std::string_view node_name, std::string_view fqn, std::uint64_t first) { m_coordinator.on_switch(node_name, fqn, first); },
-                             .place_cb  = [this](std::string_view fqn, reader_claim reader) { return m_coordinator.place(fqn, reader); },
-                             .offer_cb  = [this](std::string_view node_name, std::string_view fqn) { return m_coordinator.offer_for(node_name, fqn); },
-                             .lane_cb   = [this](std::string_view fqn) { return m_coordinator.lane_for(fqn); }});
-    m_messages.on_companion_route([this](std::string_view node_name, std::string_view fqn, std::size_t bytes) { return m_coordinator.companion_for(node_name, fqn, bytes); });
+    m_messages.egress().on_companion({.event_cb = [this](std::string_view node_name, std::string_view fqn, companion_event event, reader_claim reader)
+                                      { m_coordinator.on_companion(node_name, fqn, event, reader); },
+                                      .switch_cb = [this](std::string_view node_name, std::string_view fqn, std::uint64_t first) { m_coordinator.on_switch(node_name, fqn, first); },
+                                      .place_cb  = [this](std::string_view fqn, reader_claim reader) { return m_coordinator.place(fqn, reader); },
+                                      .offer_cb  = [this](std::string_view node_name, std::string_view fqn) { return m_coordinator.offer_for(node_name, fqn); },
+                                      .lane_cb   = [this](std::string_view fqn) { return m_coordinator.lane_for(fqn); }});
+    m_messages.egress().on_companion_route([this](std::string_view node_name, std::string_view fqn, std::size_t bytes) { return m_coordinator.companion_for(node_name, fqn, bytes); });
     m_coordinator.on_lane_released([this](channel_type &channel) { m_messages.forget_channel(channel); });
     m_coordinator.on_companion_send(
             [this](std::string_view node_name, std::string_view fqn, companion_event event, reader_claim reader)
@@ -105,19 +105,19 @@ void routing_engine<Policy, Transport, Clock, Peers, Topics, Liveliness, GraphLo
     m_build.on_frame_dropped      = m_sinks.make_drop_sink();
     m_build.on_relabel            = [this](channel_type &ch, const node_id &id) { m_sinks.wire_channel_peer_sinks(ch, id); };
     m_build.on_session_superseded = [this](const node_id &id, std::string_view name, std::string_view survivor) { retire_superseded(id, name, survivor); };
-    m_messages.on_drop(m_sinks.make_drop_sink());
+    m_messages.egress().on_drop(m_sinks.make_drop_sink());
     // The data-path observation sinks post a snapshot on the borrowed executor, never inline from
     // the per-publish loop (the DoS-amplifier guard).
-    m_messages.on_published(m_sinks.make_publish_sink());
-    m_messages.on_delivered(m_sinks.make_deliver_sink());
-    m_messages.on_qos_change(m_sinks.make_qos_change_sink());
-    m_messages.on_demand_transition([this](std::string_view node_name, std::string_view fqn, demand_transition dir, demand_role role)
-                                    { m_coordinator.on_edge(node_name, fqn, dir, role); });
+    m_messages.publisher().on_published(m_sinks.make_publish_sink());
+    m_messages.fan().on_delivered(m_sinks.make_deliver_sink());
+    m_messages.events().on_qos_change(m_sinks.make_qos_change_sink());
+    m_messages.events().on_demand_transition([this](std::string_view node_name, std::string_view fqn, demand_transition dir, demand_role role)
+                                             { m_coordinator.on_edge(node_name, fqn, dir, role); });
     install_companion_sinks();
-    m_messages.set_capture_wants_payload([this](std::uint64_t hash) { return m_capture.wants_payload(hash, wire::now_timestamp_ns()); });
+    m_messages.publisher().set_capture_wants_payload([this](std::uint64_t hash) { return m_capture.wants_payload(hash, wire::now_timestamp_ns()); });
     // The table copies the borrowed names in and reject-and-counts on overflow, so a peer flooding
     // topics costs a counter, never an eviction and never an abort.
-    m_messages.on_topic_edge(
+    m_messages.hooks().on_topic_edge(
             [this](const graph::topic_edge &edge)
             {
                 bump_graph_generation(m_routes.topics().upsert(edge).changed, edge.node, graph::change_kind::appeared);
@@ -126,10 +126,10 @@ void routing_engine<Policy, Transport, Clock, Peers, Topics, Liveliness, GraphLo
     // The receive half of transitive propagation: a decoded peer_report about a third-party origin
     // enters the engine gate chain (origin-universe fail-closed, self-guard, hop budget, per-origin
     // dedup) before any awareness mutation.
-    m_messages.on_peer_report([this](const node_id &reporter, const wire::peer_report &pr) { ingest_peer_report(reporter, pr); });
+    m_messages.hooks().on_peer_report([this](const node_id &reporter, const wire::peer_report &pr) { ingest_peer_report(reporter, pr); });
     // A local declaration reaches every peer already listening; an incomplete session would lose
     // the frame, so the ones still handshaking are caught by the replay their completion runs.
-    m_messages.on_declaration([this](const wire::topic_declaration &td) { m_registry.for_each_connected([&td](const node_id &, session_type &s) { s.declare(td); }); });
+    m_messages.hooks().on_declaration([this](const wire::topic_declaration &td) { m_registry.for_each_connected([&td](const node_id &, session_type &s) { s.declare(td); }); });
     m_procedures.on_rpc_call(m_sinks.make_rpc_sink(&observer::on_rpc_call));
     m_procedures.on_rpc_serve(m_sinks.make_rpc_sink(&observer::on_rpc_serve));
     m_procedures.on_rpc_reply(m_sinks.make_rpc_sink(&observer::on_rpc_reply));
@@ -139,9 +139,9 @@ void routing_engine<Policy, Transport, Clock, Peers, Topics, Liveliness, GraphLo
     // frame's origin through the message forwarder — both re-resolving the destination via route_select.
     m_procedures.on_forward_rpc([this](const node_id &destination, std::span<const std::byte> frame)
                                 { return m_sequencer.forward(*this, m_build.fsm_cfg.self_id, destination, 0, frame); });
-    m_messages.on_forward_rpc([this](const node_id &origin, const node_id &destination, std::uint8_t hop, std::span<const std::byte> frame)
-                              { return m_sequencer.forward(*this, origin, destination, hop, frame); });
-    m_messages.set_on_data_stamp([this](const node_id &ep, std::uint64_t topic_hash) { m_monitor.stamp_data(ep, topic_hash); });
+    m_messages.hooks().on_forward_rpc([this](const node_id &origin, const node_id &destination, std::uint8_t hop, std::span<const std::byte> frame)
+                                      { return m_sequencer.forward(*this, origin, destination, hop, frame); });
+    m_messages.delivery().set_on_data_stamp([this](const node_id &ep, std::uint64_t topic_hash) { m_monitor.stamp_data(ep, topic_hash); });
     install_heartbeat_hooks();
     m_monitor.on_tick_action([this, last_emit_ns = std::uint64_t{0}]() mutable { engine_tick(last_emit_ns); });
     m_monitor.start();

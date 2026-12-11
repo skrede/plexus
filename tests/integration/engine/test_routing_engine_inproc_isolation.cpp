@@ -31,9 +31,9 @@ TEST_CASE("inproc routing: a published message resolves to its own engine's rece
     // B subscribes to A's topic, A admits B and publishes. The message resolves through
     // B's OWN node-shared forwarder to B's sink.
     REQUIRE(net.b.messages().attach(b_inbound->msg_peer(), "topic"));
-    REQUIRE(net.a.messages().attach_for_fanout(a_to_b->msg_peer(), "topic"));
+    REQUIRE(net.a.messages().admission().attach_for_fanout(a_to_b->msg_peer(), "topic"));
     net.drive();
-    net.a.messages().publish("topic", as_bytes(std::string{"hello-b"}), a_to_b->session_id());
+    net.a.messages().publisher().publish("topic", as_bytes(std::string{"hello-b"}), a_to_b->session_id());
     net.drive();
 
     REQUIRE(b_received.size() == 1);

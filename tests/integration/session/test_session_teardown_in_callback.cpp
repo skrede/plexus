@@ -77,7 +77,7 @@ struct teardown_acceptor : established_acceptor
             if(++companion_events == tear_down_on)
                 subject->tear_down();
         };
-        messages.on_companion(std::move(hooks));
+        messages.egress().on_companion(std::move(hooks));
     }
 
     void check_torn_down() const
@@ -100,8 +100,8 @@ TEST_CASE("session teardown: a message callback that tears the session down stop
     teardown_acceptor f;
     REQUIRE(f.messages.attach(f.subject->msg_peer(), k_topic));
     f.settle();
-    f.messages.on_forward_refan([](auto &&...) {});
-    f.messages.on_originate([&f](auto &&...) { ++f.originations; });
+    f.messages.hooks().on_forward_refan([](auto &&...) {});
+    f.messages.hooks().on_originate([&f](auto &&...) { ++f.originations; });
     f.tear_down_on_message();
 
     f.inject(data_frame("x"));
@@ -115,7 +115,7 @@ TEST_CASE("session teardown: a message callback that tears the session down stop
     teardown_acceptor f;
     REQUIRE(f.messages.attach(f.subject->msg_peer(), k_topic));
     f.settle();
-    f.messages.on_forward_refan([&f](auto &&...) { ++f.refans; });
+    f.messages.hooks().on_forward_refan([&f](auto &&...) { ++f.refans; });
     f.tear_down_on_message();
 
     f.inject(admitted_envelope(data_frame("x")));

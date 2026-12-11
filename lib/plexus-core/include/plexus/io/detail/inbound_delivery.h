@@ -99,7 +99,7 @@ public:
         const bool has_source_identity = (hdr.flags & wire::k_flag_source_identity) != 0;
         const deliver_outcome outcome  = m_hooks.deliver_to_sink<deliver_outcome>(
                 [&] { return stamp(hdr); }, [&](const message_info &info, auto &&sink)
-                { return m_messages.deliver_demanded(m_msg_peer, sequence_gating::gated, inner, info, m_ctx.peer_id, has_source_identity, sink); });
+                { return m_messages.delivery().deliver_checked(m_msg_peer.node_name, sequence_gating::gated, inner, info, m_ctx.peer_id, has_source_identity, sink); });
         if(outcome.verdict == deliver_verdict::unsolicited)
             note_unsolicited(outcome.topic_hash);
         if(outcome.verdict == deliver_verdict::duplicate)
@@ -113,9 +113,9 @@ public:
     bool deliver_relayed(const wire::frame_header &hdr, std::span<const std::byte> inner, const node_id &source)
     {
         const bool has_source_identity = (hdr.flags & wire::k_flag_source_identity) != 0;
-        const deliver_outcome outcome =
-                m_hooks.deliver_to_sink<deliver_outcome>([&] { return stamp(hdr); }, [&](const message_info &info, auto &&sink)
-                                                         { return m_messages.deliver_demanded(m_msg_peer, sequence_gating::ungated, inner, info, source, has_source_identity, sink); });
+        const deliver_outcome outcome  = m_hooks.deliver_to_sink<deliver_outcome>(
+                [&] { return stamp(hdr); }, [&](const message_info &info, auto &&sink)
+                { return m_messages.delivery().deliver_checked(m_msg_peer.node_name, sequence_gating::ungated, inner, info, source, has_source_identity, sink); });
         if(outcome.verdict == deliver_verdict::unsolicited)
             note_unsolicited(outcome.topic_hash);
         return outcome.verdict != deliver_verdict::undecodable;

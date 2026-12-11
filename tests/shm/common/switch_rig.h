@@ -42,8 +42,8 @@ struct switch_rig
             , script(std::move(route))
     {
         fwd.declare("t", plexus::topic_qos{});
-        REQUIRE(fwd.attach_for_fanout(order_forwarder::peer{wire, "node-a"}, "t"));
-        fwd.on_companion_route(
+        REQUIRE(fwd.admission().attach_for_fanout(order_forwarder::peer{wire, "node-a"}, "t"));
+        fwd.egress().on_companion_route(
                 [this](std::string_view, std::string_view, std::size_t)
                 {
                     const scripted_route step = script(n);
@@ -54,7 +54,7 @@ struct switch_rig
     void publish(std::uint32_t count)
     {
         for(n = 1; n <= count; ++n)
-            fwd.publish("t", as_bytes(std::to_string(n)));
+            fwd.publisher().publish("t", as_bytes(std::to_string(n)));
     }
 
     std::uint64_t sequence_of(const std::string &body) const

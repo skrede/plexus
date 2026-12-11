@@ -486,15 +486,15 @@ TEST_CASE("integration.drop_coverage an egress shed bumps the per-band counter A
 
         // A bounded band under congestion=drop_newest: stall the destination so every
         // publish bands, then flood past the band depth so the surplus sheds.
-        fwd.on_drop([&observer](const cause::drop_event &ev) { observer.on_drop(ev); });
+        fwd.egress().on_drop([&observer](const cause::drop_event &ev) { observer.on_drop(ev); });
         fwd.declare("shed", plexus::topic_qos{.congestion = plexus::io::congestion::drop_newest});
-        REQUIRE(fwd.attach_for_fanout(forwarder::peer{ch, "node-a"}, "shed"));
+        REQUIRE(fwd.admission().attach_for_fanout(forwarder::peer{ch, "node-a"}, "shed"));
 
         reported           = plexus::io::detail::k_low_water + 1;
         const int flood    = static_cast<int>(plexus::io::detail::k_band_depth) + 16;
         const auto payload = filler(64);
         for(int i = 0; i < flood; ++i)
-            fwd.publish("shed", std::span<const std::byte>{payload});
+            fwd.publisher().publish("shed", std::span<const std::byte>{payload});
 
         // The always-on per-band counter moved: the surplus past the depth was shed as
         // drop_newest. This counter semantics is the pre-existing truth and stays additive.
@@ -526,15 +526,15 @@ TEST_CASE("integration.drop_coverage an inproc subscriber's egress shed reaches 
         forwarder fwd{sink};
         std::vector<cause::drop_event> drops;
 
-        fwd.on_drop([&drops](const cause::drop_event &ev) { drops.push_back(ev); });
+        fwd.egress().on_drop([&drops](const cause::drop_event &ev) { drops.push_back(ev); });
         fwd.declare("inproc-shed", plexus::topic_qos{.congestion = plexus::io::congestion::drop_newest});
-        REQUIRE(fwd.attach_for_fanout(forwarder::peer{ch, "node-x"}, "inproc-shed"));
+        REQUIRE(fwd.admission().attach_for_fanout(forwarder::peer{ch, "node-x"}, "inproc-shed"));
 
         reported           = plexus::io::detail::k_low_water + 1;
         const int flood    = static_cast<int>(plexus::io::detail::k_band_depth) + 16;
         const auto payload = filler(64);
         for(int i = 0; i < flood; ++i)
-            fwd.publish("inproc-shed", std::span<const std::byte>{payload});
+            fwd.publisher().publish("inproc-shed", std::span<const std::byte>{payload});
 
         std::size_t shed_to_observer = 0;
         for(const auto &ev : drops)

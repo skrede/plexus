@@ -19,7 +19,7 @@ TEST_CASE("forward_splice hardening: an envelope larger than a pooled slot drops
     relay_fixture fx;
     leg dest{fx.ex};
     fx.fwd.declare("relayed.topic", topic_qos{});
-    REQUIRE(fx.fwd.attach_for_fanout(forwarder::peer{dest.tx, "leaf"}, "relayed.topic"));
+    REQUIRE(fx.fwd.admission().attach_for_fanout(forwarder::peer{dest.tx, "leaf"}, "relayed.topic"));
     fx.ex.drain();
     dest.got.clear(); // discard the attach handshake frames
 
@@ -53,7 +53,7 @@ TEST_CASE("forward_splice hardening: a co-registered self-route never receives t
     leg remote{fx.ex};
     leg self{fx.ex};
     fx.fwd.declare("relayed.topic", topic_qos{});
-    REQUIRE(fx.fwd.attach_for_fanout(forwarder::peer{remote.tx, "leaf"}, "relayed.topic"));
+    REQUIRE(fx.fwd.admission().attach_for_fanout(forwarder::peer{remote.tx, "leaf"}, "relayed.topic"));
     fx.fwd.attach_local("relayed.topic", self.tx, "self"); // a same-node self-route on the SAME topic
     fx.ex.drain();
     remote.got.clear();
@@ -77,7 +77,7 @@ TEST_CASE("forward_splice hardening: pool exhaustion is counted per affected des
     fx.fwd.declare("relayed.topic", topic_qos{});
     int n = 0;
     for(leg *d : {&d0, &d1, &d2})
-        REQUIRE(fx.fwd.attach_for_fanout(forwarder::peer{d->tx, "leaf" + std::to_string(n++)}, "relayed.topic"));
+        REQUIRE(fx.fwd.admission().attach_for_fanout(forwarder::peer{d->tx, "leaf" + std::to_string(n++)}, "relayed.topic"));
     fx.ex.drain();
     for(leg *d : {&d0, &d1, &d2})
         d->got.clear(); // discard the attach handshake frames

@@ -203,7 +203,7 @@ using forwarder = plexus::io::message_forwarder<tap_policy>;
 // The wire stays the recorded channel; the ring is an additive consult.
 void route_companion_by_geometry(forwarder &fwd, member_t &member, tap_channel &shm_tap)
 {
-    fwd.on_companion_route(
+    fwd.egress().on_companion_route(
             [&member, &shm_tap](std::string_view, std::string_view route_fqn, std::size_t bytes)
             {
                 const auto g = member.resolved_geometry_for(std::string{route_fqn});
@@ -297,11 +297,11 @@ void publish_small_then_large(forwarder &fwd, const std::string &fqn, coord *c, 
 {
     std::vector<std::byte> small(small_bytes, std::byte{0xAB});
     std::vector<std::byte> large(large_bytes, std::byte{0xCD});
-    fwd.publish(fqn, std::span<const std::byte>{small.data(), small.size()});
+    fwd.publisher().publish(fqn, std::span<const std::byte>{small.data(), small.size()});
     c->expect_len.store(shm_tap.last_len(), std::memory_order_release);
     c->expect_hash.store(shm_tap.last_hash(), std::memory_order_release);
     c->publisher_ready.store(1, std::memory_order_release);
-    fwd.publish(fqn, std::span<const std::byte>{large.data(), large.size()});
+    fwd.publisher().publish(fqn, std::span<const std::byte>{large.data(), large.size()});
 }
 
 route_result reap_subscriber(coord *c, pid_t pid, const tap_channel &wire_tap, const tap_channel &shm_tap)
@@ -350,7 +350,7 @@ route_result drive_round_trip(const std::string &fqn, std::size_t declared_paylo
     route_companion_by_geometry(fwd, member, shm_tap);
 
     forwarder::peer p{wire_tap, "peer-node"};
-    fwd.attach_for_fanout(p, fqn);
+    fwd.admission().attach_for_fanout(p, fqn);
     wire_tap.reset(); // drop the attach's subscribe_response; count only data publishes
 
     publish_small_then_large(fwd, fqn, c, shm_tap, small_bytes, large_bytes);
@@ -401,14 +401,14 @@ TEST_CASE("shm.wire_fallback a ring-less subscriber receives BOTH messages over 
     fwd.declare(fqn, plexus::topic_qos{.reliability = plexus::io::reliability::reliable});
     // The companion is ABSENT: the hook always declines (nullptr), so the forwarder keeps
     // every message on the recorded wire sub.channel — never a dropped large message.
-    fwd.on_companion_route([](std::string_view, std::string_view, std::size_t) { return plexus::io::lane_route<tap_channel>{nullptr, false, plexus::io::k_no_reader}; });
+    fwd.egress().on_companion_route([](std::string_view, std::string_view, std::size_t) { return plexus::io::lane_route<tap_channel>{nullptr, false, plexus::io::k_no_reader}; });
 
     forwarder::peer p{wire_tap, "peer-node"};
-    fwd.attach_for_fanout(p, fqn);
+    fwd.admission().attach_for_fanout(p, fqn);
     wire_tap.reset(); // drop the attach's subscribe_response; count only data publishes
 
-    fwd.publish(fqn, std::span<const std::byte>{small.data(), small.size()});
-    fwd.publish(fqn, std::span<const std::byte>{large.data(), large.size()});
+    fwd.publisher().publish(fqn, std::span<const std::byte>{small.data(), small.size()});
+    fwd.publisher().publish(fqn, std::span<const std::byte>{large.data(), large.size()});
 
     REQUIRE(wire_tap.count(medium::wire) == 2);
     REQUIRE(wire_tap.count(medium::shm) == 0);
@@ -443,14 +443,14 @@ TEST_CASE("shm.wire_fallback a payload whose FRAME overflows the slot rides the 
     route_companion_by_geometry(fwd, member, shm_tap);
 
     forwarder::peer p{wire_tap, "peer-node"};
-    fwd.attach_for_fanout(p, fqn);
+    fwd.admission().attach_for_fanout(p, fqn);
     wire_tap.reset();
 
     // A bare payload exactly at the slot stride (4096): its frame prefix pushes the framed
     // buffer past the slot, so the framed-size gate must keep it on the wire (delivered), not
     // drop it to the undersized ring.
     std::vector<std::byte> boundary(4 * k_kib, std::byte{0xEE});
-    fwd.publish(fqn, std::span<const std::byte>{boundary.data(), boundary.size()});
+    fwd.publisher().publish(fqn, std::span<const std::byte>{boundary.data(), boundary.size()});
 
     REQUIRE(wire_tap.count(medium::wire) == 1); // delivered over the wire fail-safe
     REQUIRE(shm_tap.count(medium::shm) == 0);   // never routed to the undersized ring

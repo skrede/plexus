@@ -171,7 +171,7 @@ TEST_CASE("forwarded data: a relayed publish for a demanded topic is delivered s
 {
     std::vector<node_id> sources;
     established_acceptor f;
-    f.messages.set_on_data_stamp([&sources](const node_id &source, std::uint64_t) { sources.push_back(source); });
+    f.messages.delivery().set_on_data_stamp([&sources](const node_id &source, std::uint64_t) { sources.push_back(source); });
     f.messages.attach(f.subject->msg_peer(), k_topic);
 
     f.inject(envelope(k_origin, {}, data_frame("relayed")));

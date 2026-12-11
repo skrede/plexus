@@ -72,9 +72,9 @@ std::vector<std::byte> capture_source_identity_frame(std::string_view fqn, std::
     plexus::log::null_logger sink;
     msg_forwarder producer{sink};
     producer.declare(fqn, plexus::topic_qos{}, std::nullopt, /*emit_source_identity=*/true);
-    producer.attach_for_fanout(typename msg_forwarder::peer{sub, "cap"}, fqn);
+    producer.admission().attach_for_fanout(typename msg_forwarder::peer{sub, "cap"}, fqn);
     ex.drain();
-    producer.publish(fqn, as_bytes(std::string{body}));
+    producer.publisher().publish(fqn, as_bytes(std::string{body}));
     ex.drain();
     return framed;
 }

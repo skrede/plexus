@@ -69,7 +69,7 @@ TEST_CASE("routing over asio: a demand subscribe carries a real published messag
         REQUIRE(b_inbound != nullptr);
         settle(io); // drain the subscribe round-trip so B's fanout to A is wired
 
-        b.eng.messages().publish("topic", as_bytes(payload), b_inbound->session_id());
+        b.eng.messages().publisher().publish("topic", as_bytes(payload), b_inbound->session_id());
         plexus::testing::pump_until(io, [&] { return !a_received.empty(); }, k_pump_bound);
         REQUIRE(a_received.size() == 1);
         REQUIRE(a_received.front() == payload);

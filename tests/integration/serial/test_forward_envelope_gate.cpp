@@ -74,10 +74,10 @@ std::vector<std::byte> capture_inner(std::string_view fqn, std::size_t body_size
     plexus::log::null_logger sink;
     inproc_fwd producer{sink};
     producer.declare(fqn, plexus::topic_qos{});
-    producer.attach_for_fanout(inproc_fwd::peer{sub, "producer"}, fqn);
+    producer.admission().attach_for_fanout(inproc_fwd::peer{sub, "producer"}, fqn);
     ex.drain();
     std::vector<std::byte> body(body_size, std::byte{0xA5});
-    producer.publish(fqn, body);
+    producer.publisher().publish(fqn, body);
     ex.drain();
     return framed;
 }
@@ -118,7 +118,7 @@ TEST_CASE("envelope gate: an oversized forwarded frame drops-with-count at the s
 
         // The splice's drop-with-count surfaces as an append-only drop_event row carrying the cause.
         std::size_t oversize_drops = 0;
-        relay_messages.on_drop([&](const pio::detail::drop_event &e) { oversize_drops += (e.cause == pio::detail::drop_cause::splice_oversize); });
+        relay_messages.egress().on_drop([&](const pio::detail::drop_event &e) { oversize_drops += (e.cause == pio::detail::drop_cause::splice_oversize); });
 
         relay.start();
         peer.start();
@@ -135,7 +135,7 @@ TEST_CASE("envelope gate: an oversized forwarded frame drops-with-count at the s
         REQUIRE(pio::detail::channel_frame_ceiling(unprobed) == (std::numeric_limits<std::size_t>::max)());
         REQUIRE(pio::detail::channel_frame_ceiling(relay.msg_peer().channel) == k_ceiling + wire::header_size);
 
-        const bool attached = relay_messages.attach_for_fanout(serial_msg_fwd::peer{relay.msg_peer().channel, "narrow"}, "gated");
+        const bool attached = relay_messages.admission().attach_for_fanout(serial_msg_fwd::peer{relay.msg_peer().channel, "narrow"}, "gated");
         plexus::testing::pump_until(io, [&] { return true; }, k_pump_bound);
         REQUIRE(attached);
         REQUIRE(peer_messages.attach(peer.msg_peer(), "gated"));

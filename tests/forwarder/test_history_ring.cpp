@@ -17,12 +17,12 @@ TEST_CASE("durability=all on a depth-N ring replays EXACTLY the last N oldest->n
         forwarder fwd{sink};
         fwd.declare("topic", topic_qos{.latch = true, .depth = 5});
         for(int i = 0; i < 7; ++i) // N+k: publish v0..v6 with zero subscribers
-            fwd.publish("topic", as_bytes("v" + std::to_string(i)));
+            fwd.publisher().publish("topic", as_bytes("v" + std::to_string(i)));
         ex.drain();
 
         subscriber_qos q;
         q.durability_mode = durability::all;
-        REQUIRE(fwd.attach_for_fanout(peer, "topic", std::nullopt, q));
+        REQUIRE(fwd.admission().attach_for_fanout(peer, "topic", std::nullopt, q));
         ex.drain();
 
         auto bodies = data_bodies(cap);
@@ -45,12 +45,12 @@ TEST_CASE("durability=all with fewer than N retained replays all of them oldest-
         forwarder fwd{sink};
         fwd.declare("topic", topic_qos{.latch = true, .depth = 5});
         for(int i = 0; i < 3; ++i)
-            fwd.publish("topic", as_bytes("v" + std::to_string(i)));
+            fwd.publisher().publish("topic", as_bytes("v" + std::to_string(i)));
         ex.drain();
 
         subscriber_qos q;
         q.durability_mode = durability::all;
-        REQUIRE(fwd.attach_for_fanout(peer, "topic", std::nullopt, q));
+        REQUIRE(fwd.admission().attach_for_fanout(peer, "topic", std::nullopt, q));
         ex.drain();
 
         auto bodies = data_bodies(cap);

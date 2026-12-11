@@ -45,13 +45,13 @@ TEST_CASE("asio peer_session: a dialed (one-directional) connection completes BO
         REQUIRE(l.responder->session_id() != 0);
 
         REQUIRE(l.resp_messages.attach(l.responder->msg_peer(), "down"));
-        REQUIRE(l.req_messages.attach_for_fanout(l.requester->msg_peer(), "down"));
+        REQUIRE(l.req_messages.admission().attach_for_fanout(l.requester->msg_peer(), "down"));
         REQUIRE(l.req_messages.attach(l.requester->msg_peer(), "up"));
-        REQUIRE(l.resp_messages.attach_for_fanout(l.responder->msg_peer(), "up"));
+        REQUIRE(l.resp_messages.admission().attach_for_fanout(l.responder->msg_peer(), "up"));
         l.settle();
 
-        l.req_messages.publish("down", as_bytes(downward), l.requester->session_id());
-        l.resp_messages.publish("up", as_bytes(upward), l.responder->session_id());
+        l.req_messages.publisher().publish("down", as_bytes(downward), l.requester->session_id());
+        l.resp_messages.publisher().publish("up", as_bytes(upward), l.responder->session_id());
         l.pump_until([&] { return !l.resp_received.empty() && !l.req_received.empty(); });
 
         REQUIRE(l.resp_received.size() == 1);
@@ -83,9 +83,9 @@ TEST_CASE("asio peer_session: a real published message flows post-handshake over
         // receive tail); the requester fans the topic toward its peer, then publishes
         // carrying its minted epoch. The frame rides the live TCP channel.
         REQUIRE(l.resp_messages.attach(l.responder->msg_peer(), "topic"));
-        REQUIRE(l.req_messages.attach_for_fanout(l.requester->msg_peer(), "topic"));
+        REQUIRE(l.req_messages.admission().attach_for_fanout(l.requester->msg_peer(), "topic"));
         l.settle(); // drain the subscribe handshake
-        l.req_messages.publish("topic", as_bytes(payload), l.requester->session_id());
+        l.req_messages.publisher().publish("topic", as_bytes(payload), l.requester->session_id());
 
         l.pump_until([&] { return !l.resp_received.empty(); });
         REQUIRE(l.resp_received.size() == 1);

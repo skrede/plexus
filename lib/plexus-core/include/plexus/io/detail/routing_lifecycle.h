@@ -88,8 +88,8 @@ void routing_engine<Policy, Transport, Clock, Peers, Topics, Liveliness, GraphLo
         m_relay.withdraw(who);
         m_relay.clear_decline(who);
         mark_reports_via_unreachable(who);
-        m_messages.resume_relayed_from(who);
-        m_messages.forward_dedup().reset_via(who);
+        m_messages.intake().resume(who);
+        m_messages.intake().dedup().reset_via(who);
         const bool changed = m_routes.topics().remove_node(who);
         bump_graph_generation(changed, who, graph::change_kind::disappeared);
     }
@@ -107,7 +107,7 @@ void routing_engine<Policy, Transport, Clock, Peers, Topics, Liveliness, GraphLo
         return;
     const node_id proven = s->peer_identity();
     if(m_routes.is_reported(proven))
-        m_messages.suppress_relayed_from(proven);
+        m_messages.intake().suppress(proven);
 }
 
 // The loser closes without an edge, so an id its survivor does not carry is announced down here.

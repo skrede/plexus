@@ -29,7 +29,7 @@ TEST_CASE("inproc latch replay delivers the late joiner the retained value throu
         plexus::log::null_logger log_sink;
         forwarder fwd{log_sink};
         fwd.latch("topic");
-        fwd.publish("topic", as_bytes(payload)); // retained with ZERO subscribers
+        fwd.publisher().publish("topic", as_bytes(payload)); // retained with ZERO subscribers
         ex.drain();
         REQUIRE(sink.bodies.empty()); // nothing fanned out before the late join
 
@@ -37,7 +37,7 @@ TEST_CASE("inproc latch replay delivers the late joiner the retained value throu
         // delivered only to a subscriber that declares the durability that asks for it.
         plexus::io::subscriber_qos sub_qos;
         sub_qos.durability_mode = plexus::io::durability::latest;
-        REQUIRE(fwd.attach_for_fanout(peer, "topic", std::nullopt,
+        REQUIRE(fwd.admission().attach_for_fanout(peer, "topic", std::nullopt,
                                       sub_qos)); // the late join drives the replay
         ex.drain();
 
@@ -66,14 +66,14 @@ TEST_CASE("inproc non-latched topic does not replay on a late subscribe, looped"
 
         plexus::log::null_logger log_sink;
         forwarder fwd{log_sink};
-        fwd.publish("topic", as_bytes(std::string{"live-only"})); // not latched, no subscriber
+        fwd.publisher().publish("topic", as_bytes(std::string{"live-only"})); // not latched, no subscriber
         ex.drain();
 
-        REQUIRE(fwd.attach_for_fanout(peer, "topic")); // late join: NO replay
+        REQUIRE(fwd.admission().attach_for_fanout(peer, "topic")); // late join: NO replay
         ex.drain();
         REQUIRE(sink.bodies.empty()); // nothing replayed
 
-        fwd.publish("topic", as_bytes(std::string{"first-live"})); // now a live publish arrives
+        fwd.publisher().publish("topic", as_bytes(std::string{"first-live"})); // now a live publish arrives
         ex.drain();
         REQUIRE(sink.bodies.size() == 1);
         REQUIRE(sink.bodies[0] == "first-live");

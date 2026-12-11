@@ -106,9 +106,9 @@ inline std::vector<std::byte> make_data_frame(const std::string &payload, std::u
     std::vector<std::byte> captured;
     capture.on_data([&](std::span<const std::byte> f) { captured.assign(f.begin(), f.end()); });
     inproc_msg::peer peer{tx, "x"};
-    framer.attach_for_fanout(peer, "topic");
+    framer.admission().attach_for_fanout(peer, "topic");
     ex.drain();
-    framer.publish("topic", as_bytes(payload), session_id);
+    framer.publisher().publish("topic", as_bytes(payload), session_id);
     ex.drain();
     return captured;
 }

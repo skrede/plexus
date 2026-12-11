@@ -46,7 +46,7 @@ TEST_CASE("receive tail resolves the fqn by topic_hash and hands exact bytes up"
     router.on_unidirectional(
             [&](const plexus::wire::frame_header &, std::span<const std::byte> inner)
             {
-                fwd.deliver(peer, inner, plexus::node_id{}, /*has_source_identity=*/false,
+                fwd.delivery().deliver(inner, plexus::node_id{}, /*has_source_identity=*/false,
                             [&](std::string_view fqn, std::span<const std::byte> data)
                             {
                                 got_fqn.assign(fqn);
@@ -66,7 +66,7 @@ TEST_CASE("no-subscriber publish sends nothing (demand-driven)", "[forwarder]")
 
     plexus::log::null_logger sink;
     forwarder fwd{sink};
-    fwd.publish("alpha", as_bytes(std::string{"nobody-home"}));
+    fwd.publisher().publish("alpha", as_bytes(std::string{"nobody-home"}));
     ex.drain();
     REQUIRE_FALSE(bus.has_pending_packets()); // nothing was ever enqueued
 }
@@ -87,7 +87,7 @@ TEST_CASE("receive tail reports an undecodable payload and leaves its warning to
     std::vector<std::byte> garbage(8, std::byte{0xAB});
 
     bool fired = false;
-    REQUIRE_FALSE(fwd.deliver(peer, garbage, plexus::node_id{}, /*has_source_identity=*/false, [&](std::string_view, std::span<const std::byte>) { fired = true; }));
+    REQUIRE_FALSE(fwd.delivery().deliver(garbage, plexus::node_id{}, /*has_source_identity=*/false, [&](std::string_view, std::span<const std::byte>) { fired = true; }));
 
     REQUIRE_FALSE(fired);
     REQUIRE(log.count == 0);
@@ -106,6 +106,6 @@ TEST_CASE("default forwarder drops a malformed frame silently via null_logger", 
     std::vector<std::byte> garbage(8, std::byte{0xAB});
 
     bool fired = false;
-    REQUIRE_NOTHROW(fwd.deliver(peer, garbage, plexus::node_id{}, /*has_source_identity=*/false, [&](std::string_view, std::span<const std::byte>) { fired = true; }));
+    REQUIRE_NOTHROW(fwd.delivery().deliver(garbage, plexus::node_id{}, /*has_source_identity=*/false, [&](std::string_view, std::span<const std::byte>) { fired = true; }));
     REQUIRE_FALSE(fired); // dropped silently, no crash
 }

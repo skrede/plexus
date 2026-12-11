@@ -92,7 +92,7 @@ struct relay_link
     // arrives on the relay's downstream session.
     void downstream_subscribe(consumer_channel &consumer, std::string_view fqn)
     {
-        relay.messages().attach_for_fanout(relay_forwarder::peer{consumer, "consumer"}, fqn);
+        relay.messages().admission().attach_for_fanout(relay_forwarder::peer{consumer, "consumer"}, fqn);
         drive();
     }
 

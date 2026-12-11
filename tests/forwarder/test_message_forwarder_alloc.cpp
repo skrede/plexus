@@ -131,13 +131,13 @@ TEST_CASE("frame-once fan-out: the per-publish allocation does not scale with th
         for(int i = 0; i < subscribers; ++i)
         {
             chs.emplace_back(std::make_unique<sink_channel>(ex));
-            REQUIRE(fwd.attach_for_fanout(sink_forwarder::peer{*chs.back(), "node-" + std::to_string(i)}, "alpha"));
+            REQUIRE(fwd.admission().attach_for_fanout(sink_forwarder::peer{*chs.back(), "node-" + std::to_string(i)}, "alpha"));
         }
-        fwd.publish("alpha", as_bytes(payload)); // warm-up
+        fwd.publisher().publish("alpha", as_bytes(payload)); // warm-up
         plexus::testing::reset_alloc_count();
         const auto before = plexus::testing::alloc_count();
         for(int i = 0; i < K; ++i)
-            fwd.publish("alpha", as_bytes(payload));
+            fwd.publisher().publish("alpha", as_bytes(payload));
         const auto after = plexus::testing::alloc_count();
         for(const auto &c : chs)
             REQUIRE(c->sends() >= static_cast<std::size_t>(K)); // every publish fanned to each

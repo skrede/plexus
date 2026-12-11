@@ -36,16 +36,16 @@ struct lane_forwarder
         lanes.on_lane_released([this](order_channel &channel) { fwd.forget_channel(channel); });
         lanes.set_topic_hint("t", io::dispatch_hint::frequent);
         lanes.on_local_publisher("t", true);
-        fwd.on_demand_transition([this](std::string_view node, std::string_view fqn, io::demand_transition dir, io::demand_role role) { lanes.on_edge(node, fqn, dir, role); });
-        fwd.on_companion_route([this](std::string_view node, std::string_view fqn, std::size_t bytes) { return lanes.companion_for(node, fqn, bytes); });
-        fwd.on_companion({.event_cb = {}, .switch_cb = {}, .place_cb = {}, .offer_cb = {}, .lane_cb = [this](std::string_view fqn) { return lanes.lane_for(fqn); }});
+        fwd.events().on_demand_transition([this](std::string_view node, std::string_view fqn, io::demand_transition dir, io::demand_role role) { lanes.on_edge(node, fqn, dir, role); });
+        fwd.egress().on_companion_route([this](std::string_view node, std::string_view fqn, std::size_t bytes) { return lanes.companion_for(node, fqn, bytes); });
+        fwd.egress().on_companion({.event_cb = {}, .switch_cb = {}, .place_cb = {}, .offer_cb = {}, .lane_cb = [this](std::string_view fqn) { return lanes.lane_for(fqn); }});
         fwd.declare("t", qos);
     }
 
     // A co-host subscriber whose demand reached the publisher; ready also answers the offered lane.
     void subscribe(order_channel &wire, const std::string &name, bool ready = true)
     {
-        fwd.attach_for_fanout(order_forwarder::peer{wire, name}, "t");
+        fwd.admission().attach_for_fanout(order_forwarder::peer{wire, name}, "t");
         if(ready)
             lanes.on_companion(name, "t", io::companion_event::ready);
     }
@@ -58,7 +58,7 @@ struct lane_forwarder
     void publish(std::uint32_t count)
     {
         for(std::uint32_t n = 1; n <= count; ++n)
-            fwd.publish("t", as_bytes(std::to_string(n)));
+            fwd.publisher().publish("t", as_bytes(std::to_string(n)));
     }
 
     std::size_t ring_occupancy;

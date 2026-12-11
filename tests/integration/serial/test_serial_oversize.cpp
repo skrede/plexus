@@ -65,7 +65,7 @@ struct serial_link
         receiver_messages.declare("sized", plexus::topic_qos{});
         plexus::testing::inspect(receiver).hooks().on_message([this](std::string_view, std::span<const std::byte>) { ++receiver_deliveries; });
         receiver_ctx.channel->on_frame_dropped([this](wire::close_cause) { ++receiver_frame_drops; });
-        sender_messages.on_drop([this](const pio::detail::drop_event &e) { sender_drops += (e.cause == pio::detail::drop_cause::oversize); });
+        sender_messages.egress().on_drop([this](const pio::detail::drop_event &e) { sender_drops += (e.cause == pio::detail::drop_cause::oversize); });
     }
 
     bool complete() const
@@ -76,7 +76,7 @@ struct serial_link
     void publish(std::size_t body_size)
     {
         const std::vector<std::byte> body(body_size, std::byte{0x11});
-        sender_messages.publish("sized", body, sender.session_id());
+        sender_messages.publisher().publish("sized", body, sender.session_id());
     }
 };
 
@@ -94,7 +94,7 @@ TEST_CASE("serial oversize: a publish over the leg ceiling is refused at the sen
         link.receiver.start();
         plexus::testing::pump_until(link.io, [&] { return link.complete(); }, k_pump_bound);
         REQUIRE(link.complete());
-        REQUIRE(link.sender_messages.attach_for_fanout(serial_msg_fwd::peer{link.sender.msg_peer().channel, "receiver"}, "sized"));
+        REQUIRE(link.sender_messages.admission().attach_for_fanout(serial_msg_fwd::peer{link.sender.msg_peer().channel, "receiver"}, "sized"));
         REQUIRE(link.receiver_messages.attach(link.receiver.msg_peer(), "sized"));
 
         link.publish(k_oversize_body);

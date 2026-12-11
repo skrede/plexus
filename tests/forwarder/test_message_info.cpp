@@ -20,7 +20,7 @@ TEST_CASE("message_info: the existing 2-arg deliver hands up the topic and bytes
 
     std::string got_fqn;
     std::string got_bytes;
-    fwd.deliver(peer, inner, plexus::node_id{}, /*has_source_identity=*/false,
+    fwd.delivery().deliver(inner, plexus::node_id{}, /*has_source_identity=*/false,
                 [&](std::string_view fqn, std::span<const std::byte> data)
                 {
                     got_fqn.assign(fqn);
@@ -59,7 +59,7 @@ TEST_CASE("message_info: the metadata overload delivers a fully-populated info",
     std::string got_bytes;
     message_info got{};
     bool delivered = false;
-    fwd.deliver(peer, inner, session_info, peer_node_id(), /*has_source_identity=*/false,
+    fwd.delivery().deliver(inner, session_info, peer_node_id(), /*has_source_identity=*/false,
                 [&](std::string_view fqn, std::span<const std::byte> data, const message_info &mi)
                 {
                     delivered = true;
@@ -99,7 +99,7 @@ TEST_CASE("message_info: the metadata overload reconstructs source_identity from
 
     message_info got{};
     bool delivered = false;
-    fwd.deliver(peer, inner, message_info{}, peer_node_id(0xCD), /*has_source_identity=*/true,
+    fwd.delivery().deliver(inner, message_info{}, peer_node_id(0xCD), /*has_source_identity=*/true,
                 [&](std::string_view, std::span<const std::byte>, const message_info &mi)
                 {
                     delivered = true;

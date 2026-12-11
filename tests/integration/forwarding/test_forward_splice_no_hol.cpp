@@ -71,9 +71,9 @@ std::vector<std::byte> capture_inner(std::string_view fqn, std::string_view body
     log::null_logger sink;
     io::message_forwarder<inproc::inproc_policy> producer{sink};
     producer.declare(fqn, topic_qos{});
-    producer.attach_for_fanout(io::message_forwarder<inproc::inproc_policy>::peer{sub, "producer"}, fqn);
+    producer.admission().attach_for_fanout(io::message_forwarder<inproc::inproc_policy>::peer{sub, "producer"}, fqn);
     ex.drain();
-    producer.publish(fqn, as_bytes(std::string{body}));
+    producer.publisher().publish(fqn, as_bytes(std::string{body}));
     ex.drain();
     return framed;
 }
@@ -117,8 +117,8 @@ TEST_CASE("forward_splice_no_hol: a saturated destination drops-with-count while
     log::null_logger sink;
     forwarder fwd{sink};
     fwd.declare("relayed.topic", topic_qos{.congestion = io::congestion::drop_oldest, .priority = io::priority::normal});
-    REQUIRE(fwd.attach_for_fanout(forwarder::peer{fast, "fast"}, "relayed.topic"));
-    REQUIRE(fwd.attach_for_fanout(forwarder::peer{slow, "slow"}, "relayed.topic"));
+    REQUIRE(fwd.admission().attach_for_fanout(forwarder::peer{fast, "fast"}, "relayed.topic"));
+    REQUIRE(fwd.admission().attach_for_fanout(forwarder::peer{slow, "slow"}, "relayed.topic"));
     fast_st.sends.clear(); // drop the subscribe_response control frames
     slow_st.sends.clear();
     slow_st.reported = io::detail::k_low_water + 1; // saturated: nothing drains, the band fills then drops
@@ -155,8 +155,8 @@ TEST_CASE("forward_splice_no_hol: a slow leg never stalls the fast leg's drain; 
     log::null_logger sink;
     forwarder fwd{sink};
     fwd.declare("relayed.topic", topic_qos{.congestion = io::congestion::drop_oldest, .priority = io::priority::normal});
-    REQUIRE(fwd.attach_for_fanout(forwarder::peer{fast, "fast"}, "relayed.topic"));
-    REQUIRE(fwd.attach_for_fanout(forwarder::peer{slow, "slow"}, "relayed.topic"));
+    REQUIRE(fwd.admission().attach_for_fanout(forwarder::peer{fast, "fast"}, "relayed.topic"));
+    REQUIRE(fwd.admission().attach_for_fanout(forwarder::peer{slow, "slow"}, "relayed.topic"));
     fast_st.sends.clear();
     slow_st.sends.clear();
     slow_st.reported = io::detail::k_low_water + 1; // saturated throughout

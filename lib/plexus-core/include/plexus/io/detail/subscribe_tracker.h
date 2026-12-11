@@ -183,7 +183,7 @@ private:
     void note_offer(const wire::subscribe_response &resp)
     {
         if(!is_refusal(resp.status))
-            m_messages.note_companion(m_session.msg_peer(), resp.topic_hash, offer_event_of(resp.offer));
+            m_messages.egress().note_companion(m_session.msg_peer(), resp.topic_hash, offer_event_of(resp.offer));
     }
 };
 

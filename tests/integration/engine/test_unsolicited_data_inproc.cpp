@@ -99,7 +99,7 @@ struct unsolicited_pair
 
     bool a_holds_b()
     {
-        return net.a.messages().has_remote_demand(plexus::wire::fqn_topic_hash(k_topic), nullptr);
+        return net.a.messages().fan().has_remote_demand(plexus::wire::fqn_topic_hash(k_topic), nullptr);
     }
 
     std::int32_t unsubscribes() const

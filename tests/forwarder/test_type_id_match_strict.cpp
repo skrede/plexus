@@ -13,7 +13,7 @@ TEST_CASE("strict posture: a typed strict subscriber is refused by an undeclared
     plexus::log::null_logger sink;
     forwarder fwd{sink};
     // No declared producer type for "alpha". A strict typed subscriber refuses to bind.
-    REQUIRE_FALSE(fwd.attach_for_fanout(peer, "alpha", std::uint64_t{0xABCD}, strict_typed()));
+    REQUIRE_FALSE(fwd.admission().attach_for_fanout(peer, "alpha", std::uint64_t{0xABCD}, strict_typed()));
     ex.drain();
 
     const auto status = first_response_status(cap);
@@ -22,7 +22,7 @@ TEST_CASE("strict posture: a typed strict subscriber is refused by an undeclared
 
     // No fan-out entry was registered: a later publish delivers nothing.
     cap.frames.clear();
-    fwd.publish("alpha", as_bytes(std::string{"after-refusal"}));
+    fwd.publisher().publish("alpha", as_bytes(std::string{"after-refusal"}));
     ex.drain();
     CHECK(count_data_frames(cap) == 0);
 }
@@ -38,7 +38,7 @@ TEST_CASE("strict posture: a typed strict subscriber binds to a matching typed p
     plexus::log::null_logger sink;
     forwarder fwd{sink};
     fwd.declare("alpha", plexus::topic_qos{}, std::uint64_t{0xABCD});
-    REQUIRE(fwd.attach_for_fanout(peer, "alpha", std::uint64_t{0xABCD}, strict_typed()));
+    REQUIRE(fwd.admission().attach_for_fanout(peer, "alpha", std::uint64_t{0xABCD}, strict_typed()));
     ex.drain();
 
     const auto status = first_response_status(cap);
@@ -46,7 +46,7 @@ TEST_CASE("strict posture: a typed strict subscriber binds to a matching typed p
     CHECK(*status == plexus::wire::subscribe_status::subscribed);
 
     cap.frames.clear();
-    fwd.publish("alpha", as_bytes(std::string{"delivered"}));
+    fwd.publisher().publish("alpha", as_bytes(std::string{"delivered"}));
     ex.drain();
     CHECK(count_data_frames(cap) == 1);
 }
@@ -63,7 +63,7 @@ TEST_CASE("strict posture: a lenient subscriber still binds to an undeclared pro
     forwarder fwd{sink};
     // A lenient (default-posture) typed subscriber attaches to an untyped producer —
     // the existing accepting-undeclared semantics are unchanged.
-    REQUIRE(fwd.attach_for_fanout(peer, "alpha", std::uint64_t{0xABCD}));
+    REQUIRE(fwd.admission().attach_for_fanout(peer, "alpha", std::uint64_t{0xABCD}));
     ex.drain();
 
     const auto status = first_response_status(cap);

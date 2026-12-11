@@ -150,7 +150,7 @@ public:
             }
             return buf;
         };
-        fwd.fan_forwarded_buffer(hash, static_cast<const void *>(arrival), build_once);
+        fwd.fan().fan_forwarded_buffer(hash, static_cast<const void *>(arrival), build_once);
     }
 
     std::uint64_t exhaustion_drops() const noexcept

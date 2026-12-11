@@ -113,7 +113,7 @@ public:
         m_scheduler.remove(channel);
     }
 
-    void note_companion(const peer &p, std::uint64_t topic_hash, companion_event event, reader_claim reader)
+    void note_companion(const peer &p, std::uint64_t topic_hash, companion_event event, reader_claim reader = k_no_reader)
     {
         if(m_companion_hooks.event_cb)
             m_companion_hooks.event_cb(p.node_name, m_endpoint.registry().fqn_for(topic_hash), event, reader);

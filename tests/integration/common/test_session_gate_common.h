@@ -103,7 +103,7 @@ struct lone_session
 
     bool fanned_out() const
     {
-        return messages.has_remote_demand(wire::fqn_topic_hash(k_topic), nullptr);
+        return messages.fan().has_remote_demand(wire::fqn_topic_hash(k_topic), nullptr);
     }
 
     effects fx;
@@ -124,7 +124,7 @@ private:
     {
         messages.declare(k_topic, plexus::topic_qos{});
         messages.latch(k_latched);
-        messages.publish(k_latched, as_bytes("latched"));
+        messages.publisher().publish(k_latched, as_bytes("latched"));
         procedures.serve(k_procedure,
                          [this](std::span<const std::byte>, rpc_forwarder::reply_fn &reply)
                          {

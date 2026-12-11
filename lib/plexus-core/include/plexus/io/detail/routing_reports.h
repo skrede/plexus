@@ -33,7 +33,7 @@ void routing_engine<Policy, Transport, Clock, Peers, Topics, Liveliness, GraphLo
 {
     if(!m_routes.peers().mark_reachable_via(origin, via))
         return;
-    m_messages.forward_dedup().reset(origin, via);
+    m_messages.intake().dedup().reset(origin, via);
     bump_graph_generation(true, origin, graph::change_kind::reachable);
 }
 
@@ -116,7 +116,7 @@ void routing_engine<Policy, Transport, Clock, Peers, Topics, Liveliness, GraphLo
     {
         m_routes.record_origin(reporter, pr.origin);
         if(m_registry.directory().any_session_for(pr.origin))
-            m_messages.suppress_relayed_from(pr.origin);
+            m_messages.intake().suppress(pr.origin);
         bump_graph_generation(true, pr.origin, graph::change_kind::appeared);
     }
     else

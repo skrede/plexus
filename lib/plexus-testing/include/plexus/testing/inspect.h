@@ -4,7 +4,6 @@
 #include "plexus/testing/detail/node_view.h"
 #include "plexus/testing/detail/engine_view.h"
 #include "plexus/testing/detail/session_view.h"
-#include "plexus/testing/detail/forwarder_view.h"
 
 #include "plexus/detail/inspection_key.h"
 
@@ -36,13 +35,6 @@ template<typename Session>
 detail::session_view<Session> inspect(Session &session) noexcept
 {
     return detail::session_view<Session>{session, inspection_access::key()};
-}
-
-template<typename Forwarder>
-    requires requires(Forwarder &forwarder) { forwarder.demand(inspection_access::key()); }
-detail::forwarder_view<Forwarder> inspect(Forwarder &forwarder) noexcept
-{
-    return detail::forwarder_view<Forwarder>{forwarder, inspection_access::key()};
 }
 
 }

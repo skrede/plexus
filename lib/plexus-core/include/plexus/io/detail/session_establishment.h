@@ -65,7 +65,7 @@ public:
     // resubscribe_all replays the demand. Declarations survive teardown; only a re-declare rewrites one.
     void redeclare_all()
     {
-        m_messages.for_each_local_declaration([this](const wire::topic_declaration &td) { m_session.declare(td); });
+        m_messages.declarations().for_each([this](const wire::topic_declaration &td) { m_session.declare(td); });
     }
 
 private:
