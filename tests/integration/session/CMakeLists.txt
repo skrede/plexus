@@ -43,6 +43,10 @@ plexus_add_catch_test(test_subscribe_refusal_set
     SOURCES test_subscribe_refusal_set.cpp
     LINKS plexus::core plexus::wire plexus::inproc)
 
+plexus_add_catch_test(test_session_hooks_member
+    SOURCES test_session_hooks_member.cpp
+    LINKS plexus::core plexus::wire plexus::inproc)
+
 # An alloc gate over the single-TU operator-new counter; concurrent test processes perturb it, so it runs alone.
 plexus_add_catch_test(test_session_malformed_logging
     SOURCES test_session_malformed_logging.cpp test_session_malformed_clock.cpp test_session_malformed_sites.cpp
