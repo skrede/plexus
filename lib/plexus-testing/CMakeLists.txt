@@ -1,4 +1,8 @@
 # Only test targets link it. It links plexus::inproc to reuse the deterministic step executor and virtual-clock timer.
+if(NOT PLEXUS_BUILD_TESTS AND NOT PLEXUS_BUILD_FUZZ_TESTS)
+    return()
+endif()
+
 add_library(plexus-testing INTERFACE)
 add_library(plexus::testing ALIAS plexus-testing)
 

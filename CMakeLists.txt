@@ -50,8 +50,9 @@ if(PLEXUS_BUILD_TESTS OR PLEXUS_BUILD_FUZZ_TESTS)
     set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 endif()
 
-# Each fragment self-gates: an INTERFACE target is unconditional, a compiled backend defines its target only when its
-# option is ON. backends/ depends on lib/, never the reverse.
+# Each fragment self-gates: an INTERFACE target is unconditional except the testing library, which exists only when
+# tests or fuzz tests are built, and a compiled backend defines its target only when its option is ON. backends/
+# depends on lib/, never the reverse.
 file(GLOB PLEXUS_LIB_FRAGMENTS CONFIGURE_DEPENDS
     ${CMAKE_CURRENT_SOURCE_DIR}/lib/*/CMakeLists.txt)
 file(GLOB PLEXUS_BACKEND_FRAGMENTS CONFIGURE_DEPENDS

@@ -9,7 +9,8 @@ struct inspection_access;
 
 namespace plexus::detail {
 
-// Only the testing library can mint a key, so a member that takes one is reachable from tests alone.
+// A key is minted by plexus::testing::inspection_access, which only the testing library of a test or fuzz build
+// defines. The friend is a forward-declared name, so this keeps internals out of production code by convention.
 class inspection_key
 {
     friend struct plexus::testing::inspection_access;
