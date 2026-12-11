@@ -98,6 +98,10 @@ plexus_add_catch_test(test_graph_change_payload
     SOURCES test_graph_change_payload.cpp
     LINKS plexus::plexus plexus::inproc plexus::discovery)
 
+plexus_add_catch_test(test_observer_registration_idempotent
+    SOURCES test_observer_registration_idempotent.cpp
+    LINKS plexus::plexus plexus::inproc)
+
 plexus_add_catch_test(test_bounded_card_refusal
     SOURCES test_bounded_card_refusal.cpp
     LINKS plexus::plexus plexus::inproc)

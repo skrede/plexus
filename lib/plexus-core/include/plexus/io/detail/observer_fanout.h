@@ -71,6 +71,8 @@ public:
 
     void add(observer &o)
     {
+        if(std::any_of(m_observers.begin(), m_observers.end(), [&](const std::reference_wrapper<observer> &w) { return &w.get() == &o; }))
+            return;
         m_observers.emplace_back(o);
         if(m_on_interest_changed_cb)
             m_on_interest_changed_cb(o, true);

@@ -5,7 +5,12 @@
 #include <tuple>
 #include <cstddef>
 #include <utility>
+#include <version>
 #include <type_traits>
+
+#if defined(__cpp_lib_move_only_function)
+    #include <functional>
+#endif
 
 namespace plexus::detail {
 
@@ -17,6 +22,16 @@ inline constexpr std::size_t k_move_only_fn_sbo = 136;
 // agree on its layout.
 template<typename Sig>
 class move_only_function;
+
+template<typename T>
+inline constexpr bool is_move_only_function_v = false;
+template<typename S>
+inline constexpr bool is_move_only_function_v<move_only_function<S>> = true;
+
+#if defined(__cpp_lib_move_only_function)
+template<typename S>
+inline constexpr bool is_move_only_function_v<std::move_only_function<S>> = true;
+#endif
 
 template<typename R, typename... Args>
 class move_only_function<R(Args...)>
@@ -33,16 +48,6 @@ class move_only_function<R(Args...)>
         R (*invoke)(std::byte *buf, Args... args);
         void (*relocate)(std::byte *dst, std::byte *src) noexcept;
         void (*destroy)(std::byte *buf) noexcept;
-    };
-
-    template<typename T>
-    struct is_move_only_function_specialization : std::false_type
-    {
-    };
-
-    template<typename S>
-    struct is_move_only_function_specialization<move_only_function<S>> : std::true_type
-    {
     };
 
 public:
@@ -124,7 +129,7 @@ private:
     {
         if constexpr(std::is_pointer_v<F> || std::is_member_pointer_v<F>)
             return f == nullptr;
-        else if constexpr(is_move_only_function_specialization<F>::value)
+        else if constexpr(is_move_only_function_v<F>)
             return !f;
         else
             return false;
