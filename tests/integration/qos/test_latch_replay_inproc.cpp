@@ -38,7 +38,7 @@ TEST_CASE("inproc latch replay delivers the late joiner the retained value throu
         plexus::io::subscriber_qos sub_qos;
         sub_qos.durability_mode = plexus::io::durability::latest;
         REQUIRE(fwd.admission().attach_for_fanout(peer, "topic", std::nullopt,
-                                      sub_qos)); // the late join drives the replay
+                                                  sub_qos)); // the late join drives the replay
         ex.drain();
 
         REQUIRE(sink.bodies.size() == 1);

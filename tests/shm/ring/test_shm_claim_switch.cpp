@@ -61,10 +61,10 @@ struct placing_publisher
         fwd.events().on_demand_transition([this](std::string_view node, std::string_view fqn, demand_transition dir, demand_role role) { lanes.on_edge(node, fqn, dir, role); });
         fwd.egress().on_companion_route([this](std::string_view node, std::string_view fqn, std::size_t bytes) { return lanes.companion_for(node, fqn, bytes); });
         fwd.egress().on_companion({.event_cb  = {},
-                          .switch_cb = {},
-                          .place_cb  = [this](std::string_view fqn, reader_claim claim) { return lanes.place(fqn, claim); },
-                          .offer_cb  = {},
-                          .lane_cb   = [this](std::string_view fqn) { return lanes.lane_for(fqn); }});
+                                   .switch_cb = {},
+                                   .place_cb  = [this](std::string_view fqn, reader_claim claim) { return lanes.place(fqn, claim); },
+                                   .offer_cb  = {},
+                                   .lane_cb   = [this](std::string_view fqn) { return lanes.lane_for(fqn); }});
         fwd.declare("t", plexus::topic_qos{});
     }
 

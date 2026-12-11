@@ -17,11 +17,11 @@ TEST_CASE("publish_object: a matching process-tier subscriber receives the objec
     p.value          = "payload";
     int encode_calls = 0;
     fwd.publisher().publish_object("alpha", make_carrier(p, k_tag),
-                       [&]
-                       {
-                           ++encode_calls;
-                           return std::span<const std::byte>{reinterpret_cast<const std::byte *>(p.value.data()), p.value.size()};
-                       });
+                                   [&]
+                                   {
+                                       ++encode_calls;
+                                       return std::span<const std::byte>{reinterpret_cast<const std::byte *>(p.value.data()), p.value.size()};
+                                   });
     ex.drain();
 
     REQUIRE(s.objects.size() == 1);
@@ -49,11 +49,11 @@ TEST_CASE("publish_object: a bytes-family subscriber takes the byte path with on
     p.value          = "payload";
     int encode_calls = 0;
     fwd.publisher().publish_object("alpha", make_carrier(p, k_tag),
-                       [&]
-                       {
-                           ++encode_calls;
-                           return std::span<const std::byte>{reinterpret_cast<const std::byte *>(p.value.data()), p.value.size()};
-                       });
+                                   [&]
+                                   {
+                                       ++encode_calls;
+                                       return std::span<const std::byte>{reinterpret_cast<const std::byte *>(p.value.data()), p.value.size()};
+                                   });
     ex.drain();
 
     CHECK(s.objects.empty());
@@ -79,11 +79,11 @@ TEST_CASE("publish_object: a mixed subscriber set delivers object AND bytes with
     p.value          = "payload";
     int encode_calls = 0;
     fwd.publisher().publish_object("alpha", make_carrier(p, k_tag),
-                       [&]
-                       {
-                           ++encode_calls;
-                           return std::span<const std::byte>{reinterpret_cast<const std::byte *>(p.value.data()), p.value.size()};
-                       });
+                                   [&]
+                                   {
+                                       ++encode_calls;
+                                       return std::span<const std::byte>{reinterpret_cast<const std::byte *>(p.value.data()), p.value.size()};
+                                   });
     ex.drain();
 
     CHECK(typed.objects.size() == 1);
@@ -112,11 +112,11 @@ TEST_CASE("publish_object: a tag mismatch falls back to the byte path", "[forwar
     p.value          = "payload";
     int encode_calls = 0;
     fwd.publisher().publish_object("alpha", make_carrier(p, 0x9999),
-                       [&]
-                       {
-                           ++encode_calls;
-                           return std::span<const std::byte>{reinterpret_cast<const std::byte *>(p.value.data()), p.value.size()};
-                       });
+                                   [&]
+                                   {
+                                       ++encode_calls;
+                                       return std::span<const std::byte>{reinterpret_cast<const std::byte *>(p.value.data()), p.value.size()};
+                                   });
     ex.drain();
 
     CHECK(s.objects.empty());

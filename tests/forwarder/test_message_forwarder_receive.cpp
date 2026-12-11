@@ -47,11 +47,11 @@ TEST_CASE("receive tail resolves the fqn by topic_hash and hands exact bytes up"
             [&](const plexus::wire::frame_header &, std::span<const std::byte> inner)
             {
                 fwd.delivery().deliver(inner, plexus::node_id{}, /*has_source_identity=*/false,
-                            [&](std::string_view fqn, std::span<const std::byte> data)
-                            {
-                                got_fqn.assign(fqn);
-                                got_body.assign(reinterpret_cast<const char *>(data.data()), data.size());
-                            });
+                                       [&](std::string_view fqn, std::span<const std::byte> data)
+                                       {
+                                           got_fqn.assign(fqn);
+                                           got_body.assign(reinterpret_cast<const char *>(data.data()), data.size());
+                                       });
             });
     router.route(frame);
 

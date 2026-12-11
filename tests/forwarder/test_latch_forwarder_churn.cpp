@@ -25,7 +25,7 @@ TEST_CASE("latch replay targets only the new subscriber, no double-receive", "[l
     plexus::io::subscriber_qos sub_qos_b;
     sub_qos_b.durability_mode = plexus::io::durability::latest;
     REQUIRE(fwd.admission().attach_for_fanout(peer_b, "topic", std::nullopt,
-                                  sub_qos_b)); // B after — gets the replay
+                                              sub_qos_b)); // B after — gets the replay
     ex.drain();
 
     REQUIRE(data_bodies(cap_a).size() == 1); // A: exactly the one live frame, no replay

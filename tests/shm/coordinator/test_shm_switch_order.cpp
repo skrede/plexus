@@ -48,7 +48,7 @@ TEST_CASE("switch_order a late companion route never overtakes frames queued on 
 
     std::uint32_t n = 0;
     fwd.egress().on_companion_route([&](std::string_view, std::string_view, std::size_t)
-                           { return plexus::io::lane_route<order_channel>{n >= k_switch_at ? &ring : nullptr, true, plexus::io::k_no_reader}; });
+                                    { return plexus::io::lane_route<order_channel>{n >= k_switch_at ? &ring : nullptr, true, plexus::io::k_no_reader}; });
     arrival_log expected;
     for(n = 1; n <= k_publishes; ++n)
     {
@@ -84,7 +84,8 @@ TEST_CASE("switch_order a lane that turns ready behind a wire backlog delivers e
     lanes.on_local_publisher("t", true);
     plexus::log::null_logger sink;
     order_forwarder fwd{sink};
-    fwd.events().on_demand_transition([&](std::string_view node, std::string_view fqn, plexus::io::demand_transition dir, plexus::io::demand_role role) { lanes.on_edge(node, fqn, dir, role); });
+    fwd.events().on_demand_transition([&](std::string_view node, std::string_view fqn, plexus::io::demand_transition dir, plexus::io::demand_role role)
+                                      { lanes.on_edge(node, fqn, dir, role); });
     fwd.egress().on_companion_route([&](std::string_view node, std::string_view fqn, std::size_t bytes) { return lanes.companion_for(node, fqn, bytes); });
     fwd.declare("t", plexus::topic_qos{});
     REQUIRE(fwd.admission().attach_for_fanout(order_forwarder::peer{wire, "node-a"}, "t"));

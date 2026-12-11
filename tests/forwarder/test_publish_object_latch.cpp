@@ -22,11 +22,11 @@ TEST_CASE("publish_object: a process-excluding reach mask produces no object and
     p.value          = "payload";
     int encode_calls = 0;
     fwd.publisher().publish_object("alpha", make_carrier(p, k_tag),
-                       [&]
-                       {
-                           ++encode_calls;
-                           return std::span<const std::byte>{reinterpret_cast<const std::byte *>(p.value.data()), p.value.size()};
-                       });
+                                   [&]
+                                   {
+                                       ++encode_calls;
+                                       return std::span<const std::byte>{reinterpret_cast<const std::byte *>(p.value.data()), p.value.size()};
+                                   });
     ex.drain();
 
     CHECK(s.objects.empty());
@@ -53,11 +53,11 @@ TEST_CASE("publish_object: a latched topic forces one encode even when every sub
     p.value          = "latched-payload";
     int encode_calls = 0;
     fwd.publisher().publish_object("alpha", make_carrier(p, k_tag),
-                       [&]
-                       {
-                           ++encode_calls;
-                           return std::span<const std::byte>{reinterpret_cast<const std::byte *>(p.value.data()), p.value.size()};
-                       });
+                                   [&]
+                                   {
+                                       ++encode_calls;
+                                       return std::span<const std::byte>{reinterpret_cast<const std::byte *>(p.value.data()), p.value.size()};
+                                   });
     ex.drain();
 
     CHECK(typed.objects.size() == 1); // the live subscriber still fast-pathed
@@ -89,11 +89,11 @@ TEST_CASE("publish_object: the caller reference is balanced when no subscriber m
     p.value          = "payload";
     int encode_calls = 0;
     fwd.publisher().publish_object("alpha", make_carrier(p, k_tag),
-                       [&]
-                       {
-                           ++encode_calls;
-                           return std::span<const std::byte>{reinterpret_cast<const std::byte *>(p.value.data()), p.value.size()};
-                       });
+                                   [&]
+                                   {
+                                       ++encode_calls;
+                                       return std::span<const std::byte>{reinterpret_cast<const std::byte *>(p.value.data()), p.value.size()};
+                                   });
     ex.drain();
 
     CHECK(encode_calls == 0);

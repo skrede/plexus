@@ -207,7 +207,7 @@ TEST_CASE("egress_priority: a realtime frame leaves a stalled destination before
         for(int i = 0; i < k_flood; ++i)
             fwd.publisher().publish("bg", as_bytes("bg" + std::to_string(i)));
         fwd.publisher().publish("rt", as_bytes(std::string{"REALTIME"})); // enqueued AFTER the whole flood
-        REQUIRE(st.sends.empty());                            // nothing left the stalled destination yet
+        REQUIRE(st.sends.empty());                                        // nothing left the stalled destination yet
 
         // Release the stall and kick a drain with one more background publish; the band
         // backlog drains highest-first, so REALTIME must surface before any bg frame.
