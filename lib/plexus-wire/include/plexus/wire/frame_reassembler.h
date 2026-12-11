@@ -48,8 +48,12 @@ class frame_reassembler
 
 public:
     explicit frame_reassembler(std::size_t max_payload_size = k_max_reassembler_payload_bytes, std::size_t buffered_bytes_cap = k_max_reassembler_payload_bytes + header_size)
-            : m_max_payload_size{max_payload_size}
+            : m_state{state::reading_header}
+            , m_max_payload_size{max_payload_size}
             , m_buffered_bytes_cap{buffered_bytes_cap}
+            , m_consumed{0}
+            , m_pending_header{}
+            , m_buffer{}
     {
     }
 
@@ -98,11 +102,11 @@ public:
     }
 
 private:
-    state m_state{state::reading_header};
+    state m_state;
     std::size_t m_max_payload_size;
     std::size_t m_buffered_bytes_cap;
-    std::size_t m_consumed{0};
-    frame_header m_pending_header{};
+    std::size_t m_consumed;
+    frame_header m_pending_header;
     std::vector<std::byte> m_buffer;
 
     std::size_t live_bytes() const

@@ -70,9 +70,9 @@ public:
 
 private:
     freertos_executor &m_exec;
-    TickType_t m_expiry{};
+    TickType_t m_expiry;
     plexus::detail::move_only_function<void(std::error_code)> m_handler;
-    bool m_active{false};
+    bool m_active;
 
     void complete_pending(std::error_code ec)
     {

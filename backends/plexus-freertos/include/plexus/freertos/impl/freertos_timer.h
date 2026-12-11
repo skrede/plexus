@@ -7,6 +7,9 @@ namespace plexus::freertos {
 
 inline freertos_timer::freertos_timer(freertos_executor &ex)
         : m_exec(ex)
+        , m_expiry()
+        , m_handler()
+        , m_active(false)
 {
     m_exec.register_timer(this);
 }

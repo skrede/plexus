@@ -112,7 +112,12 @@ public:
 class attach_prover
 {
 public:
-    attach_prover() = default;
+    attach_prover() noexcept
+            : m_key()
+            , m_hmac()
+            , m_engaged(false)
+    {
+    }
 
     attach_prover(keyed_psk key, hmac_fn hmac)
             : m_key(std::move(key))
@@ -146,7 +151,7 @@ private:
     // Invoked from the const prove() path; move_only_function has a non-const call
     // operator, so the seam holds the MAC mutable (mirroring cookie_secret).
     mutable hmac_fn m_hmac;
-    bool m_engaged{false};
+    bool m_engaged;
 };
 
 }

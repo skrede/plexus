@@ -63,7 +63,11 @@ public:
     // false on any fill the buffer would be left zero (an all-zero HMAC key silently
     // weakens the source-spoof cookie to a forgeable constant), so refuse to construct.
     cookie_secret(hmac_fn hmac, rand_fn rand)
-            : m_hmac(std::move(hmac))
+            : m_key()
+            , m_cur()
+            , m_prev()
+            , m_last_rotate()
+            , m_hmac(std::move(hmac))
             , m_rand(std::move(rand))
     {
         if(!m_rand(m_key) || !m_rand(m_cur) || !m_rand(m_prev))
@@ -109,10 +113,10 @@ public:
     }
 
 private:
-    std::array<std::byte, 32> m_key{}; // process-random HMAC key
-    std::array<std::byte, 16> m_cur{};
-    std::array<std::byte, 16> m_prev{};
-    std::chrono::steady_clock::time_point m_last_rotate{};
+    std::array<std::byte, 32> m_key; // process-random HMAC key
+    std::array<std::byte, 16> m_cur;
+    std::array<std::byte, 16> m_prev;
+    std::chrono::steady_clock::time_point m_last_rotate;
 
     // The injected functors are invoked from the const query paths (mint/validate), and
     // move_only_function's call operator is non-const, so the seam holds them mutable: invoking
