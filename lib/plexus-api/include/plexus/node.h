@@ -240,7 +240,7 @@ public:
             // ctor — that would invalidate the subsequent engine_leaf / resolve_hook reads.
             , m_glue(transports..., io::transport_selector{}, detail::resolve_hook(transports...))
             , m_leaf(engine_leaf(transports...))
-            , m_peer_watch(*this, [this](const plexus::node_id &peer) { m_discovery.fan_demands_to(peer); })
+            , m_peer_watch(*this, m_discovery)
             , m_object_dispatch_mismatch()
             , m_presence()
             , m_self_route(executor, m_service_name)
@@ -580,7 +580,7 @@ public:
 private:
     using object_entry = detail::object_entry;
     using subscription = detail::subscription;
-    using peer_watch   = detail::peer_watch<basic_node>;
+    using peer_watch   = detail::peer_watch<basic_node, detail::discovery_binding<engine_type>>;
 
     using self_route_type = detail::self_route<policy_type, engine_type, k_self_route_erased, k_has_shm_self_carrier>;
 
@@ -604,8 +604,8 @@ private:
     io::detail::close_notification m_close_notification;
 
     // The non-movable mux is never a prvalue, so the empty single-transport glue keeps its
-    // zero-size overlap under [[no_unique_address]].
-    [[no_unique_address]] detail::node_mux_glue<Transports...> m_glue;
+    // zero-size overlap as an empty member.
+    PLEXUS_NO_UNIQUE_ADDRESS detail::node_mux_glue<Transports...> m_glue;
 
     engine_transport &m_leaf;
 

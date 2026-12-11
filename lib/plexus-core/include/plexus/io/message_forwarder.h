@@ -324,7 +324,7 @@ public:
         m_egress.on_companion_route(std::move(hook));
     }
 
-    void on_companion(detail::companion_hooks<channel_type> hooks)
+    void on_companion(detail::companion_hooks<channel_type> &&hooks)
     {
         m_egress.on_companion(std::move(hooks));
     }

@@ -70,17 +70,14 @@ private:
     // upstream subscribe folds as demand up on the SUBSCRIBER side and is ignored here.
     void propagate_demand(std::string_view fqn, demand_transition dir, demand_role role)
     {
-        if constexpr(!std::is_same_v<Splice, null_forward_splice>)
-        {
-            if(dir != demand_transition::up || role != demand_role::publisher || !m_splice.forward_scope_admits(fqn))
-                return;
-            m_registry.for_each_connected(
-                    [&](const node_id &, session_type &s)
-                    {
-                        if(s.is_complete() && m_routes.publishes(s.peer_identity(), fqn))
-                            s.subscribe(fqn);
-                    });
-        }
+        if(dir != demand_transition::up || role != demand_role::publisher || !m_splice.forward_scope_admits(fqn))
+            return;
+        m_registry.for_each_connected(
+                [&](const node_id &, session_type &s)
+                {
+                    if(s.is_complete() && m_routes.publishes(s.peer_identity(), fqn))
+                        s.subscribe(fqn);
+                });
     }
 
     // The re-origination gate: forward_scope_admits (the engine matcher, reachable only here) AND

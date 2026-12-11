@@ -25,9 +25,8 @@ public:
     graph_change_hub(const graph_change_hub &)            = delete;
     graph_change_hub &operator=(const graph_change_hub &) = delete;
 
-    // Level-triggered coalescing: a flood collapses to one posted wakeup, the generation recording every change. The
-    // fan-out is never synchronous from a mutator or a teardown frame (the DoS-amplifier and freed-slot_block guards),
-    // so a true return asks the caller to post the wakeup.
+    // Level-triggered coalescing: a flood collapses to one posted wakeup, the generation recording every change. A true
+    // return asks the caller to post the wakeup, so the fan-out never runs inside a mutator or a teardown frame.
     bool bump(bool changed, const node_id &who, graph::change_kind kind)
     {
         if(!changed)
@@ -44,9 +43,7 @@ public:
     // The posted wakeup: fires the coarse edge once at the FINAL generation, then fans the deltas
     // appended up to that generation to the opt-in observers. The log is drained before any callback
     // runs, so a change a callback makes is never fanned here: its bump posts the next wakeup, which
-    // carries it after its own generation's edge and lets other posted work run in between. It
-    // re-reads known_peers/topic_table only, never slot_block, so a peer torn down before the drain
-    // cannot be re-entered.
+    // carries it after its own generation's edge and lets other posted work run in between.
     template<typename Fanout>
     void fire_wakeup(Fanout &fanout)
     {

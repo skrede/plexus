@@ -12,6 +12,13 @@
     #include <functional>
 #endif
 
+// MSVC accepts and ignores the standard attribute for ABI stability; only its own spelling elides an empty member.
+#if defined(_MSC_VER)
+    #define PLEXUS_NO_UNIQUE_ADDRESS [[msvc::no_unique_address]]
+#else
+    #define PLEXUS_NO_UNIQUE_ADDRESS [[no_unique_address]]
+#endif
+
 namespace plexus::detail {
 
 // MEASURED: 136 bytes is the largest callable any seam in the codebase wraps, so
@@ -51,12 +58,7 @@ class move_only_function<R(Args...)>
     };
 
 public:
-    move_only_function() noexcept
-            : m_ops(nullptr)
-    {
-    }
-
-    move_only_function(std::nullptr_t) noexcept
+    move_only_function(std::nullptr_t = nullptr) noexcept
             : m_ops(nullptr)
     {
     }
@@ -127,10 +129,8 @@ private:
     template<typename F>
     static bool is_null_target(const F &f) noexcept
     {
-        if constexpr(std::is_pointer_v<F> || std::is_member_pointer_v<F>)
+        if constexpr(std::is_pointer_v<F> || std::is_member_pointer_v<F> || is_move_only_function_v<F>)
             return f == nullptr;
-        else if constexpr(is_move_only_function_v<F>)
-            return !f;
         else
             return false;
     }

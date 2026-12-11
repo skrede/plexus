@@ -95,7 +95,6 @@ public:
         const auto *topic = m_endpoint.registry().entry_for(hash);
         if(topic == nullptr || topic->subscribers.empty())
             return;
-
         const topic_qos qos    = topic->qos;
         const std::size_t band = detail::band_of(qos.priority);
         for(const auto &sub : topic->subscribers)
@@ -104,7 +103,8 @@ public:
             if(ch == arrival || m_self_route_channels.contains(ch) || !any_set(qos.reach, sub.tier))
                 continue;
             const auto &built = build_once();
-            if(built.bytes.empty()) // oversize / pool exhaustion: count the affected destination, enqueue nothing
+            // Oversize or pool exhaustion: count the affected destination and enqueue nothing.
+            if(built.bytes.empty())
             {
                 if(built.cause != detail::drop_cause::none)
                     m_egress.shed(hash, band, built.cause, sub.tier);

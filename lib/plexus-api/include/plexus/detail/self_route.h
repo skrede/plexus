@@ -1,6 +1,7 @@
 #ifndef HPP_GUARD_PLEXUS_DETAIL_SELF_ROUTE_H
 #define HPP_GUARD_PLEXUS_DETAIL_SELF_ROUTE_H
 
+#include "plexus/detail/compat.h"
 #include "plexus/detail/local_presence.h"
 #include "plexus/detail/node_subscriptions.h"
 
@@ -110,7 +111,7 @@ public:
 
 private:
     io::process_loopback_channel<Policy> m_channel;
-    [[no_unique_address]] route_holder m_route;
+    PLEXUS_NO_UNIQUE_ADDRESS route_holder m_route;
     // The read half of each topic's shm self-carrier (the fallback self-route when no intra-node transport serves
     // self); its write half is the coordinator's lane for the topic.
     std::unordered_map<std::string, std::shared_ptr<void>> m_carriers;

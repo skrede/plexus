@@ -132,7 +132,7 @@ public:
         m_on_drop_cb = std::move(hook);
     }
 
-    void on_companion(companion_hooks<channel_type> hooks)
+    void on_companion(companion_hooks<channel_type> &&hooks)
     {
         m_companion_hooks = std::move(hooks);
     }

@@ -18,7 +18,6 @@
 #include <string>
 #include <cstddef>
 #include <cstdint>
-#include <utility>
 #include <optional>
 #include <string_view>
 
@@ -67,21 +66,21 @@ void apply_handshake_timeout(Transport &t, std::chrono::nanoseconds timeout)
 // A peer-ready edge re-fans every standing demand toward that peer; remember_demand dedups per
 // (peer, fqn), so the re-fan is idempotent. The fan-out runs posted on the borrowed executor, so
 // this bookkeeping needs no locking.
-template<typename Node>
+template<typename Node, typename Binding>
 struct peer_watch : io::observer
 {
     Node &owner;
-    plexus::detail::move_only_function<void(const plexus::node_id &)> fan_demands_cb;
+    Binding &binding;
 
-    peer_watch(Node &n, plexus::detail::move_only_function<void(const plexus::node_id &)> fan_demands)
+    peer_watch(Node &n, Binding &b)
             : owner(n)
-            , fan_demands_cb(std::move(fan_demands))
+            , binding(b)
     {
     }
 
     void on_peer_ready(const plexus::node_id &id, std::string_view, io::peer_kind) override
     {
-        fan_demands_cb(id);
+        binding.fan_demands_to(id);
     }
 
     // The constructor posts the node's creation edge, so the thread that first runs the executor claims it here even

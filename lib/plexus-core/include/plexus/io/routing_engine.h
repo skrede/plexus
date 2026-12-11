@@ -574,7 +574,7 @@ private:
     detail::peer_links<Policy, Transport, registry_type, detail::route_table<PeerStorage, TopicStorage>> m_links;
     detail::forward_sequencer m_sequencer;
     detail::graph_change_hub<GraphChangeLog> m_graph;
-    [[no_unique_address]] relay_type m_relay;
+    PLEXUS_NO_UNIQUE_ADDRESS relay_type m_relay;
     liveliness_monitor<Policy, Clock, typename LivelinessStorage::monitor> m_monitor;
     peer_liveliness<typename LivelinessStorage::arbiter> m_peer_liveliness;
     upgrade_coordinator<registry_type, channel_type> m_coordinator;
