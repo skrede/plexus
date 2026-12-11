@@ -36,7 +36,7 @@ plexus::node_options publisher_options()
     return opts;
 }
 
-void publish_every_second(plexus::publisher<> &topic, asio::steady_timer &tick, int n)
+void publish_every_second(plexus::publisher<> &topic, asio::steady_timer &tick, std::uint32_t n)
 {
     const std::string line = "tick-" + std::to_string(n);
     topic.publish(std::span<const std::byte>{reinterpret_cast<const std::byte *>(line.data()),
