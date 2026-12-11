@@ -21,8 +21,10 @@
 #include "plexus/io/detail/forward_intake.h"
 #include "plexus/io/detail/topic_delivery.h"
 #include "plexus/io/detail/engine_internal.h"
+#include "plexus/io/detail/forwarder_hooks.h"
 #include "plexus/io/detail/topic_publisher.h"
 #include "plexus/io/detail/fanout_admission.h"
+#include "plexus/io/detail/local_declarations.h"
 #include "plexus/io/detail/forwarder_companion.h"
 #include "plexus/io/detail/subscription_events.h"
 
@@ -72,6 +74,8 @@ public:
             , m_delivery(logger, m_endpoint)
             , m_publisher(m_endpoint, m_fan, m_latch)
             , m_admission(m_endpoint, m_events, m_egress, m_latch, global_default)
+            , m_local_declarations()
+            , m_hooks()
     {
     }
 
@@ -90,9 +94,8 @@ public:
         return m_admission.detach_for_fanout(p, fqn);
     }
 
-    // Register a same-node self-route as a first-class subscriber: registry add only — no wire
-    // subscribe, no remembered demand, no demand transition (the self-channel never dials and a
-    // local subscription creates no wire demand). Idempotent via the registry's dedup by channel.
+    // A self-route is a registry subscriber only: the self-channel never dials, so it sends no subscribe and records no
+    // demand. The registry's dedup by channel makes a repeat attach a no-op.
     void attach_local(std::string_view fqn, channel_type &channel, std::string_view self_name, const subscriber_qos &qos = subscriber_qos{},
                       std::optional<std::uint64_t> type_id = std::nullopt)
     {
@@ -137,17 +140,13 @@ public:
     {
         const auto hash = wire::fqn_topic_hash(fqn);
         m_endpoint.registry().declare(hash, fqn, qos, producer_type_id, emit_source_identity, producer_type_name, schema_hint);
-        announce_declaration(remember_declaration(fqn, hash, producer_type_id, producer_type_name));
+        m_hooks.announce_declaration(m_local_declarations.remember(fqn, hash, producer_type_id, producer_type_name));
     }
 
-    // Every topic this node declared, in the shape a peer is told about it. The replay a session
-    // runs on connect reads this, not the registry: the registry's producer_type_name borrows the
-    // publisher's option storage, and these copies outlive it.
     template<typename Fn>
     void for_each_local_declaration(Fn fn) const
     {
-        for(const auto &declaration : m_local_declarations)
-            fn(declaration);
+        m_local_declarations.for_each(std::move(fn));
     }
 
     void send_declare(channel_type &channel, const wire::topic_declaration &td)
@@ -166,24 +165,20 @@ public:
         m_fan.fan_forwarded_buffer(hash, arrival, std::forward<BuildOnce>(build_once));
     }
 
-    // Relay-installed only: the seam a completed forwarded receive fires so the relay twin re-fans the
-    // frame. A non-relay node never installs it, so the forwarded receive path stays a pure local
-    // delivery with no splice code reached.
     void on_forward_refan(
             plexus::detail::move_only_function<void(std::uint64_t, const node_id &, std::uint8_t, std::span<const std::byte>, const channel_type *, const wire::shared_bytes *)> hook)
     {
-        m_on_forward_refan_cb = std::move(hook);
+        m_hooks.on_forward_refan(std::move(hook));
     }
 
     bool wants_refan() const noexcept
     {
-        return static_cast<bool>(m_on_forward_refan_cb);
+        return m_hooks.wants_refan();
     }
 
     void refan_forwarded(std::uint64_t hash, const node_id &origin, std::uint8_t hop, std::span<const std::byte> inner, const channel_type *arrival, const wire::shared_bytes *owner)
     {
-        if(m_on_forward_refan_cb)
-            m_on_forward_refan_cb(hash, origin, hop, inner, arrival, owner);
+        m_hooks.refan_forwarded(hash, origin, hop, inner, arrival, owner);
     }
 
     bool has_remote_demand(std::uint64_t hash, const void *arrival) const
@@ -191,43 +186,34 @@ public:
         return m_fan.has_remote_demand(hash, arrival);
     }
 
-    // Relay-installed only: the seam a plain-unidirectional receive fires so the relay re-originates a
-    // directly-attached publisher's publish as a forwarded envelope (the pub/sub analog of the
-    // call -> forward_call fallback). The engine installs the scope + non-local-demand gate; a non-relay
-    // node installs nothing, so wants_refan() short-circuits the receive path before this is reached.
     void on_originate(plexus::detail::move_only_function<void(std::uint64_t, const node_id &, std::span<const std::byte>, const channel_type *)> hook)
     {
-        m_on_originate_cb = std::move(hook);
+        m_hooks.on_originate(std::move(hook));
     }
 
     void originate_forwarded(std::uint64_t hash, const node_id &origin, std::span<const std::byte> header_on_inner, const channel_type *arrival)
     {
-        if(m_on_originate_cb)
-            m_on_originate_cb(hash, origin, header_on_inner, arrival);
+        m_hooks.originate_forwarded(hash, origin, header_on_inner, arrival);
     }
 
-    // The by-destination relay seam a transiting request/response inner frame re-resolves through: the
-    // engine route_selects over the destination's candidates and re-wraps onto the chosen via-session,
-    // holding no per-correlation state. Installed on every engine (a request/response leg is not
-    // relay-profile-gated); a forwarder with no engine attached leaves it null and never re-forwards.
     void on_forward_rpc(plexus::detail::move_only_function<bool(const node_id &, const node_id &, std::uint8_t, std::span<const std::byte>)> hook)
     {
-        m_on_forward_rpc_cb = std::move(hook);
+        m_hooks.on_forward_rpc(std::move(hook));
     }
 
     bool forward_rpc_installed() const noexcept
     {
-        return static_cast<bool>(m_on_forward_rpc_cb);
+        return m_hooks.forward_rpc_installed();
     }
 
     bool forward_rpc(const node_id &origin, const node_id &destination, std::uint8_t hop, std::span<const std::byte> inner_frame)
     {
-        return m_on_forward_rpc_cb && m_on_forward_rpc_cb(origin, destination, hop, inner_frame);
+        return m_hooks.forward_rpc(origin, destination, hop, inner_frame);
     }
 
     void on_declaration(plexus::detail::move_only_function<void(const wire::topic_declaration &)> hook)
     {
-        m_on_declaration_cb = std::move(hook);
+        m_hooks.on_declaration(std::move(hook));
     }
 
     void latch(std::string_view fqn)
@@ -351,28 +337,22 @@ public:
 
     void on_topic_edge(plexus::detail::move_only_function<void(const graph::topic_edge &)> hook)
     {
-        m_on_topic_edge_cb = std::move(hook);
+        m_hooks.on_topic_edge(std::move(hook));
     }
 
-    // What a peer told us about a topic. The views borrow the decoded frame, so the sink must copy
-    // anything it keeps — the transport recycles that buffer the moment the fold returns.
     void note_topic_edge(const graph::topic_edge &edge)
     {
-        if(m_on_topic_edge_cb)
-            m_on_topic_edge_cb(edge);
+        m_hooks.note_topic_edge(edge);
     }
 
     void on_peer_report(plexus::detail::move_only_function<void(const node_id &, const wire::peer_report &)> hook)
     {
-        m_on_peer_report_cb = std::move(hook);
+        m_hooks.on_peer_report(std::move(hook));
     }
 
-    // A relay's re-announcement of a THIRD-party origin, forwarded to the engine gate chain. The
-    // report borrows the decoded frame, so the sink copies only what the owning route table keeps.
     void note_peer_report(const node_id &reporter, const wire::peer_report &pr)
     {
-        if(m_on_peer_report_cb)
-            m_on_peer_report_cb(reporter, pr);
+        m_hooks.note_peer_report(reporter, pr);
     }
 
     detail::forward_admission admit_forwarded(const wire::forwarded_frame &ff, const node_id &local_id, const node_id &arrival_relay)
@@ -507,31 +487,8 @@ private:
     detail::topic_delivery<Policy> m_delivery;
     detail::topic_publisher<Policy> m_publisher;
     detail::fanout_admission<Policy> m_admission;
-    std::vector<wire::topic_declaration> m_local_declarations;
-    plexus::detail::move_only_function<void(std::uint64_t, const node_id &, std::uint8_t, std::span<const std::byte>, const channel_type *, const wire::shared_bytes *)>
-            m_on_forward_refan_cb;
-    plexus::detail::move_only_function<void(std::uint64_t, const node_id &, std::span<const std::byte>, const channel_type *)> m_on_originate_cb;
-    plexus::detail::move_only_function<bool(const node_id &, const node_id &, std::uint8_t, std::span<const std::byte>)> m_on_forward_rpc_cb;
-    plexus::detail::move_only_function<void(const graph::topic_edge &)> m_on_topic_edge_cb;
-    plexus::detail::move_only_function<void(const node_id &, const wire::peer_report &)> m_on_peer_report_cb;
-    plexus::detail::move_only_function<void(const wire::topic_declaration &)> m_on_declaration_cb;
-
-    // Idempotent per topic: a re-declare replaces the stored assertion rather than stacking a
-    // second one, so the replay emits one declaration per declared topic.
-    const wire::topic_declaration &remember_declaration(std::string_view fqn, std::uint64_t hash, std::optional<std::uint64_t> type_id, std::string_view type_name)
-    {
-        wire::topic_declaration td{hash, type_id.value_or(0), std::string{fqn}, std::string{type_name}, detail::state_of(type_id, type_name)};
-        for(auto &existing : m_local_declarations)
-            if(existing.topic_hash == hash)
-                return existing = std::move(td);
-        return m_local_declarations.emplace_back(std::move(td));
-    }
-
-    void announce_declaration(const wire::topic_declaration &td)
-    {
-        if(m_on_declaration_cb)
-            m_on_declaration_cb(td);
-    }
+    detail::local_declarations m_local_declarations;
+    detail::forwarder_hooks<channel_type> m_hooks;
 };
 
 }
