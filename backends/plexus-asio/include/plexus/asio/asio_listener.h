@@ -46,6 +46,7 @@ public:
             , m_congestion(io::detail::checked_transport_congestion(congestion))
             , m_egress_capacity(egress)
             , m_socket_options(socket_options)
+            , m_running(false)
     {
     }
 
@@ -110,7 +111,7 @@ private:
     stream_socket_options m_socket_options;
     plexus::detail::move_only_function<void(std::unique_ptr<asio_channel>)> m_on_accepted_cb;
     plexus::detail::move_only_function<void(io::io_error)> m_on_error_cb;
-    bool m_running{false};
+    bool m_running;
 
     // The closure captures the listener, which its owner stops and drains before destroying, so a success queued before
     // stop() finds it alive and stopped and drops the socket. A retry queued before stop() never reaches it: stop()

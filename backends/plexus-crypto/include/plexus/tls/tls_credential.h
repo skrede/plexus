@@ -33,7 +33,10 @@ enum class tls_version
 class tls_credential
 {
 public:
-    tls_credential() = default;
+    tls_credential() noexcept
+            : m_ssl_ctx(nullptr, nullptr)
+    {
+    }
 
     // Adopt a fully-built SSL_CTX (verify callback installed, cert/key checked)
     // and the verify policy it must carry. Stitches itself into ex_data. The
@@ -68,7 +71,7 @@ public:
     static int ex_data_index() noexcept;
 
 private:
-    std::unique_ptr<ssl_ctx_st, void (*)(ssl_ctx_st *)> m_ssl_ctx{nullptr, nullptr};
+    std::unique_ptr<ssl_ctx_st, void (*)(ssl_ctx_st *)> m_ssl_ctx;
     std::shared_ptr<const io::security::verify_policy> m_policy;
 
     void stitch() noexcept;

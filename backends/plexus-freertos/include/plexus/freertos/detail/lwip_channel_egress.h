@@ -43,6 +43,9 @@ public:
             , m_on_error(on_error)
             , m_fail_cb(std::move(fail))
             , m_congestion(plexus::io::detail::checked_transport_congestion(congestion))
+            , m_dropped(0)
+            , m_sent(0)
+            , m_pending(false)
             , m_send_queue([this](buffer_seq views, completion done) { drain_views(views, std::move(done)); }, egress_cap)
     {
     }
@@ -87,12 +90,12 @@ private:
     S &m_socket;
     error_cb &m_on_error;
     error_cb m_fail_cb;
-    buffer_seq m_views{};
-    completion m_done{};
+    buffer_seq m_views;
+    completion m_done;
     plexus::io::congestion m_congestion;
-    std::size_t m_dropped{0};
-    std::size_t m_sent{0};
-    bool m_pending{false};
+    std::size_t m_dropped;
+    std::size_t m_sent;
+    bool m_pending;
     plexus::stream::detail::send_queue m_send_queue;
 
     // A soft short or zero send must not call done(): the send_queue re-issues the same front nodes each turn and its

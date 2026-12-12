@@ -34,7 +34,10 @@ template<typename Clock = std::chrono::steady_clock>
 class inproc_bus
 {
 public:
-    inproc_bus() = default;
+    inproc_bus()
+            : m_next_addr(1)
+    {
+    }
 
     inproc_bus(const inproc_bus &)            = delete;
     inproc_bus &operator=(const inproc_bus &) = delete;
@@ -148,7 +151,7 @@ private:
     std::vector<channel_entry> m_channels;
     detail::inproc_listener_set<Clock> m_listeners;
     detail::inproc_packet_ring m_ring;
-    std::uint64_t m_next_addr{1}; // key 0 stays unconnected, matching no registration
+    std::uint64_t m_next_addr; // key 0 stays unconnected, matching no registration
 
     // The sender is addressed by its key like any target: one that deregistered since it sent is a miss.
     void report_unroutable(std::uint64_t from_key)

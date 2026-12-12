@@ -22,6 +22,8 @@ public:
 
     explicit inproc_timer(inproc_executor<Clock> &ex)
             : m_exec(&ex)
+            , m_expiry()
+            , m_active(false)
     {
         m_exec->register_timer(this);
     }
@@ -77,9 +79,9 @@ public:
 
 private:
     inproc_executor<Clock> *m_exec;
-    typename Clock::time_point m_expiry{};
+    typename Clock::time_point m_expiry;
     detail::move_only_function<void(std::error_code)> m_handler_cb;
-    bool m_active{false};
+    bool m_active;
 
     void complete_pending(std::error_code ec)
     {
