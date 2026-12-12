@@ -43,6 +43,7 @@
 #include "plexus/io/detail/route_table.h"
 #include "plexus/io/detail/report_intake.h"
 #include "plexus/io/detail/forward_splice.h"
+#include "plexus/io/detail/awareness_sweep.h"
 #include "plexus/io/detail/null_relay_role.h"
 #include "plexus/io/detail/observer_fanout.h"
 #include "plexus/io/detail/graph_change_hub.h"
@@ -104,7 +105,6 @@ public:
                    io::liveliness_options live = {}, io::route_options routes = {}, const io::report_options &report = {}, const io::forward_options &forward = {},
                    const io::subscribe_retry_options &subscribe_retry = {})
             : m_dial_eagerly(dial_eagerly)
-            , m_liveliness(live)
             , m_route_options(routes)
             , m_report(io::make_report_ctx(report))
             , m_transport(transport)
@@ -125,10 +125,11 @@ public:
             , m_report_intake(m_routes, m_messages.intake(), m_registry.directory(), m_graph, m_report, m_route_options)
             , m_relay(m_messages, m_registry, m_routes, m_report, m_ops, m_build.fsm_cfg.self_id, io::make_forward_ctx(forward))
             , m_monitor(m_executor)
-            , m_peer_liveliness(m_liveliness)
+            , m_peer_liveliness(live)
             , m_coordinator(m_registry.directory())
             , m_session_edge_fan(m_monitor, m_coordinator, m_peer_liveliness, m_announcer, m_relay, m_routes, m_messages, m_registry.directory(), m_report_intake, m_graph)
             , m_retry_timer(executor)
+            , m_awareness_sweep(m_registry, m_relay, m_routes, m_messages.intake(), m_peer_liveliness, m_monitor, m_graph, live)
     {
         m_fanout.on_interest_changed([this](const observer &o, bool added) { note_interest(o, added); });
         m_messages.intake().set_options(forward);
@@ -160,7 +161,7 @@ public:
 
     void on_liveness(plexus::detail::move_only_function<void(const liveness_event &)> cb)
     {
-        m_on_liveness_cb = std::move(cb);
+        m_awareness_sweep.on_liveness(std::move(cb));
     }
 
     void on_message_route(plexus::detail::move_only_function<void(std::string_view, std::span<const std::byte>, const message_info &)> route)
@@ -535,7 +536,6 @@ public:
 
 private:
     bool m_dial_eagerly;
-    io::liveliness_options m_liveliness;
     io::route_options m_route_options;
     io::report_universe_ctx m_report;
     Transport &m_transport;
@@ -561,7 +561,7 @@ private:
     detail::session_edge_fan<Policy, Clock, LivelinessStorage, typename registry_type::directory_type, detail::route_table<PeerStorage, TopicStorage>, graph_hub_type, relay_type>
             m_session_edge_fan;
     typename Policy::timer_type m_retry_timer;
-    plexus::detail::move_only_function<void(const liveness_event &)> m_on_liveness_cb;
+    detail::awareness_sweep<Policy, Clock, LivelinessStorage, registry_type, detail::route_table<PeerStorage, TopicStorage>, graph_hub_type, relay_type> m_awareness_sweep;
 
     bool demand_in_scope(const node_id &id, locality reach_mask) const
     {
@@ -583,12 +583,6 @@ private:
         return scheme_is_reliable(ep->scheme);
     }
 
-    void fan_liveness(const liveness_event &ev)
-    {
-        if(m_on_liveness_cb)
-            m_on_liveness_cb(ev);
-    }
-
     void note_interest(const observer &o, bool added)
     {
         if(o.observes_data_path())
@@ -602,16 +596,10 @@ private:
     void install_upgrade_retry();
     void install_companion_sinks();
     void install_routing_sinks();
-    void install_heartbeat_hooks();
-    void engine_tick(std::uint64_t &last_emit_ns);
-    void sweep_aged_awareness();
-    void sweep_stale_sessions(std::chrono::nanoseconds timeout);
 };
 
 }
 
-#include "plexus/io/detail/routing_tick.h"
-#include "plexus/io/detail/routing_graph_change.h"
 #include "plexus/io/detail/routing_sink_install.h"
 
 #endif

@@ -3,13 +3,11 @@
 
 #include "plexus/io/locality.h"
 #include "plexus/io/observer.h"
-#include "plexus/io/liveness_event.h"
 #include "plexus/io/routing_engine.h"
 #include "plexus/io/companion_event.h"
 #include "plexus/io/lifecycle_event.h"
 #include "plexus/io/upgrade_channel.h"
 #include "plexus/io/demand_transition.h"
-#include "plexus/io/peer_liveliness_event.h"
 
 #include "plexus/graph/graph_change.h"
 #include "plexus/graph/topic_record.h"
@@ -78,26 +76,6 @@ void routing_engine<Policy, Transport, Clock, Peers, Topics, Liveliness, GraphLo
 
 template<typename Policy, typename Transport, typename Clock, typename Peers, typename Topics, typename Liveliness, typename GraphLog, typename Emitter, typename Splice>
     requires plexus::Policy<Policy> && transport_backend<Transport, Policy>
-void routing_engine<Policy, Transport, Clock, Peers, Topics, Liveliness, GraphLog, Emitter, Splice>::install_heartbeat_hooks()
-{
-    // A received heartbeat asserts session presence AND refreshes the peer's discovery TTL, so an
-    // actively-heartbeating peer never ages out of awareness even if its multicast announces lapse;
-    // refresh is a no-op for a peer that is not currently known, inventing no awareness.
-    m_build.on_stamp_seen = [this](const node_id &ep)
-    {
-        m_monitor.stamp_seen(ep);
-        m_routes.peers().refresh(ep, detail::aging_now<Clock>());
-        m_peer_liveliness.note_heartbeat(ep, detail::aging_now<Clock>());
-    };
-    // A peer's heartbeat also carries its cooperative decline posture; the engine honors the transition
-    // (withdraw an emitted report / re-lift on un-decline), a no-op on a non-relay node's null twin.
-    m_build.on_decline_seen = [this](const node_id &ep, bool declines) { m_relay.note_decline(ep, declines); };
-    m_monitor.on_liveness([this](const liveness_event &ev) { m_fanout.post_counted([this, ev](auto &) { fan_liveness(ev); }); });
-    m_peer_liveliness.on_verdict([this](const peer_liveliness_event &ev) { m_fanout.post_liveliness(ev); });
-}
-
-template<typename Policy, typename Transport, typename Clock, typename Peers, typename Topics, typename Liveliness, typename GraphLog, typename Emitter, typename Splice>
-    requires plexus::Policy<Policy> && transport_backend<Transport, Policy>
 void routing_engine<Policy, Transport, Clock, Peers, Topics, Liveliness, GraphLog, Emitter, Splice>::install_routing_sinks()
 {
     m_links.attach_transport();
@@ -142,8 +120,8 @@ void routing_engine<Policy, Transport, Clock, Peers, Topics, Liveliness, GraphLo
     m_messages.hooks().on_forward_rpc([this](const node_id &origin, const node_id &destination, std::uint8_t hop, std::span<const std::byte> frame)
                                       { return m_sequencer.forward(*this, origin, destination, hop, frame); });
     m_messages.delivery().set_on_data_stamp([this](const node_id &ep, std::uint64_t topic_hash) { m_monitor.stamp_data(ep, topic_hash); });
-    install_heartbeat_hooks();
-    m_monitor.on_tick_action([this, last_emit_ns = std::uint64_t{0}]() mutable { engine_tick(last_emit_ns); });
+    m_awareness_sweep.install_heartbeat_hooks(m_build, m_fanout);
+    m_monitor.on_tick_action([&sweep = m_awareness_sweep] { sweep.tick(); });
     m_monitor.start();
     install_upgrade_retry();
     m_relay.install(m_coordinator);
