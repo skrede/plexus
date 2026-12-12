@@ -9,6 +9,11 @@ namespace plexus::io {
 class epoch_source
 {
 public:
+    constexpr epoch_source() noexcept
+            : m_counter(0)
+    {
+    }
+
     // Wraps u64-max -> 1, never yielding 0: a zero session_id is reserved for
     // handshake control frames.
     std::uint64_t next() noexcept
@@ -25,7 +30,7 @@ public:
     }
 
 private:
-    std::uint64_t m_counter{0};
+    std::uint64_t m_counter;
 };
 
 static_assert(std::is_same_v<decltype(epoch_source{}.next()), std::uint64_t>, "epoch mint width must stay u64 so the session_id wire field never narrows");

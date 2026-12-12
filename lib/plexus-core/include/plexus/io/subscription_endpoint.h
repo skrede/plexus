@@ -32,6 +32,11 @@ public:
         std::string node_name;
     };
 
+    subscription_endpoint()
+            : m_next_sequence(0)
+    {
+    }
+
     subscriber_registry<channel_type> &registry() noexcept
     {
         return m_registry;
@@ -118,7 +123,7 @@ private:
     std::vector<std::byte> m_control_scratch;
     detail::demand_table m_subscribed;
     detail::keyed_refcount m_admitted;
-    std::uint64_t m_next_sequence{0};
+    std::uint64_t m_next_sequence;
 };
 
 }

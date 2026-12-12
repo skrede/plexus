@@ -28,6 +28,13 @@ struct dropout_record
 class dropout_run
 {
 public:
+    constexpr dropout_run() noexcept
+            : m_count(0)
+            , m_bytes(0)
+            , m_max_fidelity(capture_fidelity::off)
+    {
+    }
+
     void shed(std::uint64_t would_be_bytes, capture_fidelity fidelity) noexcept
     {
         ++m_count;
@@ -51,9 +58,9 @@ public:
     }
 
 private:
-    std::uint32_t m_count{0};
-    std::uint64_t m_bytes{0};
-    capture_fidelity m_max_fidelity{capture_fidelity::off};
+    std::uint32_t m_count;
+    std::uint64_t m_bytes;
+    capture_fidelity m_max_fidelity;
 };
 
 }

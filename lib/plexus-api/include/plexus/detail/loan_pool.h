@@ -23,7 +23,10 @@ template<typename T>
 class loan
 {
 public:
-    loan() = default;
+    constexpr loan() noexcept
+            : m_slot()
+    {
+    }
 
     loan(loan &&other) noexcept
             : m_slot(std::exchange(other.m_slot, nullptr))
@@ -69,7 +72,7 @@ public:
 private:
     friend class loan_pool<T>;
 
-    io::loan_slot *m_slot{};
+    io::loan_slot *m_slot;
 
     explicit loan(io::loan_slot *slot) noexcept
             : m_slot(slot)

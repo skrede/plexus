@@ -43,6 +43,11 @@ class capture_policy
     };
 
 public:
+    capture_policy()
+            : m_observers_present(0)
+    {
+    }
+
     void set_default(topic_capture_rule rule)
     {
         m_default = rule;
@@ -129,10 +134,10 @@ public:
     }
 
 private:
-    topic_capture_rule m_default{};
+    topic_capture_rule m_default;
     std::unordered_map<std::uint64_t, topic_capture_rule> m_rules;
     std::unordered_map<std::uint64_t, decimation_state> m_decimation;
-    std::size_t m_observers_present{0};
+    std::size_t m_observers_present;
 };
 
 }

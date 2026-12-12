@@ -151,8 +151,8 @@ private:
     std::vector<std::byte> m_owned;
     std::span<std::byte> m_store;
     ring_policy m_policy;
-    std::atomic<std::uint64_t> m_head{0};
-    std::atomic<std::uint64_t> m_tail{0};
+    std::atomic<std::uint64_t> m_head;
+    std::atomic<std::uint64_t> m_tail;
 
     std::byte &slot(std::uint64_t pos) noexcept
     {

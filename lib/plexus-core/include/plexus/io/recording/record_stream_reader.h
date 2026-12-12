@@ -60,6 +60,7 @@ class record_stream_reader
 public:
     explicit record_stream_reader(std::span<const std::byte> stream) noexcept
             : m_stream(stream)
+            , m_cursor(0)
     {
     }
 
@@ -142,7 +143,7 @@ public:
 
 private:
     std::span<const std::byte> m_stream;
-    std::size_t m_cursor{0};
+    std::size_t m_cursor;
 };
 
 }

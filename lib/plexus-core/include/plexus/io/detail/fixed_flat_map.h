@@ -77,7 +77,7 @@ private:
         bool occupied{false};
     };
 
-    std::array<slot, N> m_slots{};
+    std::array<slot, N> m_slots;
 
     slot *locate(const Key &key)
     {

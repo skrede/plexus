@@ -37,6 +37,7 @@ public:
 
     explicit handshake_gate(drain_fn drain)
             : m_drain(std::move(drain))
+            , m_ready(false)
     {
     }
 
@@ -87,7 +88,7 @@ public:
 private:
     drain_fn m_drain;
     std::deque<std::vector<std::byte>> m_buffer;
-    bool m_ready{false};
+    bool m_ready;
 };
 
 }

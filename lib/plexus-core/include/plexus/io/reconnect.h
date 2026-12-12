@@ -34,6 +34,11 @@ public:
             , m_ops()
             , m_backoff_timer(executor, m_ops)
             , m_rng(seed)
+            , m_first_attempt()
+            , m_attempt(0)
+            , m_surrendered(false)
+            , m_dialing(false)
+            , m_denied(false)
     {
     }
 
@@ -139,11 +144,11 @@ private:
     io::detail::pending_ops m_ops;
     io::detail::session_timer<Policy> m_backoff_timer;
     std::mt19937_64 m_rng;
-    typename Clock::time_point m_first_attempt{};
-    std::uint32_t m_attempt{0};
-    bool m_surrendered{false};
-    bool m_dialing{false};
-    bool m_denied{false};
+    typename Clock::time_point m_first_attempt;
+    std::uint32_t m_attempt;
+    bool m_surrendered;
+    bool m_dialing;
+    bool m_denied;
     plexus::detail::move_only_function<void()> m_on_redial;
     plexus::detail::move_only_function<void()> m_on_dead;
 

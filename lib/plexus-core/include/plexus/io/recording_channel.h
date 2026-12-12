@@ -34,6 +34,8 @@ public:
 
     explicit recording_channel(std::unique_ptr<Lower> lower)
             : m_lower(std::move(lower))
+            , m_send_seq(0)
+            , m_recv_seq(0)
     {
         wire_lower();
     }
@@ -135,8 +137,8 @@ private:
     std::unique_ptr<Lower> m_lower;
     plexus::detail::move_only_function<void(std::span<const std::byte>)> m_on_data;
     wire_tap m_on_wire;
-    std::uint64_t m_send_seq{0};
-    std::uint64_t m_recv_seq{0};
+    std::uint64_t m_send_seq;
+    std::uint64_t m_recv_seq;
 
     void wire_lower()
     {
