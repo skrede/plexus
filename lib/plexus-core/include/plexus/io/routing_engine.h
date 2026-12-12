@@ -11,7 +11,6 @@
 #include "plexus/io/capture_policy.h"
 #include "plexus/io/liveness_event.h"
 #include "plexus/io/report_options.h"
-#include "plexus/io/lifecycle_event.h"
 #include "plexus/io/peer_liveliness.h"
 #include "plexus/io/message_forwarder.h"
 #include "plexus/io/reconnect_options.h"
@@ -60,11 +59,9 @@
 
 #include <span>
 #include <chrono>
-#include <string>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
-#include <algorithm>
 #include <string_view>
 #include <type_traits>
 
@@ -454,56 +451,6 @@ public:
     capture_policy &capture() noexcept
     {
         return m_capture;
-    }
-
-    graph_hub_type &graph_hub(plexus::detail::inspection_key) noexcept
-    {
-        return m_graph;
-    }
-
-    const graph_hub_type &graph_hub(plexus::detail::inspection_key) const noexcept
-    {
-        return m_graph;
-    }
-
-    fanout_type &observers(plexus::detail::inspection_key) noexcept
-    {
-        return m_fanout;
-    }
-
-    const fanout_type &observers(plexus::detail::inspection_key) const noexcept
-    {
-        return m_fanout;
-    }
-
-    detail::lifecycle_announcer<Policy> &announcer(plexus::detail::inspection_key) noexcept
-    {
-        return m_announcer;
-    }
-
-    const detail::lifecycle_announcer<Policy> &announcer(plexus::detail::inspection_key) const noexcept
-    {
-        return m_announcer;
-    }
-
-    detail::route_table<PeerStorage, TopicStorage> &routes(plexus::detail::inspection_key) noexcept
-    {
-        return m_routes;
-    }
-
-    const detail::route_table<PeerStorage, TopicStorage> &routes(plexus::detail::inspection_key) const noexcept
-    {
-        return m_routes;
-    }
-
-    detail::forward_sequencer &sequencer(plexus::detail::inspection_key) noexcept
-    {
-        return m_sequencer;
-    }
-
-    const detail::forward_sequencer &sequencer(plexus::detail::inspection_key) const noexcept
-    {
-        return m_sequencer;
     }
 
     relay_type &relay(plexus::detail::inspection_key) noexcept
