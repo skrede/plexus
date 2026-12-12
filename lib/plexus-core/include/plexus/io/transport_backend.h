@@ -9,6 +9,7 @@
 #include "plexus/detail/compat.h"
 
 #include <memory>
+#include <utility>
 #include <concepts>
 
 namespace plexus::io {

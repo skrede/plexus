@@ -22,6 +22,7 @@
 #include <span>
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 #include <string_view>
 
 namespace plexus::io::recording {

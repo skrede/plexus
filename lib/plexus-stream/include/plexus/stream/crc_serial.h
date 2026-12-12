@@ -13,6 +13,7 @@
 #include <vector>
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 #include <algorithm>
 
 namespace plexus::stream {

@@ -24,6 +24,7 @@
 #include <vector>
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 #include <system_error>
 
 namespace plexus::asio {

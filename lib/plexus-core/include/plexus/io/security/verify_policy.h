@@ -7,6 +7,7 @@
 #include <vector>
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 
 namespace plexus::io::security {
 

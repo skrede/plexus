@@ -10,6 +10,7 @@
 
 #include <span>
 #include <cstddef>
+#include <utility>
 #include <concepts>
 
 namespace plexus::io {
