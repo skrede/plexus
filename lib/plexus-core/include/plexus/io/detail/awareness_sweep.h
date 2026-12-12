@@ -34,19 +34,24 @@ class awareness_sweep
     using session_type = typename Registry::session_type;
 
 public:
-    awareness_sweep(Registry &registry, Relay &relay, Routes &routes, forward_intake &intake, arbiter_type &peer_liveliness, monitor_type &monitor, GraphHub &graph,
-                    const liveliness_options &liveliness)
+    // The monitor starts ticking once every hook it drives is in place.
+    awareness_sweep(Registry &registry, Relay &relay, Routes &routes, arbiter_type &peer_liveliness, monitor_type &monitor, GraphHub &graph, const liveliness_options &liveliness,
+                    session_build_context<Policy> &build, observer_fanout<Policy> &fanout)
             : m_relay(relay)
             , m_routes(routes)
             , m_graph(graph)
             , m_registry(registry)
             , m_monitor(monitor)
-            , m_intake(intake)
+            , m_intake(build.messages.intake())
             , m_last_emit_ns(0)
             , m_peer_liveliness(peer_liveliness)
             , m_liveliness(liveliness)
             , m_on_liveness_cb()
     {
+        build.messages.delivery().set_on_data_stamp([&monitor = m_monitor](const node_id &ep, std::uint64_t topic_hash) { monitor.stamp_data(ep, topic_hash); });
+        install_heartbeat_hooks(build, fanout);
+        m_monitor.on_tick_action([this] { tick(); });
+        m_monitor.start();
     }
 
     awareness_sweep(const awareness_sweep &)            = delete;
@@ -55,21 +60,6 @@ public:
     void on_liveness(plexus::detail::move_only_function<void(const liveness_event &)> cb)
     {
         m_on_liveness_cb = std::move(cb);
-    }
-
-    // A received heartbeat asserts session presence and refreshes the peer's discovery TTL, so a heartbeating peer never
-    // ages out of awareness when its announces lapse; the refresh invents no awareness for a peer that is not known.
-    void install_heartbeat_hooks(session_build_context<Policy> &build, observer_fanout<Policy> &fanout)
-    {
-        build.on_stamp_seen = [&monitor = m_monitor, &routes = m_routes, &arbiter = m_peer_liveliness](const node_id &ep)
-        {
-            monitor.stamp_seen(ep);
-            routes.peers().refresh(ep, aging_now<Clock>());
-            arbiter.note_heartbeat(ep, aging_now<Clock>());
-        };
-        build.on_decline_seen = [&relay = m_relay](const node_id &ep, bool declines) { relay.note_decline(ep, declines); };
-        m_monitor.on_liveness([&fanout, &cb = m_on_liveness_cb](const liveness_event &ev) { fanout.post_counted([&cb, ev](auto &) { fan_liveness(cb, ev); }); });
-        m_peer_liveliness.on_verdict([&fanout](const peer_liveliness_event &ev) { fanout.post_liveliness(ev); });
     }
 
     // The single per-tick action, not a second timer. The verdicts settle last so a TTL expiry or a stale teardown
@@ -104,6 +94,21 @@ private:
     arbiter_type &m_peer_liveliness;
     liveliness_options m_liveliness;
     plexus::detail::move_only_function<void(const liveness_event &)> m_on_liveness_cb;
+
+    // A received heartbeat asserts session presence and refreshes the peer's discovery TTL, so a heartbeating peer never
+    // ages out of awareness when its announces lapse; the refresh invents no awareness for a peer that is not known.
+    void install_heartbeat_hooks(session_build_context<Policy> &build, observer_fanout<Policy> &fanout)
+    {
+        build.on_stamp_seen = [&monitor = m_monitor, &routes = m_routes, &arbiter = m_peer_liveliness](const node_id &ep)
+        {
+            monitor.stamp_seen(ep);
+            routes.peers().refresh(ep, aging_now<Clock>());
+            arbiter.note_heartbeat(ep, aging_now<Clock>());
+        };
+        build.on_decline_seen = [&relay = m_relay](const node_id &ep, bool declines) { relay.note_decline(ep, declines); };
+        m_monitor.on_liveness([&fanout, &cb = m_on_liveness_cb](const liveness_event &ev) { fanout.post_counted([&cb, ev](auto &) { fan_liveness(cb, ev); }); });
+        m_peer_liveliness.on_verdict([&fanout](const peer_liveliness_event &ev) { fanout.post_liveliness(ev); });
+    }
 
     static void fan_liveness(plexus::detail::move_only_function<void(const liveness_event &)> &cb, const liveness_event &ev)
     {

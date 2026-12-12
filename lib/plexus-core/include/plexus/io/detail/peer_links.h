@@ -7,6 +7,9 @@
 #include "plexus/io/io_error.h"
 #include "plexus/io/node_name.h"
 #include "plexus/io/endpoint_id.h"
+#include "plexus/io/message_forwarder.h"
+
+#include "plexus/wire/topic_declaration.h"
 
 #include "plexus/node_id.h"
 
@@ -19,24 +22,34 @@ template<typename Policy, typename Transport, typename Registry, typename Routes
 class peer_links
 {
     using channel_type = typename Policy::byte_channel_type;
+    using session_type = typename Registry::session_type;
 
 public:
-    peer_links(Transport &transport, Registry &registry, const Routes &routes, observation_sinks<Policy> &sinks)
-            : m_registry(registry)
+    peer_links(Transport &transport, Registry &registry, const Routes &routes, observation_sinks<Policy> &sinks, message_forwarder<Policy> &messages, bool dial_eagerly)
+            : m_dial_eagerly(dial_eagerly)
+            , m_registry(registry)
             , m_routes(routes)
             , m_transport(transport)
             , m_sinks(sinks)
     {
+        attach_transport();
+        // A local declaration reaches every peer already listening; an incomplete session would lose the frame, so the ones
+        // still handshaking are caught by the replay their completion runs.
+        messages.hooks().on_declaration([&registry = m_registry](const wire::topic_declaration &td)
+                                        { registry.for_each_connected([&td](const node_id &, session_type &s) { s.declare(td); }); });
     }
 
     peer_links(const peer_links &)            = delete;
     peer_links &operator=(const peer_links &) = delete;
 
-    void attach_transport()
+    void listen(const endpoint &ep)
     {
-        m_transport.on_dialed([this](std::unique_ptr<channel_type> ch, const endpoint &ep) { on_dialed(std::move(ch), ep); });
-        m_transport.on_accepted([this](std::unique_ptr<channel_type> ch) { on_accepted(std::move(ch)); });
-        m_transport.on_dial_failed([this](const endpoint &ep, io_error) { m_registry.notify_dial_failed(ep); });
+        m_transport.listen(ep);
+    }
+
+    void close_transport()
+    {
+        m_transport.close();
     }
 
     void detach_transport()
@@ -58,6 +71,12 @@ public:
         m_registry.driver_for(id).start();
     }
 
+    void reach_if_eager(const node_id &id)
+    {
+        if(m_dial_eagerly)
+            reach_peer(id);
+    }
+
     void dial_endpoint(const endpoint &ep)
     {
         const auto id = endpoint_id(ep);
@@ -76,10 +95,18 @@ public:
     }
 
 private:
+    bool m_dial_eagerly;
     Registry &m_registry;
     const Routes &m_routes;
     Transport &m_transport;
     observation_sinks<Policy> &m_sinks;
+
+    void attach_transport()
+    {
+        m_transport.on_dialed([this](std::unique_ptr<channel_type> ch, const endpoint &ep) { on_dialed(std::move(ch), ep); });
+        m_transport.on_accepted([this](std::unique_ptr<channel_type> ch) { on_accepted(std::move(ch)); });
+        m_transport.on_dial_failed([this](const endpoint &ep, io_error) { m_registry.notify_dial_failed(ep); });
+    }
 
     // A session not yet torn down owns the slot, so starting the driver would tear it down. A driver that will not redial
     // yields the slot to a fresh start; a forget reaches this only mid-handshake, since both callers stop first on a

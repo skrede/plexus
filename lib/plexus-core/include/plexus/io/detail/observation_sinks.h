@@ -8,9 +8,14 @@
 #include "plexus/io/message_info.h"
 #include "plexus/io/capture_policy.h"
 #include "plexus/io/security_event.h"
+#include "plexus/io/message_forwarder.h"
 #include "plexus/io/observation_events.h"
+#include "plexus/io/procedure_forwarder.h"
+#include "plexus/io/session_build_context.h"
 
 #include "plexus/io/recording/wire_record.h"
+
+#include "plexus/wire/frame_codec.h"
 
 #include "plexus/node_id.h"
 
@@ -28,11 +33,17 @@ namespace plexus::io::detail {
 template<typename Policy>
 class observation_sinks
 {
+    using channel_type = typename Policy::byte_channel_type;
+
 public:
-    observation_sinks(observer_fanout<Policy> &fanout, capture_policy &capture)
+    observation_sinks(observer_fanout<Policy> &fanout, capture_policy &capture, session_build_context<Policy> &build)
             : m_capture(capture)
             , m_fanout(fanout)
     {
+        build.on_frame_dropped = make_drop_sink();
+        build.on_relabel       = [this](channel_type &ch, const node_id &id) { wire_channel_peer_sinks(ch, id); };
+        wire_forwarder(build.messages);
+        wire_procedures(build.procedures);
     }
 
     observation_sinks(const observation_sinks &)            = delete;
@@ -116,6 +127,22 @@ public:
 private:
     capture_policy &m_capture;
     observer_fanout<Policy> &m_fanout;
+
+    void wire_forwarder(message_forwarder<Policy> &messages)
+    {
+        messages.egress().on_drop(make_drop_sink());
+        messages.publisher().on_published(make_publish_sink());
+        messages.fan().on_delivered(make_deliver_sink());
+        messages.events().on_qos_change(make_qos_change_sink());
+        messages.publisher().set_capture_wants_payload([&capture = m_capture](std::uint64_t hash) { return capture.wants_payload(hash, wire::now_timestamp_ns()); });
+    }
+
+    void wire_procedures(procedure_forwarder<Policy> &procedures)
+    {
+        procedures.on_rpc_call(make_rpc_sink(&observer::on_rpc_call));
+        procedures.on_rpc_serve(make_rpc_sink(&observer::on_rpc_serve));
+        procedures.on_rpc_reply(make_rpc_sink(&observer::on_rpc_reply));
+    }
 };
 
 }

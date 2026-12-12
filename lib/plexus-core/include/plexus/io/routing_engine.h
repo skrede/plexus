@@ -43,6 +43,7 @@
 #include "plexus/io/detail/route_table.h"
 #include "plexus/io/detail/report_intake.h"
 #include "plexus/io/detail/forward_splice.h"
+#include "plexus/io/detail/upgrade_bridge.h"
 #include "plexus/io/detail/awareness_sweep.h"
 #include "plexus/io/detail/null_relay_role.h"
 #include "plexus/io/detail/observer_fanout.h"
@@ -104,37 +105,34 @@ public:
                    std::uint64_t redial_seed, log::logger &logger, bool dial_eagerly = false, std::size_t global_default = io::global_default_max_message_bytes,
                    io::liveliness_options live = {}, io::route_options routes = {}, const io::report_options &report = {}, const io::forward_options &forward = {},
                    const io::subscribe_retry_options &subscribe_retry = {})
-            : m_dial_eagerly(dial_eagerly)
-            , m_route_options(routes)
+            : m_route_options(routes)
             , m_report(io::make_report_ctx(report))
-            , m_transport(transport)
-            , m_executor(executor)
+            , m_capture()
             , m_ops()
             , m_fanout(executor, m_ops)
-            , m_sinks(m_fanout, m_capture)
             , m_announcer(m_fanout)
             , m_messages(logger, global_default)
             , m_procedures(executor, handshake_timeout, logger)
             , m_build(make_session_build_context(executor, fsm_cfg, handshake_timeout, m_messages, m_procedures, redial, redial_seed, logger, routes.usage == route_usage::never,
                                                  m_fanout.security_observer(), subscribe_retry))
+            , m_sinks(m_fanout, m_capture, m_build)
             , m_registry(transport, m_build)
             , m_routes(m_report)
-            , m_links(transport, m_registry, m_routes, m_sinks)
-            , m_sequencer()
+            , m_links(transport, m_registry, m_routes, m_sinks, m_messages, dial_eagerly)
+            , m_sequencer(*this, m_build)
             , m_graph(m_fanout)
-            , m_report_intake(m_routes, m_messages.intake(), m_registry.directory(), m_graph, m_report, m_route_options)
+            , m_report_intake(m_routes, m_messages, m_registry.directory(), m_graph, m_report, m_route_options, m_build.fsm_cfg.self_id)
             , m_relay(m_messages, m_registry, m_routes, m_report, m_ops, m_build.fsm_cfg.self_id, io::make_forward_ctx(forward))
-            , m_monitor(m_executor)
+            , m_monitor(executor)
             , m_peer_liveliness(live)
             , m_coordinator(m_registry.directory())
-            , m_session_edge_fan(m_monitor, m_coordinator, m_peer_liveliness, m_announcer, m_relay, m_routes, m_messages, m_registry.directory(), m_report_intake, m_graph)
-            , m_retry_timer(executor)
-            , m_awareness_sweep(m_registry, m_relay, m_routes, m_messages.intake(), m_peer_liveliness, m_monitor, m_graph, live)
+            , m_session_edge_fan(m_monitor, m_coordinator, m_peer_liveliness, m_announcer, m_relay, m_routes, m_build, m_registry.directory(), m_report_intake, m_graph)
+            , m_upgrade(executor, m_ops, m_coordinator, m_messages, m_registry.directory(), m_relay)
+            , m_awareness_sweep(m_registry, m_relay, m_routes, m_peer_liveliness, m_monitor, m_graph, live, m_build, m_fanout)
     {
         m_fanout.on_interest_changed([this](const observer &o, bool added) { note_interest(o, added); });
         m_messages.intake().set_options(forward);
         m_messages.intake().set_consume(routes.usage != route_usage::never);
-        install_routing_sinks();
     }
 
     ~routing_engine()
@@ -185,7 +183,7 @@ public:
 
     void listen(const endpoint &ep)
     {
-        m_transport.listen(ep);
+        m_links.listen(ep);
     }
 
     // For an endpoint discovery cannot advertise (a serial port, a pre-known socket): the slot runs under a stable id
@@ -217,9 +215,9 @@ public:
         m_monitor.shutdown();
         detail::hold_until_settled(m_ops, m_procedures.pending());
         m_procedures.close();
-        m_retry_timer.cancel();
+        m_upgrade.cancel_retry();
         m_registry.close(m_ops);
-        m_transport.close();
+        m_links.close_transport();
         m_ops.end();
     }
 
@@ -245,8 +243,7 @@ public:
         if(m_routes.peers().contains(id))
             m_peer_liveliness.note_awareness(id, now);
         m_graph.bump(changed, id, graph::change_kind::appeared);
-        if(m_dial_eagerly)
-            reach(id);
+        m_links.reach_if_eager(id);
     }
 
     // A goodbye withdraws the suggestion reach() gates on, so a reconnect the peer's teardown armed is canceled rather
@@ -535,19 +532,16 @@ public:
     }
 
 private:
-    bool m_dial_eagerly;
     io::route_options m_route_options;
     io::report_universe_ctx m_report;
-    Transport &m_transport;
-    executor_type m_executor;
     capture_policy m_capture;
     io::detail::pending_ops m_ops;
     fanout_type m_fanout;
-    detail::observation_sinks<Policy> m_sinks;
     detail::lifecycle_announcer<Policy> m_announcer;
     message_forwarder<Policy> m_messages;
     procedure_forwarder<Policy> m_procedures;
     session_build_context<Policy> m_build;
+    detail::observation_sinks<Policy> m_sinks;
     registry_type m_registry;
     detail::route_table<PeerStorage, TopicStorage> m_routes;
     detail::peer_links<Policy, Transport, registry_type, detail::route_table<PeerStorage, TopicStorage>> m_links;
@@ -560,7 +554,7 @@ private:
     upgrade_coordinator<typename registry_type::directory_type, channel_type> m_coordinator;
     detail::session_edge_fan<Policy, Clock, LivelinessStorage, typename registry_type::directory_type, detail::route_table<PeerStorage, TopicStorage>, graph_hub_type, relay_type>
             m_session_edge_fan;
-    typename Policy::timer_type m_retry_timer;
+    detail::upgrade_bridge<Policy, typename registry_type::directory_type> m_upgrade;
     detail::awareness_sweep<Policy, Clock, LivelinessStorage, registry_type, detail::route_table<PeerStorage, TopicStorage>, graph_hub_type, relay_type> m_awareness_sweep;
 
     bool demand_in_scope(const node_id &id, locality reach_mask) const
@@ -592,14 +586,8 @@ private:
         if(o.observes_graph())
             added ? m_graph.add_subscriber() : m_graph.remove_subscriber();
     }
-
-    void install_upgrade_retry();
-    void install_companion_sinks();
-    void install_routing_sinks();
 };
 
 }
-
-#include "plexus/io/detail/routing_sink_install.h"
 
 #endif

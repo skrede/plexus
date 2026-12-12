@@ -27,14 +27,16 @@ template<typename Clock, typename Routes, typename Directory, typename GraphHub>
 class report_intake
 {
 public:
-    report_intake(Routes &routes, forward_intake &intake, Directory &directory, GraphHub &graph, const report_universe_ctx &report, const route_options &route_options)
+    template<typename Messages>
+    report_intake(Routes &routes, Messages &messages, Directory &directory, GraphHub &graph, const report_universe_ctx &report, const route_options &route_options, const node_id &self)
             : m_routes(routes)
             , m_graph(graph)
             , m_directory(directory)
-            , m_intake(intake)
+            , m_intake(messages.intake())
             , m_report(report)
             , m_route_options(route_options)
     {
+        messages.hooks().on_peer_report([this, &self](const node_id &reporter, const wire::peer_report &pr) { ingest(self, reporter, pr); });
     }
 
     report_intake(const report_intake &)            = delete;

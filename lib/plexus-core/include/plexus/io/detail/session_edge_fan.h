@@ -10,8 +10,10 @@
 #include "plexus/io/message_forwarder.h"
 #include "plexus/io/liveliness_monitor.h"
 #include "plexus/io/upgrade_coordinator.h"
+#include "plexus/io/session_build_context.h"
 
 #include "plexus/graph/graph_change.h"
+#include "plexus/graph/topic_record.h"
 
 #include "plexus/wire/topic_hash.h"
 
@@ -32,7 +34,7 @@ class session_edge_fan
 
 public:
     session_edge_fan(monitor_type &monitor, coordinator_type &coordinator, arbiter_type &peer_liveliness, lifecycle_announcer<Policy> &announcer, Relay &relay, Routes &routes,
-                     message_forwarder<Policy> &messages, Directory &directory, intake_type &report_intake, GraphHub &graph)
+                     session_build_context<Policy> &build, Directory &directory, intake_type &report_intake, GraphHub &graph)
             : m_relay(relay)
             , m_routes(routes)
             , m_graph(graph)
@@ -41,9 +43,12 @@ public:
             , m_report_intake(report_intake)
             , m_peer_liveliness(peer_liveliness)
             , m_coordinator(coordinator)
-            , m_messages(messages)
+            , m_messages(build.messages)
             , m_announcer(announcer)
     {
+        build.on_lifecycle          = [this](const lifecycle_event &ev) { dispatch_lifecycle(ev); };
+        build.on_session_superseded = [this](const node_id &id, std::string_view name, std::string_view survivor) { retire_superseded(id, name, survivor); };
+        m_messages.hooks().on_topic_edge([this](const graph::topic_edge &edge) { note_topic_edge(edge); });
     }
 
     session_edge_fan(const session_edge_fan &)            = delete;
@@ -90,6 +95,14 @@ private:
     static bool is_session_live_edge(lifecycle_edge edge) noexcept
     {
         return edge == lifecycle_edge::ready || edge == lifecycle_edge::connected || edge == lifecycle_edge::reconnected;
+    }
+
+    // The table copies the borrowed names in and reject-and-counts on overflow, so a peer flooding topics costs a counter,
+    // never an eviction and never an abort.
+    void note_topic_edge(const graph::topic_edge &edge)
+    {
+        m_graph.bump(m_routes.topics().upsert(edge).changed, edge.node, graph::change_kind::appeared);
+        m_relay.maybe_refresh(edge.node);
     }
 
     void register_endpoint(const node_id &id, const std::string &node_name)

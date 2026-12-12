@@ -6,6 +6,7 @@
 #include "plexus/io/route_select.h"
 #include "plexus/io/route_options.h"
 #include "plexus/io/route_candidate.h"
+#include "plexus/io/session_build_context.h"
 
 #include "plexus/wire/frame.h"
 #include "plexus/wire/forwarded_frame.h"
@@ -22,11 +23,16 @@ namespace plexus::io::detail {
 class forward_sequencer
 {
 public:
-    forward_sequencer()
+    template<typename Engine>
+    forward_sequencer(Engine &engine, session_build_context<typename Engine::policy_type> &build)
             : m_seq(0)
             , m_dropped(0)
             , m_scratch()
     {
+        build.procedures.on_forward_rpc([this, &engine, &self = build.fsm_cfg.self_id](const node_id &destination, std::span<const std::byte> frame)
+                                        { return forward(engine, self, destination, 0, frame); });
+        build.messages.hooks().on_forward_rpc([this, &engine](const node_id &origin, const node_id &destination, std::uint8_t hop, std::span<const std::byte> frame)
+                                              { return forward(engine, origin, destination, hop, frame); });
     }
 
     forward_sequencer(const forward_sequencer &)            = delete;
