@@ -189,7 +189,7 @@ private:
     udp_arq_options m_cfg;
     seq_ring<slot> m_slots;
     udp_reorder_buffer m_recv;
-    std::uint16_t m_next{0};
+    std::uint16_t m_next;
     udp_rto_estimator m_rto;
     plexus::io::detail::pending_ops m_pending;
     bool m_dead{false};

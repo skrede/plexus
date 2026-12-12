@@ -18,10 +18,12 @@ class writer
 public:
     explicit writer(std::span<std::byte> region) noexcept
             : m_region(region)
+            , m_offset(0)
     {
     }
     explicit writer(std::vector<std::byte> &out) noexcept
             : m_region(out)
+            , m_offset(0)
     {
     }
 
@@ -76,7 +78,7 @@ public:
 
 private:
     std::span<std::byte> m_region;
-    std::size_t m_offset{0};
+    std::size_t m_offset;
 };
 
 }

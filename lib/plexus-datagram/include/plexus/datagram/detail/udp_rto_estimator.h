@@ -19,6 +19,9 @@ public:
             : m_min(min_rto)
             , m_max(max_rto)
             , m_rto(initial)
+            , m_srtt(0)
+            , m_rttvar(0)
+            , m_seeded(false)
     {
     }
 
@@ -67,9 +70,9 @@ private:
     ms m_min;
     ms m_max;
     ms m_rto;
-    ms m_srtt{0};
-    ms m_rttvar{0};
-    bool m_seeded{false};
+    ms m_srtt;
+    ms m_rttvar;
+    bool m_seeded;
 };
 
 }

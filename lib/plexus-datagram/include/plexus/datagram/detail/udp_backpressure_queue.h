@@ -20,6 +20,7 @@ class udp_backpressure_queue
 public:
     explicit udp_backpressure_queue(std::size_t byte_cap) noexcept
             : m_byte_cap(byte_cap == 0 ? std::size_t{1} : byte_cap)
+            , m_bytes(0)
     {
     }
 
@@ -83,7 +84,7 @@ private:
     };
 
     std::size_t m_byte_cap;
-    std::size_t m_bytes{0};
+    std::size_t m_bytes;
     std::deque<entry> m_queue;
 };
 

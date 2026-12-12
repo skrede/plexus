@@ -40,6 +40,9 @@ public:
 
     explicit udp_dedup_window(std::size_t depth = depth_max) noexcept
             : m_depth{std::clamp(depth, std::size_t{1}, depth_max)}
+            , m_high_water(0)
+            , m_bitmap(0)
+            , m_anchored(false)
     {
     }
 
@@ -87,9 +90,9 @@ public:
 
 private:
     std::size_t m_depth;
-    seq_t m_high_water{0};
-    std::uint64_t m_bitmap{0};
-    bool m_anchored{false};
+    seq_t m_high_water;
+    std::uint64_t m_bitmap;
+    bool m_anchored;
 
     // Shift the seen-bitmap by the forward advance (clearing it on a jump past the bitmap width),
     // set the just-seen bit, and re-anchor the high-water mark.

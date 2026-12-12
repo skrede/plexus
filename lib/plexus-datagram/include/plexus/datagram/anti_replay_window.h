@@ -40,6 +40,13 @@ class anti_replay_window
 public:
     static constexpr std::size_t width = Width;
 
+    constexpr anti_replay_window() noexcept
+            : m_bitmap()
+            , m_highest(0)
+            , m_seen_any(false)
+    {
+    }
+
     // The verdict check_and_set would return for seq, computed WITHOUT mutating any
     // state. The datagram path probes this before authenticating a packet so a forged
     // replay/too-old sequence is rejected without sliding the window (RFC 4303 §3.4.3:
@@ -99,9 +106,9 @@ public:
 private:
     static constexpr std::size_t k_word_bits = 64;
     static constexpr std::size_t k_words     = (Width + k_word_bits - 1) / k_word_bits;
-    std::array<std::uint64_t, k_words> m_bitmap{};
-    std::uint64_t m_highest{0};
-    bool m_seen_any{false};
+    std::array<std::uint64_t, k_words> m_bitmap;
+    std::uint64_t m_highest;
+    bool m_seen_any;
 
     // Bit b counts slots BELOW m_highest: bit 0 is m_highest itself, bit k is the
     // sequence m_highest - k.

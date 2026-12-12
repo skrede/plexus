@@ -30,6 +30,9 @@ public:
     explicit send_queue(send_sink sink, std::size_t byte_cap = unbounded)
             : m_sink(std::move(sink))
             , m_byte_cap(byte_cap)
+            , m_bytes(0)
+            , m_open(true)
+            , m_sending(false)
     {
     }
 
@@ -96,9 +99,9 @@ private:
     std::size_t m_byte_cap;
     std::deque<node> m_queue;
     std::vector<std::vector<std::byte>> m_free_buffers;
-    std::size_t m_bytes{0};
-    bool m_open{true};
-    bool m_sending{false};
+    std::size_t m_bytes;
+    bool m_open;
+    bool m_sending;
 
     // Compare-before-add: a frame fits only when the cap is not already met AND its size is within
     // the remaining budget (cap - bytes, with bytes < cap by the first clause, cannot overflow).

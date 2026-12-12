@@ -36,6 +36,7 @@ public:
     explicit udp_reorder_buffer(std::size_t window = default_window, std::uint16_t initial_seq = 0)
             : m_window(window == 0 ? default_window : window)
             , m_slots(m_window)
+            , m_base(0)
             , m_expected(initial_seq)
     {
     }
@@ -100,8 +101,8 @@ private:
 
     std::size_t m_window;
     std::vector<slot> m_slots;
-    std::size_t m_base{0}; // ring index of `expected`
-    std::uint16_t m_expected{0};
+    std::size_t m_base; // ring index of `expected`
+    std::uint16_t m_expected;
     plexus::detail::move_only_function<void(std::uint16_t, bool, std::span<const std::byte>)> m_on_deliver;
 
     // Release the run of contiguous present slots from the base until the next gap, advancing

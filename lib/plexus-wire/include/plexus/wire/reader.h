@@ -22,6 +22,8 @@ class reader
 public:
     explicit reader(std::span<const std::byte> data) noexcept
             : m_data(data)
+            , m_offset(0)
+            , m_ok(true)
     {
     }
 
@@ -111,8 +113,8 @@ public:
 
 private:
     std::span<const std::byte> m_data;
-    std::size_t m_offset{0};
-    bool m_ok{true};
+    std::size_t m_offset;
+    bool m_ok;
 
     bool take(std::size_t width) noexcept
     {
