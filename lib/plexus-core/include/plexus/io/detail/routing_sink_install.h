@@ -86,8 +86,8 @@ void routing_engine<Policy, Transport, Clock, Peers, Topics, Liveliness, GraphLo
     m_build.on_stamp_seen = [this](const node_id &ep)
     {
         m_monitor.stamp_seen(ep);
-        m_routes.peers().refresh(ep, now_for_aging());
-        m_peer_liveliness.note_heartbeat(ep, now_for_aging());
+        m_routes.peers().refresh(ep, detail::aging_now<Clock>());
+        m_peer_liveliness.note_heartbeat(ep, detail::aging_now<Clock>());
     };
     // A peer's heartbeat also carries its cooperative decline posture; the engine honors the transition
     // (withdraw an emitted report / re-lift on un-decline), a no-op on a non-relay node's null twin.
@@ -120,7 +120,7 @@ void routing_engine<Policy, Transport, Clock, Peers, Topics, Liveliness, GraphLo
     m_messages.hooks().on_topic_edge(
             [this](const graph::topic_edge &edge)
             {
-                bump_graph_generation(m_routes.topics().upsert(edge).changed, edge.node, graph::change_kind::appeared);
+                m_graph.bump(m_routes.topics().upsert(edge).changed, edge.node, graph::change_kind::appeared);
                 m_relay.maybe_refresh(edge.node);
             });
     // The receive half of transitive propagation: a decoded peer_report about a third-party origin

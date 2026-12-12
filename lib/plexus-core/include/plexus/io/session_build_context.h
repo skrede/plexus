@@ -64,6 +64,32 @@ struct session_build_context
     const security::attach_credentials *credentials{nullptr};
 };
 
+template<typename Policy>
+session_build_context<Policy> make_session_build_context(typename Policy::executor_type executor, const handshake_fsm_config &fsm_cfg, std::chrono::nanoseconds handshake_timeout,
+                                                         message_forwarder<Policy> &messages, procedure_forwarder<Policy> &procedures, const reconnect_options &redial,
+                                                         std::uint64_t redial_seed, log::logger &logger, bool declines_relay, observer &session_observer,
+                                                         const subscribe_retry_options &subscribe_retry)
+{
+    return {.executor                 = executor,
+            .fsm_cfg                  = fsm_cfg,
+            .handshake_timeout        = handshake_timeout,
+            .messages                 = messages,
+            .procedures               = procedures,
+            .redial                   = redial,
+            .redial_seed              = redial_seed,
+            .logger                   = logger,
+            .on_message               = {},
+            .on_object                = {},
+            .on_lifecycle             = {},
+            .on_stamp_seen            = {},
+            .declines_relay           = declines_relay,
+            .on_decline_seen          = {},
+            .session_observer         = session_observer,
+            .install_security         = {},
+            .install_security_factory = {},
+            .subscribe_retry          = subscribe_retry};
+}
+
 namespace detail {
 
 // Every session built after this carries the credentials, and the install closure reaches them on each accept, so

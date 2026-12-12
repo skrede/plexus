@@ -41,6 +41,7 @@
 #include "plexus/io/detail/relay_role.h"
 #include "plexus/io/detail/pending_ops.h"
 #include "plexus/io/detail/route_table.h"
+#include "plexus/io/detail/report_intake.h"
 #include "plexus/io/detail/forward_splice.h"
 #include "plexus/io/detail/null_relay_role.h"
 #include "plexus/io/detail/observer_fanout.h"
@@ -48,7 +49,6 @@
 #include "plexus/io/detail/forward_sequencer.h"
 #include "plexus/io/detail/observation_sinks.h"
 #include "plexus/io/detail/lifecycle_announcer.h"
-#include "plexus/io/detail/peer_report_consumers.h"
 
 #include "plexus/log/logger.h"
 
@@ -81,8 +81,9 @@ template<typename Policy, typename Transport, typename Clock = std::chrono::stea
     requires plexus::Policy<Policy> && transport_backend<Transport, Policy>
 class routing_engine
 {
-    using fanout_type = detail::observer_fanout<Policy>;
-    using relay_type  = std::conditional_t<
+    using fanout_type    = detail::observer_fanout<Policy>;
+    using graph_hub_type = detail::graph_change_hub<GraphChangeLog, fanout_type>;
+    using relay_type     = std::conditional_t<
             std::is_same_v<PeerReportEmitter, null_peer_report_emitter> && std::is_same_v<ForwardSplice, null_forward_splice>, detail::null_relay_role,
             detail::relay_role<Policy, peer_session_registry<Policy, Transport, Clock>, detail::route_table<PeerStorage, TopicStorage>, PeerReportEmitter, ForwardSplice>>;
 
@@ -113,31 +114,14 @@ public:
             , m_announcer(m_fanout)
             , m_messages(logger, global_default)
             , m_procedures(executor, handshake_timeout, logger)
-            , m_build{executor,
-                      fsm_cfg,
-                      handshake_timeout,
-                      m_messages,
-                      m_procedures,
-                      redial,
-                      redial_seed,
-                      logger,
-                      {},
-                      {},
-                      {},
-                      {},
-                      routes.usage == route_usage::never,
-                      {},
-                      m_fanout.security_observer(),
-                      {},
-                      {},
-                      {},
-                      {},
-                      subscribe_retry}
+            , m_build(make_session_build_context(executor, fsm_cfg, handshake_timeout, m_messages, m_procedures, redial, redial_seed, logger, routes.usage == route_usage::never,
+                                                 m_fanout.security_observer(), subscribe_retry))
             , m_registry(transport, m_build)
             , m_routes(m_report)
             , m_links(transport, m_registry, m_routes, m_sinks)
             , m_sequencer()
-            , m_graph()
+            , m_graph(m_fanout)
+            , m_report_intake(m_routes, m_messages.intake(), m_registry.directory(), m_graph, m_report, m_route_options)
             , m_relay(m_messages, m_registry, m_routes, m_report, m_ops, m_build.fsm_cfg.self_id, io::make_forward_ctx(forward))
             , m_monitor(m_executor)
             , m_peer_liveliness(m_liveliness)
@@ -248,7 +232,7 @@ public:
 
     void note_peer(const node_id &id, const endpoint &ep)
     {
-        note_peer(id, ep, now_for_aging());
+        note_peer(id, ep, detail::aging_now<Clock>());
     }
 
     void note_peer(const node_id &id, const endpoint &ep, std::uint64_t now)
@@ -257,7 +241,7 @@ public:
         // A refused card leaves no arbiter row: the table's expiry never sees it, so nothing would clear it.
         if(m_routes.peers().contains(id))
             m_peer_liveliness.note_awareness(id, now);
-        bump_graph_generation(changed, id, graph::change_kind::appeared);
+        m_graph.bump(changed, id, graph::change_kind::appeared);
         if(m_dial_eagerly)
             reach(id);
     }
@@ -273,21 +257,14 @@ public:
         m_relay.withdraw(id);
         m_relay.clear_decline(id);
         m_routes.forget_reported(id);
-        bump_graph_generation(changed, id, graph::change_kind::disappeared);
+        m_graph.bump(changed, id, graph::change_kind::disappeared);
         // After the bump, so observers see the disappearance before the lost edge, as an expiry orders them.
-        m_peer_liveliness.withdraw_awareness(id, now_for_aging());
+        m_peer_liveliness.withdraw_awareness(id, detail::aging_now<Clock>());
     }
 
-    // Every gate runs before any awareness mutation; the reporter-is-origin guard keeps a self-report from installing
-    // a transitive twin beside its direct row. A reported candidate is via-only: it never dials and never feeds the
-    // direct-peer liveliness arbiter.
     void ingest_peer_report(const node_id &reporter, const wire::peer_report &pr)
     {
-        if(!detail::report_universe_admits(m_report, pr))
-            return;
-        if(pr.origin == m_build.fsm_cfg.self_id || pr.origin == reporter)
-            return;
-        note_reported_candidate(reporter, pr);
+        m_report_intake.ingest(m_build.fsm_cfg.self_id, reporter, pr);
     }
 
     void reach(const node_id &id)
@@ -344,13 +321,13 @@ public:
     void note_local_topic(std::string_view fqn, std::string_view type_name, std::optional<std::uint64_t> type_id, graph::topic_role role)
     {
         const bool changed = m_routes.topics().upsert(graph::topic_edge{m_build.fsm_cfg.self_id, fqn, type_name, type_id, role}).changed;
-        bump_graph_generation(changed, m_build.fsm_cfg.self_id, graph::change_kind::appeared);
+        m_graph.bump(changed, m_build.fsm_cfg.self_id, graph::change_kind::appeared);
     }
 
     void forget_local_topic(std::string_view fqn, graph::topic_role role)
     {
         const bool changed = m_routes.topics().remove_edge(m_build.fsm_cfg.self_id, fqn, role);
-        bump_graph_generation(changed, m_build.fsm_cfg.self_id, graph::change_kind::disappeared);
+        m_graph.bump(changed, m_build.fsm_cfg.self_id, graph::change_kind::disappeared);
     }
 
     bool is_connected(const node_id &id) const
@@ -479,12 +456,12 @@ public:
         return m_capture;
     }
 
-    detail::graph_change_hub<GraphChangeLog> &graph_hub(plexus::detail::inspection_key) noexcept
+    graph_hub_type &graph_hub(plexus::detail::inspection_key) noexcept
     {
         return m_graph;
     }
 
-    const detail::graph_change_hub<GraphChangeLog> &graph_hub(plexus::detail::inspection_key) const noexcept
+    const graph_hub_type &graph_hub(plexus::detail::inspection_key) const noexcept
     {
         return m_graph;
     }
@@ -573,7 +550,8 @@ private:
     detail::route_table<PeerStorage, TopicStorage> m_routes;
     detail::peer_links<Policy, Transport, registry_type, detail::route_table<PeerStorage, TopicStorage>> m_links;
     detail::forward_sequencer m_sequencer;
-    detail::graph_change_hub<GraphChangeLog> m_graph;
+    graph_hub_type m_graph;
+    detail::report_intake<Clock, detail::route_table<PeerStorage, TopicStorage>, typename registry_type::directory_type, graph_hub_type> m_report_intake;
     PLEXUS_NO_UNIQUE_ADDRESS relay_type m_relay;
     liveliness_monitor<Policy, Clock, typename LivelinessStorage::monitor> m_monitor;
     peer_liveliness<typename LivelinessStorage::arbiter> m_peer_liveliness;
@@ -599,17 +577,6 @@ private:
         if(!ep)
             return false;
         return scheme_is_reliable(ep->scheme);
-    }
-
-    std::uint64_t now_for_aging() const
-    {
-        return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now().time_since_epoch()).count());
-    }
-
-    void bump_graph_generation(bool changed, const node_id &who, graph::change_kind kind)
-    {
-        if(m_graph.bump(changed, who, kind))
-            m_fanout.post_counted([&graph = m_graph](fanout_type &fanout) { graph.fire_wakeup(fanout); });
     }
 
     void fan_liveness(const liveness_event &ev)
@@ -643,18 +610,11 @@ private:
     void engine_tick(std::uint64_t &last_emit_ns);
     void sweep_aged_awareness();
     void sweep_stale_sessions(std::chrono::nanoseconds timeout);
-    void recover_reachable_via(const node_id &origin, const node_id &via);
-    void mark_reports_via_unreachable(const node_id &via);
-    void fold_report_topics(const wire::peer_report &pr);
-    void retire_reported_if_fresh(const node_id &origin, const node_id &via, std::uint16_t seq);
-    void reset_windows_for_reporter(const node_id &id);
-    void note_reported_candidate(const node_id &reporter, const wire::peer_report &pr);
 };
 
 }
 
 #include "plexus/io/detail/routing_tick.h"
-#include "plexus/io/detail/routing_reports.h"
 #include "plexus/io/detail/routing_lifecycle.h"
 #include "plexus/io/detail/routing_graph_change.h"
 #include "plexus/io/detail/routing_sink_install.h"

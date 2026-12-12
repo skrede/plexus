@@ -40,7 +40,7 @@ void routing_engine<Policy, Transport, Clock, Peers, Topics, Liveliness, GraphLo
         return;
     m_monitor.deregister_endpoint(ev.id);
     m_coordinator.on_peer_dead(ev.node_name);
-    m_peer_liveliness.note_session_down(ev.id, now_for_aging());
+    m_peer_liveliness.note_session_down(ev.id, detail::aging_now<Clock>());
 }
 
 // A rejected handshake is an un-established session: tear_down's prior-complete guard suppresses
@@ -66,7 +66,7 @@ void routing_engine<Policy, Transport, Clock, Peers, Topics, Liveliness, GraphLo
             return note_identity_down(ev);
         case lifecycle_edge::rejected:
             if(!m_registry.directory().any_session_for(ev.id))
-                m_peer_liveliness.note_session_down(ev.id, now_for_aging());
+                m_peer_liveliness.note_session_down(ev.id, detail::aging_now<Clock>());
             return;
     }
 }
@@ -87,11 +87,11 @@ void routing_engine<Policy, Transport, Clock, Peers, Topics, Liveliness, GraphLo
     {
         m_relay.withdraw(who);
         m_relay.clear_decline(who);
-        mark_reports_via_unreachable(who);
+        m_report_intake.mark_reports_via_unreachable(who);
         m_messages.intake().resume(who);
         m_messages.intake().dedup().reset_via(who);
         const bool changed = m_routes.topics().remove_node(who);
-        bump_graph_generation(changed, who, graph::change_kind::disappeared);
+        m_graph.bump(changed, who, graph::change_kind::disappeared);
     }
 }
 
@@ -133,7 +133,7 @@ void routing_engine<Policy, Transport, Clock, Peers, Topics, Liveliness, GraphLo
     forget_topics_on_teardown(ev);
     if(ev.edge == lifecycle_edge::connected || ev.edge == lifecycle_edge::reconnected)
     {
-        reset_windows_for_reporter(ev.id);
+        m_report_intake.reset_windows_for_reporter(ev.id);
         m_relay.on_ready(*this, ev.id);
     }
     if(is_session_live_edge(ev.edge))

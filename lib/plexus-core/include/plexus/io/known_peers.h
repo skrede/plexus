@@ -11,6 +11,7 @@
 #include "plexus/node_id.h"
 
 #include <span>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <utility>
@@ -23,6 +24,16 @@ namespace plexus::io {
 // several missed announce periods at the conservative ~1-3s announce cadence — set by the
 // recorded (announce_period, TTL) virtual-clock sweep, not guessed.
 constexpr std::uint64_t default_discovery_ttl_ns = 15'000'000'000ull;
+
+namespace detail {
+
+template<typename Clock>
+std::uint64_t aging_now()
+{
+    return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now().time_since_epoch()).count());
+}
+
+}
 
 // The in-memory awareness table, keyed by node_id (not a discovery name): AWARENESS, not
 // connectivity — note_peer records reachability and NEVER dials; the dial is a separate

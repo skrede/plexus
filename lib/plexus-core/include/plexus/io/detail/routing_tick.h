@@ -38,7 +38,7 @@ template<typename Policy, typename Transport, typename Clock, typename Peers, ty
     requires plexus::Policy<Policy> && transport_backend<Transport, Policy>
 void routing_engine<Policy, Transport, Clock, Peers, Topics, Liveliness, GraphLog, Emitter, Splice>::engine_tick(std::uint64_t &last_emit_ns)
 {
-    const std::uint64_t now                = now_for_aging();
+    const std::uint64_t now                = detail::aging_now<Clock>();
     const std::uint64_t interval           = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(m_liveliness.heartbeat_interval).count());
     const std::chrono::nanoseconds timeout = m_liveliness.session_teardown_timeout;
     // A tick whose own heartbeat is overdue by the teardown timeout ran late: the silence it would read is a local stall.
