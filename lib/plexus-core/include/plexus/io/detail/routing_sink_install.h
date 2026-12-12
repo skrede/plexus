@@ -101,10 +101,10 @@ template<typename Policy, typename Transport, typename Clock, typename Peers, ty
 void routing_engine<Policy, Transport, Clock, Peers, Topics, Liveliness, GraphLog, Emitter, Splice>::install_routing_sinks()
 {
     m_links.attach_transport();
-    m_build.on_lifecycle          = [this](const lifecycle_event &ev) { dispatch_lifecycle(ev); };
+    m_build.on_lifecycle          = [&fan = m_session_edge_fan](const lifecycle_event &ev) { fan.dispatch_lifecycle(ev); };
     m_build.on_frame_dropped      = m_sinks.make_drop_sink();
     m_build.on_relabel            = [this](channel_type &ch, const node_id &id) { m_sinks.wire_channel_peer_sinks(ch, id); };
-    m_build.on_session_superseded = [this](const node_id &id, std::string_view name, std::string_view survivor) { retire_superseded(id, name, survivor); };
+    m_build.on_session_superseded = [&fan = m_session_edge_fan](const node_id &id, std::string_view name, std::string_view survivor) { fan.retire_superseded(id, name, survivor); };
     m_messages.egress().on_drop(m_sinks.make_drop_sink());
     // The data-path observation sinks post a snapshot on the borrowed executor, never inline from
     // the per-publish loop (the DoS-amplifier guard).

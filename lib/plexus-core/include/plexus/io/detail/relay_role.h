@@ -61,10 +61,9 @@ public:
     // report about its own peer) the way redeclare_all replays declarations, then lift the just-
     // attached peer as an origin and assert it to the rest. A non-relay node threads the null twin, so
     // both calls are no-ops and no peer_report leaves the wire.
-    template<typename Engine>
-    void on_ready(Engine &e, const node_id &id)
+    void on_ready(const node_id &id)
     {
-        session_type *fresh = e.registry().directory().live_session_for(id);
+        session_type *fresh = m_registry.directory().live_session_for(id);
         if(fresh == nullptr)
             return;
         const node_id peer = fresh->peer_identity();

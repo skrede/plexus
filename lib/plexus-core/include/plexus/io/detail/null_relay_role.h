@@ -31,8 +31,7 @@ struct null_relay_role
     {
     }
 
-    template<typename Engine>
-    void on_ready(Engine &, const node_id &) noexcept
+    void on_ready(const node_id &) noexcept
     {
     }
 

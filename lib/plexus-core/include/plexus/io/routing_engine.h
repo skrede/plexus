@@ -46,6 +46,7 @@
 #include "plexus/io/detail/null_relay_role.h"
 #include "plexus/io/detail/observer_fanout.h"
 #include "plexus/io/detail/graph_change_hub.h"
+#include "plexus/io/detail/session_edge_fan.h"
 #include "plexus/io/detail/forward_sequencer.h"
 #include "plexus/io/detail/observation_sinks.h"
 #include "plexus/io/detail/lifecycle_announcer.h"
@@ -126,6 +127,7 @@ public:
             , m_monitor(m_executor)
             , m_peer_liveliness(m_liveliness)
             , m_coordinator(m_registry.directory())
+            , m_session_edge_fan(m_monitor, m_coordinator, m_peer_liveliness, m_announcer, m_relay, m_routes, m_messages, m_registry.directory(), m_report_intake, m_graph)
             , m_retry_timer(executor)
     {
         m_fanout.on_interest_changed([this](const observer &o, bool added) { note_interest(o, added); });
@@ -556,6 +558,8 @@ private:
     liveliness_monitor<Policy, Clock, typename LivelinessStorage::monitor> m_monitor;
     peer_liveliness<typename LivelinessStorage::arbiter> m_peer_liveliness;
     upgrade_coordinator<typename registry_type::directory_type, channel_type> m_coordinator;
+    detail::session_edge_fan<Policy, Clock, LivelinessStorage, typename registry_type::directory_type, detail::route_table<PeerStorage, TopicStorage>, graph_hub_type, relay_type>
+            m_session_edge_fan;
     typename Policy::timer_type m_retry_timer;
     plexus::detail::move_only_function<void(const liveness_event &)> m_on_liveness_cb;
 
@@ -599,14 +603,6 @@ private:
     void install_companion_sinks();
     void install_routing_sinks();
     void install_heartbeat_hooks();
-    void register_endpoint(const node_id &id, const std::string &node_name);
-    void note_identity_down(const lifecycle_event &ev);
-    void feed_liveliness_session(const lifecycle_event &ev);
-    void forget_topics_on_teardown(const lifecycle_event &ev);
-    static bool is_session_live_edge(lifecycle_edge edge) noexcept;
-    void arm_relayed_suppression(const node_id &slot_id);
-    void retire_superseded(const node_id &id, std::string_view node_name, std::string_view survivor_name);
-    void dispatch_lifecycle(const lifecycle_event &ev);
     void engine_tick(std::uint64_t &last_emit_ns);
     void sweep_aged_awareness();
     void sweep_stale_sessions(std::chrono::nanoseconds timeout);
@@ -615,7 +611,6 @@ private:
 }
 
 #include "plexus/io/detail/routing_tick.h"
-#include "plexus/io/detail/routing_lifecycle.h"
 #include "plexus/io/detail/routing_graph_change.h"
 #include "plexus/io/detail/routing_sink_install.h"
 
