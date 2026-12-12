@@ -66,14 +66,14 @@ void tick(freertos_executor &ex, Ps &...ps)
 }
 
 template<pollable P>
-void run(freertos_executor &ex, std::span<P *const> ps, run_options opts)
+[[noreturn]] void run(freertos_executor &ex, std::span<P *const> ps, run_options opts)
 {
     for(;;)
         tick(ex, ps, opts);
 }
 
 template<pollable... Ps>
-void run(freertos_executor &ex, run_options opts, Ps &...ps)
+[[noreturn]] void run(freertos_executor &ex, run_options opts, Ps &...ps)
 {
     for(;;)
         tick(ex, opts, ps...);
@@ -81,7 +81,7 @@ void run(freertos_executor &ex, run_options opts, Ps &...ps)
 
 template<pollable... Ps>
     requires(sizeof...(Ps) >= 1)
-void run(freertos_executor &ex, Ps &...ps)
+[[noreturn]] void run(freertos_executor &ex, Ps &...ps)
 {
     run(ex, run_options{}, ps...);
 }

@@ -9,7 +9,7 @@
 
 namespace plexus::tls::detail {
 
-void fail(const std::string &msg);
+[[noreturn]] void fail(const std::string &msg);
 
 // Refuses a key file looser than 0600, an information-disclosure boundary. On Windows the group and other bits do not
 // surface, so the check passes there.
