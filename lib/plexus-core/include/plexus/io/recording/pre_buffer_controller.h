@@ -31,20 +31,9 @@
 
 namespace plexus::io::recording {
 
-// The pre-buffer / FDR discipline on the byte_ring: the aviation-black-box posture.
-// The ring runs drop-oldest continuous-overwrite, so it always holds "the last N bytes"
-// of the captured edge stream and is NEVER drained until a trigger fires. A trigger
-// FREEZES a snapshot by capturing the ring's two indices {tail, head} (no buffer copy,
-// no allocation — the snapshot IS two index reads); the frozen window then drains to the
-// byte_sink on the caller's own turns (no thread) and the ring re-arms to keep
-// overwriting. The window is byte-bounded by the ring's capacity and reports its captured
-// time-span = newest_ts - oldest_ts over the held records.
-//
-// Triggers (mechanism-not-policy: plexus fires, the consumer arms): a manual trigger();
-// a consumer-registered predicate over each built record_envelope (the "freeze on anomaly"
-// edge — a drop cause, a qos verdict, a deadline-miss); and a deadline-miss that rides the
-// existing drop surface as a matchable edge. The predicate type is written FULLY-QUALIFIED
-// as plexus::detail::move_only_function — io::detail shadows plexus::detail in this scope.
+// A flight-data-recorder pre-buffer: the ring overwrites drop-oldest and is never drained until a trigger freezes
+// its {tail, head} indices, then the frozen window drains on the caller's turns while the ring keeps overwriting.
+// plexus::detail is spelled in full because io::detail shadows it in this scope.
 class pre_buffer_controller
 {
 public:
@@ -59,8 +48,6 @@ public:
     {
     }
 
-    // Arm the anomaly predicate. Evaluated on every record-build turn; when it returns
-    // true the freeze fires automatically (the same effect as a manual trigger()).
     void on_anomaly(freeze_when pred)
     {
         m_pred = std::move(pred);
@@ -108,9 +95,6 @@ public:
         admit(m_writer.wire_frame(ts, dir, seq, peer, bytes), ts, {record_category::wire_frame, ts, 0, io::detail::drop_cause::none, 0});
     }
 
-    // Freeze a snapshot: capture {tail, head} (two index reads — NO buffer copy, no
-    // allocation) and latch the held window's time-span. After this the window is
-    // drainable; the ring keeps overwriting fresh records past the frozen head.
     void trigger() noexcept
     {
         m_frozen_tail = m_ring.tail();
@@ -125,17 +109,12 @@ public:
         return m_frozen;
     }
 
-    // The captured window's time-span = newest_ts - oldest_ts over the held records (0
-    // when fewer than two records were captured). Latched at the freeze and read from the
-    // envelopes' capture_ts, so it stays reportable after the window has drained.
+    // Latched at the freeze, so it stays reportable after the window has drained.
     std::uint64_t captured_span() const noexcept
     {
         return m_span;
     }
 
-    // Drain a bounded batch of the frozen window into the sink; returns true while the
-    // window still holds unread records. No thread — the caller drives it on its own turn.
-    // When the window is exhausted the ring re-arms (resumes drop-oldest overwrite).
     bool pump()
     {
         if(!m_frozen)
@@ -173,10 +152,7 @@ private:
             trigger();
     }
 
-    // Read the capture_ts of the oldest resident record in [from, to) without allocating:
-    // copy the framed record's small prefix into a stack buffer (the ring may wrap), skip
-    // the [varint len][u8 category] header, and read the u64 capture_ts that every category
-    // writes first. Returns the newest_ts (an empty window) when no record is resident.
+    // Every record is framed [varint len][u8 category][u64 capture_ts]...; the prefix is copied out because the ring may wrap.
     std::uint64_t read_oldest_ts(std::uint64_t from, std::uint64_t to) const noexcept
     {
         if(from >= to)
