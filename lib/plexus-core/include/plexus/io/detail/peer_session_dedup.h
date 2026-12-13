@@ -37,12 +37,12 @@ inline void warn_resolution(log::logger &logger, const node_id &proven, peer_kin
 template<typename Build>
 void fold_demand(Build &build, const std::string &from, const std::string &to)
 {
-    const std::vector<remembered_demand> demands = build.messages.remembered_topics(from);
+    const std::vector<remembered_demand> demands = build.messages.demand().remembered_topics(from);
     for(const remembered_demand &d : demands)
     {
-        build.messages.remember_demand(to, d.fqn, d.qos, d.type_id, d.type_name);
+        build.messages.demand().record(to, d.fqn, d.qos, d.type_id, d.type_name);
         if(from != to)
-            build.messages.forget_remembered_demand(from, d.fqn);
+            build.messages.demand().forget(from, d.fqn);
     }
 }
 

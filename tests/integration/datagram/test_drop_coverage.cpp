@@ -499,7 +499,7 @@ TEST_CASE("integration.drop_coverage an egress shed bumps the per-band counter A
         // The always-on per-band counter moved: the surplus past the depth was shed as
         // drop_newest. This counter semantics is the pre-existing truth and stays additive.
         const std::size_t band = plexus::io::detail::band_of(plexus::io::priority::normal);
-        const std::size_t shed = fwd.dropped("shed", band, cause::drop_cause::drop_newest);
+        const std::size_t shed = fwd.registry().dropped(plexus::wire::fqn_topic_hash("shed"), band, cause::drop_cause::drop_newest);
         REQUIRE(shed > 0);
 
         // The egress shed bumps the always-on counter AND routes through the forwarder's

@@ -107,7 +107,7 @@ private:
 
     void register_endpoint(const node_id &id, const std::string &node_name)
     {
-        for(const auto &demand : m_messages.remembered_topics(node_name))
+        for(const auto &demand : m_messages.demand().remembered_topics(node_name))
             m_monitor.register_endpoint(id, wire::fqn_topic_hash(demand.fqn), demand.qos.requested_deadline_ns, demand.qos.requested_lease_ns);
     }
 

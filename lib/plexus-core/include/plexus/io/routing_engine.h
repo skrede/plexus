@@ -283,7 +283,7 @@ public:
             return;
         reach(id);
 
-        m_messages.remember_demand(node_name_of(id), fqn, qos, type_id, type_name);
+        m_messages.demand().record(node_name_of(id), fqn, qos, type_id, type_name);
         auto *session = m_registry.directory().live_session_for(id);
         if(session != nullptr)
             session->subscribe(fqn, qos, type_id, type_name);
@@ -302,7 +302,7 @@ public:
 
     void unsubscribe(const node_id &id, std::string_view fqn)
     {
-        m_messages.forget_remembered_demand(node_name_of(id), fqn);
+        m_messages.demand().forget(node_name_of(id), fqn);
         auto *session = m_registry.directory().live_session_for(id);
         if(session != nullptr)
             session->unsubscribe(fqn);

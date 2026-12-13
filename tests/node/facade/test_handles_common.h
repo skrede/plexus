@@ -113,7 +113,7 @@ struct net
     std::size_t a_demand_for(const std::string &fqn)
     {
         std::size_t count = 0;
-        for(const auto &d : plexus::testing::inspect(a).engine().messages().remembered_topics(plexus::io::node_name_of(id_b)))
+        for(const auto &d : plexus::testing::inspect(a).engine().messages().demand().remembered_topics(plexus::io::node_name_of(id_b)))
             if(d.fqn == fqn)
                 ++count;
         return count;

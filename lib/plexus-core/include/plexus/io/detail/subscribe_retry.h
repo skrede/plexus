@@ -118,7 +118,7 @@ private:
 
     const remembered_demand *demand_for(std::uint64_t topic_hash) const
     {
-        for(const auto &d : m_messages.remembered_topics(m_ctx.node_name))
+        for(const auto &d : m_messages.demand().remembered_topics(m_ctx.node_name))
             if(wire::fqn_topic_hash(d.fqn) == topic_hash)
                 return &d;
         return nullptr;
@@ -134,7 +134,7 @@ private:
     {
         if(const remembered_demand *d = demand_for(entry.topic_hash))
         {
-            m_messages.send_subscribe(engine_internal_t{}, m_channel, d->fqn, entry.topic_hash, d->type_id, d->qos, d->type_name);
+            m_messages.demand().send_subscribe(engine_internal_t{}, m_channel, d->fqn, entry.topic_hash, d->type_id, d->qos, d->type_name);
             ++entry.attempts;
         }
     }

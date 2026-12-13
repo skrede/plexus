@@ -88,7 +88,7 @@ private:
         m_messages.hooks().on_originate(
                 [this](std::uint64_t hash, const node_id &origin, std::span<const std::byte> inner, const channel_type *arrival)
                 {
-                    const std::string_view fqn = m_messages.fqn_for(hash);
+                    const std::string_view fqn = m_messages.registry().fqn_for(hash);
                     if(fqn.empty() || !m_splice.forward_scope_admits(fqn) || !m_messages.fan().has_remote_demand(hash, static_cast<const void *>(arrival)))
                         return;
                     m_splice.refan(m_messages, hash, origin, 0, inner, arrival, nullptr);

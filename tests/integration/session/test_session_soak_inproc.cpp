@@ -55,7 +55,7 @@ std::size_t topic_records(const Engine &e)
 
 witnesses sample(soak_net &net)
 {
-    const std::size_t demands = net.b.messages().remembered_topics(plexus::io::node_name_of(net.id_a)).size();
+    const std::size_t demands = net.b.messages().demand().remembered_topics(plexus::io::node_name_of(net.id_a)).size();
     return witnesses{net.a.registry().slot_count(),
                      net.b.registry().slot_count(),
                      net.transport_a.retiring_size(),

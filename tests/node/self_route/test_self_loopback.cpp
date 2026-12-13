@@ -92,7 +92,7 @@ TEST_CASE("self_loopback: emits no wire subscribe for the self-route", "[node][l
 
     // attach_local records NO remembered demand for the self name — the self-route never puts a
     // subscribe control frame onto the channel (the witness the local subscriber is wire-silent).
-    REQUIRE(plexus::testing::inspect(f.node()).engine().messages().remembered_topics(plexus::io::node_name_of(make_id(0x70))).empty());
+    REQUIRE(plexus::testing::inspect(f.node()).engine().messages().demand().remembered_topics(plexus::io::node_name_of(make_id(0x70))).empty());
 
     const std::array<std::byte, 2> payload{std::byte{0xAB}, std::byte{0xCD}};
     p.publish(payload);

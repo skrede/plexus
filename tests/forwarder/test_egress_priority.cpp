@@ -621,17 +621,17 @@ TEST_CASE("egress_priority: a forced drop is observable per-topic-per-band on th
         st.reported            = io::detail::k_low_water + 1; // stalled: the band fills, then overflows
         for(std::size_t i = 0; i < io::detail::k_band_depth; ++i)
             fwd.publisher().publish("t", as_bytes("f" + std::to_string(i)));
-        REQUIRE(fwd.dropped("t", band, cause) == 0); // no overflow yet
+        REQUIRE(fwd.registry().dropped(plexus::wire::fqn_topic_hash("t"), band, cause) == 0); // no overflow yet
         for(std::size_t i = 0; i < overflows; ++i)
             fwd.publisher().publish("t", as_bytes("over" + std::to_string(i)));
 
-        REQUIRE(fwd.dropped("t", band, cause) == overflows); // every overflow counted under its cause
+        REQUIRE(fwd.registry().dropped(plexus::wire::fqn_topic_hash("t"), band, cause) == overflows); // every overflow counted under its cause
         // The other causes for the same (topic, band) stay zero — the verdict is exact.
         for(auto other : {pdetail::drop_cause::drop_oldest, pdetail::drop_cause::drop_newest, pdetail::drop_cause::blocked})
             if(other != cause)
-                REQUIRE(fwd.dropped("t", band, other) == 0);
+                REQUIRE(fwd.registry().dropped(plexus::wire::fqn_topic_hash("t"), band, other) == 0);
         // A different band for the same topic is untouched.
-        REQUIRE(fwd.dropped("t", io::detail::band_of(io::priority::realtime), cause) == 0);
+        REQUIRE(fwd.registry().dropped(plexus::wire::fqn_topic_hash("t"), io::detail::band_of(io::priority::realtime), cause) == 0);
     };
 
     force_drops(io::congestion::drop_oldest, pdetail::drop_cause::drop_oldest, 3);

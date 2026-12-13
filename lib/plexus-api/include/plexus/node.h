@@ -682,7 +682,7 @@ private:
         m_engine.post_endpoint(fqn, {io::endpoint_edge::subscriber_retired, wire::fqn_topic_hash(fqn), std::nullopt});
         m_discovery.for_each_demand_target([&](const plexus::node_id &peer) { m_engine.unsubscribe(peer, fqn); });
         // A peer whose session is down is no target, and its remembered demand would replay on its reconnect.
-        m_engine.messages().forget_remembered_demand(fqn);
+        m_engine.messages().demand().forget_everywhere(fqn);
     }
 
     // The declaration persists for the node's life (stable identity for subscriber correlation);
@@ -784,7 +784,7 @@ private:
     // arrives addref'd by the channel's posted send_object; the channel releases after this returns.
     void loopback_object(const io::object_carrier &carrier)
     {
-        const std::string_view fqn = m_engine.messages().fqn_for(carrier.topic_hash);
+        const std::string_view fqn = m_engine.messages().registry().fqn_for(carrier.topic_hash);
         if(!fqn.empty())
             dispatch_object(fqn, carrier);
     }

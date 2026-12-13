@@ -5,17 +5,14 @@
 #include "plexus/io/subscriber_qos.h"
 #include "plexus/io/companion_event.h"
 #include "plexus/io/upgrade_channel.h"
-#include "plexus/io/remembered_demand.h"
 #include "plexus/io/subscription_endpoint.h"
 
 #include "plexus/io/detail/topic_fan.h"
-#include "plexus/io/detail/drop_event.h"
 #include "plexus/io/detail/demand_book.h"
 #include "plexus/io/detail/topic_egress.h"
 #include "plexus/io/detail/latch_history.h"
 #include "plexus/io/detail/forward_intake.h"
 #include "plexus/io/detail/topic_delivery.h"
-#include "plexus/io/detail/engine_internal.h"
 #include "plexus/io/detail/forwarder_hooks.h"
 #include "plexus/io/detail/topic_publisher.h"
 #include "plexus/io/detail/fanout_admission.h"
@@ -28,12 +25,9 @@
 
 #include "plexus/log/logger.h"
 
-#include "plexus/wire/topic_hash.h"
 #include "plexus/wire/topic_declaration.h"
 
 #include <span>
-#include <string>
-#include <vector>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -69,22 +63,6 @@ public:
     // The channel may still carry other topics or other readers, so its queued frames stay.
     void detach_local(std::string_view fqn, channel_type &channel);
 
-    void remember_demand(const std::string &node_name, std::string_view fqn, const subscriber_qos &qos = subscriber_qos{}, std::optional<std::uint64_t> type_id = std::nullopt,
-                         std::string_view type_name = {})
-    {
-        m_demand.record(node_name, fqn, qos, type_id, type_name);
-    }
-
-    void forget_remembered_demand(const std::string &node_name, std::string_view fqn)
-    {
-        m_demand.forget(node_name, fqn);
-    }
-
-    void forget_remembered_demand(std::string_view fqn)
-    {
-        m_demand.forget_everywhere(fqn);
-    }
-
     void declare(std::string_view fqn, topic_qos qos, std::optional<std::uint64_t> producer_type_id = std::nullopt, bool emit_source_identity = false,
                  std::string_view producer_type_name = {}, std::uint64_t schema_hint = 0);
 
@@ -100,29 +78,14 @@ public:
 
     void latch(std::string_view fqn);
 
-    bool detach(const peer &p, std::string_view fqn)
-    {
-        return m_demand.detach(p, fqn);
-    }
-
     void detach_all(const peer &p);
 
     // A channel about to be destroyed leaves every record of it, its queued frames included.
     void forget_channel(channel_type &channel);
 
-    const std::vector<remembered_demand> &remembered_topics(const std::string &node_name) const
-    {
-        return m_demand.remembered_topics(node_name);
-    }
-
     void send_companion(const peer &p, std::string_view fqn, companion_event event, reader_claim reader)
     {
         detail::send_companion(m_endpoint, p.channel, fqn, event, reader);
-    }
-
-    std::string_view fqn_for(std::uint64_t topic_hash) const
-    {
-        return m_endpoint.registry().fqn_for(topic_hash);
     }
 
     std::optional<std::uint64_t> producer_type_id(std::uint64_t topic_hash) const
@@ -130,20 +93,19 @@ public:
         return m_endpoint.registry().producer_type_id(topic_hash);
     }
 
-    std::size_t dropped(std::string_view fqn, std::size_t band, detail::drop_cause cause) const
+    detail::demand_book<Policy> &demand() noexcept
     {
-        return m_endpoint.registry().dropped(wire::fqn_topic_hash(fqn), band, cause);
+        return m_demand;
     }
 
-    bool any_subscriber_wants_info(std::string_view fqn) const
+    const detail::demand_book<Policy> &demand() const noexcept
     {
-        return m_endpoint.registry().any_subscriber_wants_info(wire::fqn_topic_hash(fqn));
+        return m_demand;
     }
 
-    void send_subscribe(detail::engine_internal_t, channel_type &channel, std::string_view fqn, std::uint64_t hash, std::optional<std::uint64_t> type_id, const subscriber_qos &qos,
-                        std::string_view type_name)
+    const subscriber_registry<channel_type> &registry() const noexcept
     {
-        m_demand.send_subscribe(channel, fqn, hash, type_id, qos, type_name);
+        return m_endpoint.registry();
     }
 
     detail::forward_intake &intake() noexcept

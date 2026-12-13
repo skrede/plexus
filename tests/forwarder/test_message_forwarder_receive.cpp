@@ -17,8 +17,8 @@ TEST_CASE("detach of a pair attached twice emits exactly one unsubscribe_request
     ex.drain();
     cap.frames.clear();
 
-    REQUIRE(fwd.detach(peer, "alpha"));
-    REQUIRE_FALSE(fwd.detach(peer, "alpha"));
+    REQUIRE(fwd.demand().detach(peer, "alpha"));
+    REQUIRE_FALSE(fwd.demand().detach(peer, "alpha"));
     ex.drain();
     REQUIRE(count_unsubscribes(cap) == 1);
 }

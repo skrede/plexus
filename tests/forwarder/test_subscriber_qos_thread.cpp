@@ -46,7 +46,7 @@ TEST_CASE("forwarder: a subscriber qos thread stores the requested periods in th
 
     // The durable-demand record carries the qos so a deferred dial resurrects the
     // SAME periods (not a default) on reconnect.
-    const auto &demand = fwd.remembered_topics("node-a");
+    const auto &demand = fwd.demand().remembered_topics("node-a");
     REQUIRE(demand.size() == 1);
     REQUIRE(demand.front().fqn == "alpha");
     REQUIRE(demand.front().qos.requested_deadline_ns == 300'000'000ull);

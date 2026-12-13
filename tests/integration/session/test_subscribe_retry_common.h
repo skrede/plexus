@@ -93,7 +93,7 @@ struct retry_link
 
     void demand(std::string_view fqn, const plexus::io::subscriber_qos &qos = {})
     {
-        resp_messages.remember_demand(resp_ctx.node_name, fqn, qos);
+        resp_messages.demand().record(resp_ctx.node_name, fqn, qos);
     }
 
     void start()

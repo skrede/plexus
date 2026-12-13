@@ -144,7 +144,7 @@ public:
             return release(c);
         }
         m_last_admitted = clock_type::now();
-        auto fqn        = m_messages.fqn_for(c.topic_hash);
+        auto fqn        = m_messages.registry().fqn_for(c.topic_hash);
         if(fqn.empty())
         {
             m_logger.warn("plexus: peer_session object_topic_unknown");

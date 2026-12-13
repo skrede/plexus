@@ -132,8 +132,8 @@ TEST_CASE("forward_splice_no_hol: a saturated destination drops-with-count while
 
     // The saturated leg dropped-with-count in its own band: exactly the overflow beyond the band depth.
     // The pool was sized above the band, so the band's drop_oldest — not pool exhaustion — is the drop.
-    REQUIRE(fwd.dropped("relayed.topic", band, io::detail::drop_cause::drop_oldest) == frames - depth);
-    REQUIRE(fwd.dropped("relayed.topic", band, io::detail::drop_cause::drop_oldest) > 0u);
+    REQUIRE(fwd.registry().dropped(plexus::wire::fqn_topic_hash("relayed.topic"), band, io::detail::drop_cause::drop_oldest) == frames - depth);
+    REQUIRE(fwd.registry().dropped(plexus::wire::fqn_topic_hash("relayed.topic"), band, io::detail::drop_cause::drop_oldest) > 0u);
     REQUIRE(sp.exhaustion_drops() == 0u);
 
     // No head-of-line blocking: the fast leg delivered every frame regardless of the slow leg's backlog.

@@ -53,7 +53,7 @@ TEST_CASE("subscription_directions this node's unsubscribe goes out while the pe
     t.fwd.admission().attach_for_fanout(t.peer, "alpha");
     t.ex.drain();
     t.cap.frames.clear();
-    REQUIRE(t.fwd.detach(t.peer, "alpha"));
+    REQUIRE(t.fwd.demand().detach(t.peer, "alpha"));
     t.ex.drain();
     REQUIRE(count_unsubscribes(t.cap) == 1);
     t.fwd.publisher().publish("alpha", as_bytes(std::string{"after-own-unsubscribe"}));
@@ -72,7 +72,7 @@ TEST_CASE("subscription_directions the peer's unsubscribe leaves this node's sub
     t.fwd.publisher().publish("alpha", as_bytes(std::string{"after-peer-unsubscribe"}));
     t.ex.drain();
     REQUIRE(count_data_frames(t.cap) == 0);
-    REQUIRE(t.fwd.detach(t.peer, "alpha"));
+    REQUIRE(t.fwd.demand().detach(t.peer, "alpha"));
     t.ex.drain();
     REQUIRE(count_unsubscribes(t.cap) == 1);
 }

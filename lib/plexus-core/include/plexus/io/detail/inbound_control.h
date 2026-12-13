@@ -164,7 +164,7 @@ private:
     void on_unsubscribe_received(std::span<const std::byte> inner)
     {
         if(auto req = wire::decode_unsubscribe_request(inner))
-            m_messages.admission().detach_for_fanout(m_session.status().msg_peer(), m_messages.fqn_for(req->topic_hash));
+            m_messages.admission().detach_for_fanout(m_session.status().msg_peer(), m_messages.registry().fqn_for(req->topic_hash));
         else
             m_events.report_malformed();
     }

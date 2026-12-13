@@ -176,7 +176,7 @@ inline std::vector<std::byte> make_data_frame(std::string_view fqn, const std::s
 // a pair re-attaches as a 0->1 transition, emitting exactly one subscribe.
 inline void resurrect(forwarder &fwd, const forwarder::peer &peer)
 {
-    for(const auto &demand : fwd.remembered_topics(peer.node_name))
+    for(const auto &demand : fwd.demand().remembered_topics(peer.node_name))
         fwd.attach(peer, demand.fqn, demand.qos, demand.type_id);
 }
 

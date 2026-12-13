@@ -484,8 +484,8 @@ TEST_CASE("shm.coordinator the forwarder emits the demand 0->1/1->0 exactly once
 
         REQUIRE(fwd.attach(peer, "alpha"));       // 0->1: up
         REQUIRE_FALSE(fwd.attach(peer, "alpha")); // already held: no emit
-        REQUIRE(fwd.detach(peer, "alpha"));       // 1->0: down
-        REQUIRE_FALSE(fwd.detach(peer, "alpha")); // nothing held: no emit
+        REQUIRE(fwd.demand().detach(peer, "alpha"));       // 1->0: down
+        REQUIRE_FALSE(fwd.demand().detach(peer, "alpha")); // nothing held: no emit
         ex.drain();
 
         REQUIRE(edges.size() == 2);
@@ -501,7 +501,7 @@ TEST_CASE("shm.coordinator the forwarder emits the demand 0->1/1->0 exactly once
         plexus::log::null_logger log_sink;
         forwarder fwd{log_sink};
         REQUIRE(fwd.attach(peer, "alpha"));
-        REQUIRE(fwd.detach(peer, "alpha"));
+        REQUIRE(fwd.demand().detach(peer, "alpha"));
         ex.drain();
         REQUIRE(edges.empty());
     }

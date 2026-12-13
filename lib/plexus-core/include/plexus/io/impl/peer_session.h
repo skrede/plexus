@@ -96,7 +96,7 @@ template<typename Policy>
     requires plexus::Policy<Policy>
 void peer_session<Policy>::unsubscribe(std::string_view fqn)
 {
-    m_messages.detach(m_delivery.msg_peer(), fqn);
+    m_messages.demand().detach(m_delivery.msg_peer(), fqn);
 }
 
 template<typename Policy>

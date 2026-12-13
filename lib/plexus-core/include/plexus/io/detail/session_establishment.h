@@ -92,7 +92,7 @@ private:
     // evaluated (the first-publish-loss guard). Demand survives teardown; only unsubscribe forgets it.
     void resubscribe_all()
     {
-        for(const auto &demand : m_messages.remembered_topics(m_ctx.node_name))
+        for(const auto &demand : m_messages.demand().remembered_topics(m_ctx.node_name))
             m_session.subscribe(demand.fqn, demand.qos, demand.type_id, demand.type_name);
     }
 };

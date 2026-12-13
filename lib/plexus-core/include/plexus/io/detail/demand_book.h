@@ -1,6 +1,7 @@
 #ifndef HPP_GUARD_PLEXUS_IO_DETAIL_DEMAND_BOOK_H
 #define HPP_GUARD_PLEXUS_IO_DETAIL_DEMAND_BOOK_H
 
+#include "plexus/io/detail/engine_internal.h"
 #include "plexus/io/detail/subscription_events.h"
 
 #include "plexus/io/qos_rxo.h"
@@ -61,7 +62,7 @@ public:
         m_endpoint.registry().note_topic(hash, fqn);
         record(p.node_name, fqn, qos, type_id, type_name);
         m_events.emit_demand_transition(p.node_name, fqn, demand_transition::up, demand_role::subscriber);
-        send_subscribe(p.channel, fqn, hash, type_id, qos, type_name);
+        send_subscribe_request(p.channel, fqn, hash, type_id, qos, type_name);
         m_events.emit_qos_change(qos_edge::accepted, hash, qos, rxo_verdict::compatible, type_id);
         return true;
     }
@@ -81,24 +82,14 @@ public:
         return true;
     }
 
-    void send_subscribe(channel_type &channel, std::string_view fqn, std::uint64_t hash, std::optional<std::uint64_t> type_id, const subscriber_qos &sub_qos, std::string_view type_name)
+    void send_subscribe(detail::engine_internal_t, channel_type &channel, std::string_view fqn, std::uint64_t hash, std::optional<std::uint64_t> type_id, const subscriber_qos &qos,
+                        std::string_view type_name)
     {
-        wire::subscribe_request req{.fqn           = std::string{fqn},
-                                    .type_name     = std::string{type_name},
-                                    .type_declared = state_of(type_id, type_name) != wire::type_state::undeclared,
-                                    .topic_hash    = hash,
-                                    .type_hash     = type_id.value_or(0), // 0 = undeclared
-                                    .source        = wire::endpoint_source_type::publisher};
-
-        if(!(sub_qos == subscriber_qos{}))
-        {
-            req.has_qos = true;
-            req.qos     = to_wire_region(sub_qos);
-        }
-        m_endpoint.send_subscribe(channel, req);
+        send_subscribe_request(channel, fqn, hash, type_id, qos, type_name);
     }
 
-    void record(const std::string &node_name, std::string_view fqn, const subscriber_qos &qos, std::optional<std::uint64_t> type_id, std::string_view type_name)
+    void record(const std::string &node_name, std::string_view fqn, const subscriber_qos &qos = subscriber_qos{}, std::optional<std::uint64_t> type_id = std::nullopt,
+                std::string_view type_name = {})
     {
         auto &topics = m_remote_topics[node_name];
         // Idempotent: the first stored qos and type win over a repeated attach.
@@ -141,6 +132,24 @@ private:
     subscription_events &m_events;
     std::vector<remembered_demand> m_empty;
     std::unordered_map<std::string, std::vector<remembered_demand>> m_remote_topics;
+
+    void send_subscribe_request(channel_type &channel, std::string_view fqn, std::uint64_t hash, std::optional<std::uint64_t> type_id, const subscriber_qos &sub_qos,
+                                std::string_view type_name)
+    {
+        wire::subscribe_request req{.fqn           = std::string{fqn},
+                                    .type_name     = std::string{type_name},
+                                    .type_declared = state_of(type_id, type_name) != wire::type_state::undeclared,
+                                    .topic_hash    = hash,
+                                    .type_hash     = type_id.value_or(0), // 0 = undeclared
+                                    .source        = wire::endpoint_source_type::publisher};
+
+        if(!(sub_qos == subscriber_qos{}))
+        {
+            req.has_qos = true;
+            req.qos     = to_wire_region(sub_qos);
+        }
+        m_endpoint.send_subscribe(channel, req);
+    }
 };
 
 }

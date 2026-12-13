@@ -34,8 +34,8 @@ TEST_CASE("resurrection re-emits one subscribe per peer-rooted remembered topic"
 
         plexus::log::null_logger sink;
         forwarder fwd{sink};
-        fwd.remember_demand("node-a", "alpha");
-        fwd.remember_demand("node-a", "beta");
+        fwd.demand().record("node-a", "alpha");
+        fwd.demand().record("node-a", "beta");
         ex.drain();
         cap.frames.clear();
 
@@ -63,7 +63,7 @@ TEST_CASE("resurrection carries the remembered type_id onto the re-subscribe", "
 
         plexus::log::null_logger sink;
         forwarder fwd{sink};
-        fwd.remember_demand("node-a", "alpha", plexus::io::subscriber_qos{}, k_type_id);
+        fwd.demand().record("node-a", "alpha", plexus::io::subscriber_qos{}, k_type_id);
         resurrect(fwd, peer);
         ex.drain();
 
@@ -89,7 +89,7 @@ TEST_CASE("resurrection keeps an undeclared demand untyped on the re-subscribe",
 
         plexus::log::null_logger sink;
         forwarder fwd{sink};
-        fwd.remember_demand("node-a", "alpha");
+        fwd.demand().record("node-a", "alpha");
         resurrect(fwd, peer);
         ex.drain();
 
