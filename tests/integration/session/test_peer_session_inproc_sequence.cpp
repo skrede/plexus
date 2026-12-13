@@ -48,7 +48,7 @@ struct demanded_link
             : replays{0}
     {
         l.drive();
-        REQUIRE(l.resp_messages.attach(l.responder->msg_peer(), "topic"));
+        REQUIRE(l.resp_messages.attach(l.responder->status().msg_peer(), "topic"));
         l.drive();
         plexus::testing::inspect(*l.responder)
                 .hooks()
@@ -62,7 +62,7 @@ struct demanded_link
 
     void receive(const std::vector<std::byte> &frame)
     {
-        l.responder->on_receive(frame);
+        l.responder->intake().receive(frame);
         l.drive();
     }
 };

@@ -19,7 +19,7 @@ namespace {
 bool holds_kind(idle_pair &net, plexus::io::peer_kind kind)
 {
     auto *s = net.a.session_for(net.id_b);
-    return s != nullptr && s->is_complete() && plexus::testing::inspect(*s).handshake().kind() == kind;
+    return s != nullptr && s->status().is_complete() && plexus::testing::inspect(*s).handshake().kind() == kind;
 }
 
 void check_accepted_holds_key(idle_pair &net)

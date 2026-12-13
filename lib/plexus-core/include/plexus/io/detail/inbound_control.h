@@ -91,7 +91,7 @@ private:
     // enumeration lists.
     void fold_topic_edge(std::string_view topic, std::string_view type_name, std::optional<std::uint64_t> type_id, graph::topic_role role)
     {
-        m_messages.hooks().note_topic_edge(graph::topic_edge{m_session.peer_identity(), topic, type_name, type_id, role});
+        m_messages.hooks().note_topic_edge(graph::topic_edge{m_session.status().peer_identity(), topic, type_name, type_id, role});
     }
 
     void on_subscribe_received(std::span<const std::byte> inner)
@@ -105,7 +105,7 @@ private:
         if(req->type_hash != 0)
             subscriber_type_id = req->type_hash;
         const subscriber_qos sub_qos = req->has_qos ? from_wire_region(req->qos) : subscriber_qos{};
-        m_messages.admission().attach_for_fanout(m_session.msg_peer(), req->fqn, subscriber_type_id, sub_qos);
+        m_messages.admission().attach_for_fanout(m_session.status().msg_peer(), req->fqn, subscriber_type_id, sub_qos);
         fold_topic_edge(req->fqn, req->type_name, declared_id(*req), graph::topic_role::subscriber);
     }
 
@@ -120,7 +120,7 @@ private:
     // The reporter is the handshake-proven sender, distinct from the report's origin.
     void on_peer_report_received(std::span<const std::byte> inner)
     {
-        if(!ingest_peer_report_frame(m_messages, m_session.peer_identity(), inner))
+        if(!ingest_peer_report_frame(m_messages, m_session.status().peer_identity(), inner))
             m_events.report_malformed();
     }
 
@@ -128,13 +128,13 @@ private:
     // origin the inner frame is delivered as coming from.
     void on_forwarded_received(std::span<const std::byte> inner)
     {
-        m_forwarded.deliver_forwarded_frame(m_session.peer_identity(), inner);
+        m_forwarded.deliver_forwarded_frame(m_session.status().peer_identity(), inner);
     }
 
     void on_fetch_latched_received(std::span<const std::byte> inner)
     {
         if(auto req = wire::decode_fetch_latched_request(inner))
-            m_messages.latch().fetch_latched(m_session.msg_peer(), req->topic_hash, req->max_samples);
+            m_messages.latch().fetch_latched(m_session.status().msg_peer(), req->topic_hash, req->max_samples);
         else
             m_events.report_malformed();
     }
@@ -145,18 +145,18 @@ private:
         if(type == wire::msg_type::companion_switch)
         {
             if(auto marker = wire::decode_companion_switch(inner))
-                return m_messages.egress().note_switch(m_session.msg_peer(), marker->topic_hash, marker->first_sequence);
+                return m_messages.egress().note_switch(m_session.status().msg_peer(), marker->topic_hash, marker->first_sequence);
             return m_events.report_malformed();
         }
         if(type == wire::msg_type::companion_ready)
         {
             if(auto ready = wire::decode_companion_ready(inner))
-                return m_messages.egress().note_companion(m_session.msg_peer(), ready->topic_hash, companion_event::ready, {ready->reader, ready->generation});
+                return m_messages.egress().note_companion(m_session.status().msg_peer(), ready->topic_hash, companion_event::ready, {ready->reader, ready->generation});
             return m_events.report_malformed();
         }
         const companion_event event = type == wire::msg_type::companion_offer ? companion_event::offered : companion_event::withdrawn;
         if(auto signal = wire::decode_companion(inner))
-            m_messages.egress().note_companion(m_session.msg_peer(), signal->topic_hash, event, k_no_reader);
+            m_messages.egress().note_companion(m_session.status().msg_peer(), signal->topic_hash, event, k_no_reader);
         else
             m_events.report_malformed();
     }
@@ -164,7 +164,7 @@ private:
     void on_unsubscribe_received(std::span<const std::byte> inner)
     {
         if(auto req = wire::decode_unsubscribe_request(inner))
-            m_messages.admission().detach_for_fanout(m_session.msg_peer(), m_messages.fqn_for(req->topic_hash));
+            m_messages.admission().detach_for_fanout(m_session.status().msg_peer(), m_messages.fqn_for(req->topic_hash));
         else
             m_events.report_malformed();
     }

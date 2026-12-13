@@ -84,14 +84,14 @@ TEST_CASE("a relay lifts a serial-attached origin's real-wire declaration into a
         origin_messages.declare("sensor/temp", plexus::topic_qos{}, std::optional<std::uint64_t>{42}, false, "Temp");
         origin.start();
         relay.start();
-        plexus::testing::pump_until(io, [&] { return origin.is_complete() && relay.is_complete() && folded; }, k_pump_bound);
-        REQUIRE(origin.is_complete());
-        REQUIRE(relay.is_complete());
+        plexus::testing::pump_until(io, [&] { return origin.status().is_complete() && relay.status().is_complete() && folded; }, k_pump_bound);
+        REQUIRE(origin.status().is_complete());
+        REQUIRE(relay.status().is_complete());
         REQUIRE(folded);
 
         // The relay lifts the proven identity + real-wire-folded topics into a peer_report through the
         // production emitter + wire codec — no report is hand-stitched onto a downstream node.
-        const node_id origin_id = relay.peer_identity();
+        const node_id origin_id = relay.status().peer_identity();
         peer_report_emitter emitter;
         std::optional<std::vector<std::byte>> asserted;
         emitter.note_origin(make_report_ctx(report_options{}), origin_id, plexus::discovery::k_default_universe, table,

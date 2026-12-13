@@ -130,7 +130,7 @@ struct soak_net
         b.registry().for_each_connected(
                 [&](const plexus::node_id &, engine::session_type &s)
                 {
-                    if(s.peer_identity() == id_a)
+                    if(s.status().peer_identity() == id_a)
                         found = &s;
                 });
         REQUIRE(found != nullptr);

@@ -16,9 +16,9 @@ TEST_CASE("asio peer_session: the 3-arg callback reports NON-intra-process local
     for(int iter = 0; iter < k_iterations; ++iter)
     {
         tcp_link l;
-        l.pump_until([&] { return l.requester && l.responder && l.requester->is_complete() && l.responder->is_complete(); });
-        REQUIRE(l.requester->is_complete());
-        REQUIRE(l.responder->is_complete());
+        l.pump_until([&] { return l.requester && l.responder && l.requester->status().is_complete() && l.responder->status().is_complete(); });
+        REQUIRE(l.requester->status().is_complete());
+        REQUIRE(l.responder->status().is_complete());
 
         plexus::io::message_info got{};
         bool got_one = false;
@@ -32,10 +32,10 @@ TEST_CASE("asio peer_session: the 3-arg callback reports NON-intra-process local
                             l.resp_received.emplace_back(to_string(d));
                         });
 
-        REQUIRE(l.resp_messages.attach(l.responder->msg_peer(), "topic"));
-        REQUIRE(l.req_messages.admission().attach_for_fanout(l.requester->msg_peer(), "topic"));
+        REQUIRE(l.resp_messages.attach(l.responder->status().msg_peer(), "topic"));
+        REQUIRE(l.req_messages.admission().attach_for_fanout(l.requester->status().msg_peer(), "topic"));
         l.settle();
-        l.req_messages.publisher().publish("topic", as_bytes(payload), l.requester->session_id());
+        l.req_messages.publisher().publish("topic", as_bytes(payload), l.requester->status().session_id());
 
         l.pump_until([&] { return !l.resp_received.empty(); });
         REQUIRE(got_one);
@@ -63,20 +63,20 @@ TEST_CASE("asio peer_session: the data-path staleness gate FIRES over TCP - a mi
     for(int iter = 0; iter < k_iterations; ++iter)
     {
         tcp_link l;
-        l.pump_until([&] { return l.requester && l.responder && l.requester->is_complete() && l.responder->is_complete(); });
-        REQUIRE(l.requester->is_complete());
-        REQUIRE(l.responder->is_complete());
+        l.pump_until([&] { return l.requester && l.responder && l.requester->status().is_complete() && l.responder->status().is_complete(); });
+        REQUIRE(l.requester->status().is_complete());
+        REQUIRE(l.responder->status().is_complete());
 
-        REQUIRE(l.resp_messages.attach(l.responder->msg_peer(), "topic"));
-        REQUIRE(l.req_messages.admission().attach_for_fanout(l.requester->msg_peer(), "topic"));
+        REQUIRE(l.resp_messages.attach(l.responder->status().msg_peer(), "topic"));
+        REQUIRE(l.req_messages.admission().attach_for_fanout(l.requester->status().msg_peer(), "topic"));
         l.settle();
 
         // A real publish over TCP latches the requester's epoch on the responder.
-        l.req_messages.publisher().publish("topic", as_bytes(good), l.requester->session_id());
+        l.req_messages.publisher().publish("topic", as_bytes(good), l.requester->status().session_id());
         l.pump_until([&] { return !l.resp_received.empty(); });
         REQUIRE(l.resp_received.size() == 1);
-        const auto latched = l.responder->peer_session_id();
-        REQUIRE(latched == l.requester->session_id());
+        const auto latched = l.responder->status().peer_session_id();
+        REQUIRE(latched == l.requester->status().session_id());
 
         // A frame for the SAME topic carrying a DIFFERENT non-zero epoch is dropped:
         // the sink does not grow. Fed through the production receive path. on_receive
@@ -84,12 +84,12 @@ TEST_CASE("asio peer_session: the data-path staleness gate FIRES over TCP - a mi
         // wall-clock wait would only risk a false green under load.
         const std::uint8_t stale_epoch = static_cast<std::uint8_t>(latched == 200 ? 199 : 200);
         auto stale_frame               = make_data_frame(stale, stale_epoch);
-        l.responder->on_receive(stale_frame);
+        l.responder->intake().receive(stale_frame);
         REQUIRE(l.resp_received.size() == 1); // DROPPED, not delivered
 
         // A frame carrying the latched epoch IS delivered.
         auto fresh_frame = make_data_frame(good, latched);
-        l.responder->on_receive(fresh_frame);
+        l.responder->intake().receive(fresh_frame);
         l.pump_until([&] { return l.resp_received.size() >= 2; });
         REQUIRE(l.resp_received.size() == 2);
         REQUIRE(l.resp_received[1] == good);

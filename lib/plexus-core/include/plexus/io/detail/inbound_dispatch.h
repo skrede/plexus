@@ -109,7 +109,7 @@ private:
         const deliver_verdict verdict = m_delivery.deliver_data(hdr, inner);
         if(verdict == deliver_verdict::undecodable)
             return m_events.report_malformed();
-        if(verdict == deliver_verdict::unsolicited || verdict == deliver_verdict::duplicate || !m_session.is_complete())
+        if(verdict == deliver_verdict::unsolicited || verdict == deliver_verdict::duplicate || !m_session.status().is_complete())
             return;
         m_forwarded.originate_if_pubsub(hdr, inner);
     }
@@ -120,11 +120,11 @@ private:
         if(!hb)
             return m_events.report_malformed();
         m_hooks.fire_stamp_seen(m_ctx.peer_id);
-        if(!m_session.is_complete())
+        if(!m_session.status().is_complete())
             return;
         // The relay honor points key on the handshake-proven identity (m_reported, the broadcast
         // self-skip), not the provisional context id a dialed/accepted slot carries.
-        m_hooks.fire_decline_seen(m_session.peer_identity(), (hb->reserved & wire::k_heartbeat_relay_decline_flag) != 0);
+        m_hooks.fire_decline_seen(m_session.status().peer_identity(), (hb->reserved & wire::k_heartbeat_relay_decline_flag) != 0);
     }
 };
 

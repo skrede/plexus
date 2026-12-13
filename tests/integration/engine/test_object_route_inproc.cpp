@@ -202,7 +202,7 @@ struct object_net
     {
         auto *b_inbound = b_live_inbound();
         REQUIRE(b_inbound != nullptr);
-        b.messages().publisher().publish_object(topic, make_carrier(p, k_tag), [&] { return encode_value(p.value); }, b_inbound->session_id());
+        b.messages().publisher().publish_object(topic, make_carrier(p, k_tag), [&] { return encode_value(p.value); }, b_inbound->status().session_id());
         drive();
     }
 };
@@ -276,7 +276,7 @@ TEST_CASE("object route: an unresolvable topic_hash releases and never delivers"
     p.value          = "unresolved";
     object_carrier c = make_carrier(p, k_tag);    // caller owns one reference (refs == 1)
     c.topic_hash     = 0xDEADBEEFu;               // a hash A has no fqn mapping for
-    b_inbound->msg_peer().channel.send_object(c); // the bus addrefs; the delivery releases it again
+    b_inbound->status().msg_peer().channel.send_object(c); // the bus addrefs; the delivery releases it again
     plexus::io::release(c);                       // release the caller's own reference (as publish_object would)
     net.drive();
 
@@ -308,14 +308,14 @@ TEST_CASE("object route: the route survives a forced reconnect rebuild without r
     std::vector<counted_payload> payloads(k_reconnects);
     for(int r = 0; r < k_reconnects; ++r)
     {
-        const auto epoch_before = net.a.session_for(net.id_b)->session_id();
+        const auto epoch_before = net.a.session_for(net.id_b)->status().session_id();
 
         net.a.registry().driver_for(net.id_b).on_channel_dropped();
         manual_clock::advance(std::chrono::milliseconds(10001));
         net.ex.drain();
 
         REQUIRE(net.a.is_connected(net.id_b));
-        REQUIRE(net.a.session_for(net.id_b)->session_id() != epoch_before);
+        REQUIRE(net.a.session_for(net.id_b)->status().session_id() != epoch_before);
 
         net.rewire_fanout(topic);
         payloads[r].value = "after-reconnect-" + std::to_string(r);

@@ -98,7 +98,7 @@ inline void note_edge(session_end &end, plexus::io::lifecycle_edge edge)
     if(edge == plexus::io::lifecycle_edge::disconnected)
         ++end.seen.disconnects;
     if(edge == plexus::io::lifecycle_edge::connected && !end.seen.identity)
-        end.seen.identity = end.live->peer_identity();
+        end.seen.identity = end.live->status().peer_identity();
 }
 
 // The establishment gate admits nothing to a consumer before completion, so no consumer callback runs on an
@@ -107,9 +107,9 @@ inline void observe(session_end &end)
 {
     plexus::testing::inspect(*end.live).hooks().on_lifecycle([&end](const plexus::io::lifecycle_event &e) { note_edge(end, e.edge); });
     plexus::testing::inspect(*end.live).hooks().on_message([&end](std::string_view, std::span<const std::byte>)
-                                                           { fuzz_require(end.live->is_complete(), "on_message runs only on a complete session"); });
+                                                           { fuzz_require(end.live->status().is_complete(), "on_message runs only on a complete session"); });
     plexus::testing::inspect(*end.live).hooks().on_stamp_seen([&end](const plexus::node_id &)
-                                                              { fuzz_require(end.live->is_complete(), "on_stamp_seen runs only on a complete session"); });
+                                                              { fuzz_require(end.live->status().is_complete(), "on_stamp_seen runs only on a complete session"); });
 }
 
 // Two sessions stood up through the transport's listen/dial rendezvous: the dialed end is the requester and the
@@ -149,7 +149,7 @@ public:
     void inject(side s, std::span<const std::byte> frame)
     {
         if(auto &end = at(s); end.live)
-            end.live->inject_receive(frame);
+            end.live->intake().receive(frame);
     }
 
     // An owner stops calling a session's verbs once it has torn it down.
@@ -184,7 +184,7 @@ private:
         end.ctx.node_name = inbound ? "requester-node" : "responder-node";
         end.ctx.peer_id   = make_cfg(peer).self_id;
         end.live.emplace(end.ctx, m_ex, make_cfg(self), k_handshake_timeout, end.messages, end.procedures, inbound, m_sink);
-        end.live->set_subscribe_retry(plexus::io::subscribe_retry_options{});
+        end.live->subscribes().configure(plexus::io::subscribe_retry_options{});
         observe(end);
         end.live->start();
     }

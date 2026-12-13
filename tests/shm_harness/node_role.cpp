@@ -65,7 +65,7 @@ template<typename Node>
 bool proven_connected(Node &node, const plexus::node_id &id)
 {
     bool found = false;
-    plexus::testing::inspect(node).engine().registry().for_each_connected([&](const plexus::node_id &, auto &s) { found = found || s.peer_identity() == id; });
+    plexus::testing::inspect(node).engine().registry().for_each_connected([&](const plexus::node_id &, auto &s) { found = found || s.status().peer_identity() == id; });
     return found;
 }
 

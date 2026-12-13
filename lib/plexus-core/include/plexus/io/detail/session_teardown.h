@@ -64,8 +64,8 @@ public:
         m_lifecycle.torn_down   = true;
         m_lifecycle.timer.cancel();
         m_lifecycle.waits.close();
-        m_messages.detach_all(m_session.msg_peer());
-        m_procedures.detach_all(m_session.rpc_peer());
+        m_messages.detach_all(m_session.status().msg_peer());
+        m_procedures.detach_all(m_session.status().rpc_peer());
         m_lifecycle.peer_session_id          = 0;
         m_lifecycle.forwarders_installed     = false;
         m_lifecycle.ready_latched_this_cycle = false;
@@ -91,8 +91,8 @@ public:
     // The close waits one handshake window, within which the remote demotes its own end, so it never crosses the remote's survivor completion.
     void demote_loser()
     {
-        m_messages.detach_all(m_session.msg_peer());
-        m_procedures.detach_all(m_session.rpc_peer());
+        m_messages.detach_all(m_session.status().msg_peer());
+        m_procedures.detach_all(m_session.status().rpc_peer());
         m_lifecycle.forwarders_installed = false;
         m_lifecycle.quiet_teardown       = true;
         m_subscribes.reset();

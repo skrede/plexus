@@ -26,7 +26,7 @@ TEST_CASE("unix reconnect: a cold-start dial to a missing socket re-dials until 
         h.transport.listen({"unix", h.sock.path});
         h.pump_until([&] { return h.both_complete(); });
         REQUIRE(h.both_complete());
-        REQUIRE(h.requester->session_id() != 0);
+        REQUIRE(h.requester->status().session_id() != 0);
         ++proven;
     }
     REQUIRE(proven == k_iterations);

@@ -176,7 +176,7 @@ struct route_net
         a.note_peer(id_b, ep_b);
         drive();
         REQUIRE(a.is_connected(id_b));
-        REQUIRE(a.messages().attach(a.session_for(id_b)->msg_peer(), topic));
+        REQUIRE(a.messages().attach(a.session_for(id_b)->status().msg_peer(), topic));
         rewire_fanout(topic);
     }
 
@@ -189,8 +189,8 @@ struct route_net
         auto *b_inbound = b_live_inbound();
         REQUIRE(a_to_b != nullptr);
         REQUIRE(b_inbound != nullptr);
-        REQUIRE(a.messages().admission().attach_for_fanout(a_to_b->msg_peer(), topic));
-        REQUIRE(b.messages().admission().attach_for_fanout(b_inbound->msg_peer(), topic));
+        REQUIRE(a.messages().admission().attach_for_fanout(a_to_b->status().msg_peer(), topic));
+        REQUIRE(b.messages().admission().attach_for_fanout(b_inbound->status().msg_peer(), topic));
         drive();
     }
 
@@ -199,7 +199,7 @@ struct route_net
     {
         auto *b_inbound = b_live_inbound();
         REQUIRE(b_inbound != nullptr);
-        b.messages().publisher().publish(topic, as_bytes(payload), b_inbound->session_id());
+        b.messages().publisher().publish(topic, as_bytes(payload), b_inbound->status().session_id());
         drive();
     }
 };
@@ -265,14 +265,14 @@ TEST_CASE("shared receive route: the route survives a forced reconnect rebuild w
     // the registry on the rebuild, must STILL deliver with NO re-install.
     for(int r = 0; r < k_reconnects; ++r)
     {
-        const auto epoch_before = net.a.session_for(net.id_b)->session_id();
+        const auto epoch_before = net.a.session_for(net.id_b)->status().session_id();
 
         net.a.registry().driver_for(net.id_b).on_channel_dropped();
         manual_clock::advance(std::chrono::milliseconds(10001));
         net.ex.drain();
 
         REQUIRE(net.a.is_connected(net.id_b));
-        REQUIRE(net.a.session_for(net.id_b)->session_id() != epoch_before);
+        REQUIRE(net.a.session_for(net.id_b)->status().session_id() != epoch_before);
 
         // Re-wire the producer-side fanout for the freshly rebuilt slot (the fanout
         // attachment is per-session demand, NOT the route under test), then publish.

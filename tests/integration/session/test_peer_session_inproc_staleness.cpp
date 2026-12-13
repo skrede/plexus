@@ -44,28 +44,28 @@ TEST_CASE("inproc peer_session: the data-path staleness gate FIRES - a mismatche
     {
         session_link l;
         l.drive();
-        REQUIRE(l.resp_messages.attach(l.responder->msg_peer(), "topic"));
-        REQUIRE(l.req_messages.admission().attach_for_fanout(l.requester->msg_peer(), "topic"));
+        REQUIRE(l.resp_messages.attach(l.responder->status().msg_peer(), "topic"));
+        REQUIRE(l.req_messages.admission().attach_for_fanout(l.requester->status().msg_peer(), "topic"));
         l.drive();
 
         // A real publish latches the requester's epoch on the responder.
-        l.req_messages.publisher().publish("topic", as_bytes(good), l.requester->session_id());
+        l.req_messages.publisher().publish("topic", as_bytes(good), l.requester->status().session_id());
         l.drive();
         REQUIRE(l.resp_received.size() == 1);
-        const auto latched = l.responder->peer_session_id();
-        REQUIRE(latched == l.requester->session_id());
+        const auto latched = l.responder->status().peer_session_id();
+        REQUIRE(latched == l.requester->status().session_id());
 
         // A frame for the SAME topic carrying a DIFFERENT non-zero epoch is dropped:
         // the sink does not grow.
         const std::uint8_t stale_epoch = static_cast<std::uint8_t>(latched == 200 ? 199 : 200);
         auto stale_frame               = make_data_frame(stale, stale_epoch);
-        l.responder->on_receive(stale_frame);
+        l.responder->intake().receive(stale_frame);
         l.drive();
         REQUIRE(l.resp_received.size() == 1); // DROPPED, not delivered
 
         // A frame carrying the latched epoch IS delivered.
         auto fresh_frame = make_data_frame(good, latched);
-        l.responder->on_receive(fresh_frame);
+        l.responder->intake().receive(fresh_frame);
         l.drive();
         REQUIRE(l.resp_received.size() == 2);
         REQUIRE(l.resp_received[1] == good);
@@ -90,23 +90,23 @@ TEST_CASE("inproc peer_session: the staleness gate distinguishes epochs beyond t
     {
         session_link l;
         l.drive();
-        REQUIRE(l.resp_messages.attach(l.responder->msg_peer(), "topic"));
-        REQUIRE(l.req_messages.admission().attach_for_fanout(l.requester->msg_peer(), "topic"));
+        REQUIRE(l.resp_messages.attach(l.responder->status().msg_peer(), "topic"));
+        REQUIRE(l.req_messages.admission().attach_for_fanout(l.requester->status().msg_peer(), "topic"));
         l.drive();
 
         // A framed data frame carrying epoch 257 latches the FULL u64 epoch — not 1.
-        l.responder->on_receive(make_data_frame("first", latched_epoch));
+        l.responder->intake().receive(make_data_frame("first", latched_epoch));
         l.drive();
         REQUIRE(l.resp_received.size() == 1);
-        REQUIRE(l.responder->peer_session_id() == latched_epoch);
+        REQUIRE(l.responder->status().peer_session_id() == latched_epoch);
 
         // A straggler carrying the aliasing epoch (1) is a DIFFERENT session: dropped.
-        l.responder->on_receive(make_data_frame("aliasing", aliasing_epoch));
+        l.responder->intake().receive(make_data_frame("aliasing", aliasing_epoch));
         l.drive();
         REQUIRE(l.resp_received.size() == 1); // DROPPED — no u8 collision
 
         // The latched epoch still delivers.
-        l.responder->on_receive(make_data_frame("same", latched_epoch));
+        l.responder->intake().receive(make_data_frame("same", latched_epoch));
         l.drive();
         REQUIRE(l.resp_received.size() == 2);
         REQUIRE(l.resp_received[1] == "same");

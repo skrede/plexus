@@ -52,7 +52,7 @@ public:
     void for_each_connected(Fn &&fn)
     {
         for(auto &[id, slot] : m_slots)
-            if(slot->session() && slot->session()->is_complete())
+            if(slot->session() && slot->session()->status().is_complete())
                 fn(id, *slot->session());
     }
 
@@ -179,7 +179,7 @@ private:
         const auto waits = [&key](const auto &entry)
         {
             const auto &s = *entry.second;
-            return entry.first != key && s.record().peer_id == key && s.session() && s.session()->is_complete();
+            return entry.first != key && s.record().peer_id == key && s.session() && s.session()->status().is_complete();
         };
         auto waiting = std::ranges::find_if(m_slots, waits);
         if(waiting != m_slots.end() && !m_slots.contains(key))

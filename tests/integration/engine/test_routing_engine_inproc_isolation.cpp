@@ -23,17 +23,17 @@ TEST_CASE("inproc routing: a published message resolves to its own engine's rece
     // session is the one B holds with a complete handshake.
     auto *b_inbound = net.b.session_for(net.id_a);
     REQUIRE(b_inbound != nullptr);
-    REQUIRE(b_inbound->is_complete());
+    REQUIRE(b_inbound->status().is_complete());
 
     std::vector<std::string> b_received;
     plexus::testing::inspect(*b_inbound).hooks().on_message([&](std::string_view, std::span<const std::byte> d) { b_received.emplace_back(to_string(d)); });
 
     // B subscribes to A's topic, A admits B and publishes. The message resolves through
     // B's OWN node-shared forwarder to B's sink.
-    REQUIRE(net.b.messages().attach(b_inbound->msg_peer(), "topic"));
-    REQUIRE(net.a.messages().admission().attach_for_fanout(a_to_b->msg_peer(), "topic"));
+    REQUIRE(net.b.messages().attach(b_inbound->status().msg_peer(), "topic"));
+    REQUIRE(net.a.messages().admission().attach_for_fanout(a_to_b->status().msg_peer(), "topic"));
     net.drive();
-    net.a.messages().publisher().publish("topic", as_bytes(std::string{"hello-b"}), a_to_b->session_id());
+    net.a.messages().publisher().publish("topic", as_bytes(std::string{"hello-b"}), a_to_b->status().session_id());
     net.drive();
 
     REQUIRE(b_received.size() == 1);
@@ -105,7 +105,7 @@ TEST_CASE("inproc routing: a single slot's channel drop re-dials only that slot;
 
         const auto b_before = a.attempt_count(id_b);
         const auto c_before = a.attempt_count(id_c);
-        const auto b_epoch  = a.session_for(id_b)->session_id();
+        const auto b_epoch  = a.session_for(id_b)->status().session_id();
 
         // Drop ONLY slot B's channel: its driver re-dials. Slot C is untouched.
         a.registry().driver_for(id_b).on_channel_dropped();
@@ -116,7 +116,7 @@ TEST_CASE("inproc routing: a single slot's channel drop re-dials only that slot;
         manual_clock::advance(std::chrono::milliseconds(10001));
         ex.drain();
         REQUIRE(a.is_connected(id_b));
-        REQUIRE(a.session_for(id_b)->session_id() != b_epoch);
+        REQUIRE(a.session_for(id_b)->status().session_id() != b_epoch);
         REQUIRE(a.is_connected(id_c)); // C never disturbed
         ++proven;
     }

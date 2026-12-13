@@ -124,7 +124,7 @@ struct accepted_session
         session.emplace(ctx, executor, responder_cfg(secured ? &policy : nullptr), std::chrono::seconds(1), messages, procedures, true, logger);
         if(secured)
             secure();
-        session->set_subscribe_retry(io::subscribe_retry_options{});
+        session->subscribes().configure(io::subscribe_retry_options{});
         plexus::testing::inspect(*session).hooks().on_lifecycle([this](const io::lifecycle_event &e) { edges.push_back(e.edge); });
         plexus::testing::inspect(*session).hooks().on_admit_complete([this](const node_id &, io::peer_kind) { return asked++ == 0 ? first : true; });
         session->start();
@@ -137,20 +137,20 @@ struct accepted_session
             std::ranges::fill(out, std::byte{0x5a});
             return true;
         };
-        session->set_security_seam(&seam);
-        session->set_attach_entropy(
+        session->negotiator().set_security_seam(&seam);
+        session->negotiator().set_attach_entropy(
                 [](std::span<std::byte> out)
                 {
                     std::ranges::fill(out, std::byte{0x33});
                     return true;
                 });
-        session->set_attach_prover(io::security::attach_prover{held_key(), constant_mac()});
-        session->on_install_security([](const io::security_negotiation &) { return true; });
+        session->negotiator().set_attach_prover(io::security::attach_prover{held_key(), constant_mac()});
+        session->negotiator().on_install_security([](const io::security_negotiation &) { return true; });
     }
 
     void claim(bool secured)
     {
-        session->inject_receive(attach_request(secured));
+        session->intake().receive(attach_request(secured));
     }
 
     void queue_expiry()

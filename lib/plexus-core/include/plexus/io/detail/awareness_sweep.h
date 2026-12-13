@@ -74,7 +74,7 @@ public:
         const bool stalled = now - m_last_emit_ns >= static_cast<std::uint64_t>(timeout.count());
         if(now - m_last_emit_ns >= interval)
         {
-            m_registry.for_each_connected([](const node_id &, session_type &s) { s.emit_heartbeat(); });
+            m_registry.for_each_connected([](const node_id &, session_type &s) { s.sender().emit_heartbeat(); });
             m_relay.reassert();
             m_last_emit_ns = now;
         }
@@ -147,7 +147,7 @@ private:
         m_registry.for_each_connected(
                 [&](const node_id &id, const session_type &s)
                 {
-                    if(s.silent(engine_internal_t{}, timeout))
+                    if(s.lifecycle(engine_internal_t{}).silent(engine_internal_t{}, timeout))
                         stale.push_back(id);
                 });
         for(const node_id &id : stale)

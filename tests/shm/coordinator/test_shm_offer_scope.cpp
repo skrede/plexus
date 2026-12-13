@@ -55,7 +55,7 @@ bool switches_on_next_publish(co_host_node &publisher, const co_host_node &subsc
     auto &engine           = plexus::testing::inspect(publisher.node).engine();
     const std::string name = plexus::io::node_name_of(subscriber.node.id());
     const auto *session    = engine.registry().directory().session_for_name(name);
-    return session != nullptr && engine.coordinator().companion_for(name, fqn, 0).lane != nullptr && session->msg_peer().channel.backpressured() == 0;
+    return session != nullptr && engine.coordinator().companion_for(name, fqn, 0).lane != nullptr && session->status().msg_peer().channel.backpressured() == 0;
 }
 
 std::vector<std::uint32_t> first_indices(std::uint32_t count)

@@ -190,7 +190,7 @@ void observe(session &s, std::vector<security_event> &security, std::vector<life
     plexus::testing::inspect(s).hooks().on_security([&security](const security_event &ev) { security.push_back(ev); });
     plexus::testing::inspect(s).hooks().on_lifecycle([&lifecycle](const lifecycle_event &ev) { lifecycle.push_back(ev); });
     if(install)
-        s.on_install_security(
+        s.negotiator().on_install_security(
                 [&installs](const security_negotiation &)
                 {
                     ++installs;
@@ -263,7 +263,7 @@ private:
         resp_ctx.node_name = "requester-node";
         resp_ctx.peer_id   = make_cfg(0x02).self_id;
         responder.emplace(resp_ctx, ex, make_cfg(0x01, policy), timeout, resp_messages, resp_procedures, true, sink);
-        responder->set_security_seam(&resp_seam);
+        responder->negotiator().set_security_seam(&resp_seam);
         observe(*responder, resp_security, resp_lifecycle, resp_installs, install);
         responder->start();
     }
@@ -274,7 +274,7 @@ private:
         req_ctx.node_name = "responder-node";
         req_ctx.peer_id   = make_cfg(0x01).self_id;
         requester.emplace(req_ctx, ex, make_cfg(0x02, policy), timeout, req_messages, req_procedures, false, sink);
-        requester->set_security_seam(&req_seam);
+        requester->negotiator().set_security_seam(&req_seam);
         observe(*requester, req_security, req_lifecycle, req_installs, install);
         requester->start();
     }
@@ -355,9 +355,9 @@ private:
         // in flight one) — accept_any on its on_request leg — and stamps ITS proof on
         // the response via the prover.
         responder.emplace(resp_ctx, ex, make_cfg(0x01, &m_accept_any), k_long_timeout, resp_messages, resp_procedures, true, sink);
-        responder->set_security_seam(&resp_seam);
-        responder->set_attach_entropy(std::move(rand));
-        responder->set_attach_prover(attach_prover{key, std::move(hmac)});
+        responder->negotiator().set_security_seam(&resp_seam);
+        responder->negotiator().set_attach_entropy(std::move(rand));
+        responder->negotiator().set_attach_prover(attach_prover{key, std::move(hmac)});
         observe(*responder, resp_security, resp_lifecycle, resp_installs, true);
         responder->start();
     }
@@ -369,8 +369,8 @@ private:
         req_ctx.peer_id   = make_cfg(0x01).self_id;
         m_dialer_policy.emplace(std::move(keystore), real_keyed_hmac());
         requester.emplace(req_ctx, ex, make_cfg(0x02, &*m_dialer_policy), k_long_timeout, req_messages, req_procedures, false, sink);
-        requester->set_security_seam(&req_seam);
-        requester->set_attach_entropy(std::move(rand));
+        requester->negotiator().set_security_seam(&req_seam);
+        requester->negotiator().set_attach_entropy(std::move(rand));
         observe(*requester, req_security, req_lifecycle, req_installs, true);
         requester->start();
     }
@@ -406,8 +406,8 @@ TEST_CASE("io.security_attach a null policy proceeds with no security event (acc
     session_link l{nullptr, nullptr, /*secured=*/false};
     l.drive();
 
-    REQUIRE(l.requester->is_complete());
-    REQUIRE(l.responder->is_complete());
+    REQUIRE(l.requester->status().is_complete());
+    REQUIRE(l.responder->status().is_complete());
     REQUIRE(l.req_security.empty());
     REQUIRE(l.resp_security.empty());
     REQUIRE(l.req_installs == 0);
@@ -427,7 +427,7 @@ TEST_CASE("io.security_attach an unauthorized attach fires security_event(unauth
 
     REQUIRE(count_kind(l.resp_security, security_kind::unauthorized_attach) == 1);
     REQUIRE(count_rejected(l.resp_lifecycle, handshake_outcome::reject_unauthorized) == 1);
-    REQUIRE_FALSE(l.responder->is_complete());
+    REQUIRE_FALSE(l.responder->status().is_complete());
 }
 
 TEST_CASE("io.security_attach an authorized secured attach installs the AEAD decorator once, no "
@@ -439,8 +439,8 @@ TEST_CASE("io.security_attach an authorized secured attach installs the AEAD dec
     session_link l{&admit, &admit, /*secured=*/true};
     l.drive();
 
-    REQUIRE(l.requester->is_complete());
-    REQUIRE(l.responder->is_complete());
+    REQUIRE(l.requester->status().is_complete());
+    REQUIRE(l.responder->status().is_complete());
     // Both ends attached over a plaintext (inproc) network channel under an engaged seam
     // → the decorator install hook fired exactly once per side, with no refusal event.
     REQUIRE(l.req_installs == 1);
@@ -448,8 +448,8 @@ TEST_CASE("io.security_attach an authorized secured attach installs the AEAD dec
     REQUIRE(l.req_security.empty());
     REQUIRE(l.resp_security.empty());
     // The authenticated host identity latches from the verified facts (never a wire claim).
-    REQUIRE(l.requester->authenticated_host_identity().has_value());
-    REQUIRE(l.responder->authenticated_host_identity().has_value());
+    REQUIRE(l.requester->negotiator().authenticated_host_identity().has_value());
+    REQUIRE(l.responder->negotiator().authenticated_host_identity().has_value());
 }
 
 TEST_CASE("io.security_attach a secured STREAM with no install hook is refused fail-closed, never "
@@ -465,8 +465,8 @@ TEST_CASE("io.security_attach a secured STREAM with no install hook is refused f
     session_link l{&admit, &admit, /*secured=*/true, /*wire_install=*/false};
     l.drive();
 
-    REQUIRE_FALSE(l.requester->is_complete());
-    REQUIRE_FALSE(l.responder->is_complete());
+    REQUIRE_FALSE(l.requester->status().is_complete());
+    REQUIRE_FALSE(l.responder->status().is_complete());
     REQUIRE(count_kind(l.req_security, security_kind::posture_mismatch) == 1);
     REQUIRE(count_kind(l.resp_security, security_kind::posture_mismatch) == 1);
     REQUIRE(count_rejected(l.req_lifecycle, handshake_outcome::reject_unauthorized) == 1);
@@ -483,7 +483,7 @@ TEST_CASE("io.security_attach a stream tamper (the channel's on_protocol_close o
     admit.admit = true;
     session_link l{&admit, &admit, /*secured=*/true};
     l.drive();
-    REQUIRE(l.requester->is_complete());
+    REQUIRE(l.requester->status().is_complete());
 
     // Simulate the installed decorator's tamper teardown: the channel surfaces
     // on_protocol_close (a bad AEAD tag on an ordered stream). The secured session fires
@@ -552,17 +552,17 @@ TEST_CASE("io.security_attach an auth-only + datagram configuration is refused (
     // A bootstrap responder so a single request completes the attach; the secured seam
     // is engaged but NO install hook is wired — the auth-only datagram configuration.
     session responder{ctx, ex, make_cfg(0x08, &admit), k_long_timeout, messages, procedures, true, sink};
-    responder.set_security_seam(&seam);
+    responder.negotiator().set_security_seam(&seam);
     plexus::testing::inspect(responder).hooks().on_security([&](const security_event &ev) { security.push_back(ev); });
     plexus::testing::inspect(responder).hooks().on_lifecycle([&](const lifecycle_event &ev) { lifecycle.push_back(ev); });
     responder.start();
 
-    responder.on_receive(matched_request(0x07));
+    responder.intake().receive(matched_request(0x07));
     ex.drain();
 
     REQUIRE(count_kind(security, security_kind::posture_mismatch) == 1);
     REQUIRE(count_rejected(lifecycle, handshake_outcome::reject_unauthorized) == 1);
-    REQUIRE_FALSE(responder.is_complete()); // fail-closed: no silent plaintext fallback
+    REQUIRE_FALSE(responder.status().is_complete()); // fail-closed: no silent plaintext fallback
 }
 
 TEST_CASE("io.security_attach the registry threads the install hook in production so a secured "
@@ -618,17 +618,17 @@ TEST_CASE("io.security_attach the registry threads the install hook in productio
     session *responder = reg.directory().session_for(inbound);
     REQUIRE(responder != nullptr);
 
-    responder->on_receive(matched_request(0x07));
+    responder->intake().receive(matched_request(0x07));
     ex.drain();
-    REQUIRE_FALSE(responder->is_complete());
-    responder->on_receive(heartbeat_frame());
+    REQUIRE_FALSE(responder->status().is_complete());
+    responder->intake().receive(heartbeat_frame());
     ex.drain();
 
-    REQUIRE(responder->is_complete());
+    REQUIRE(responder->status().is_complete());
     // The decorator install fired through the registry-threaded hook (no manual
     // on_install_security in this rig) exactly once on the secured stream accept.
     REQUIRE(installs == 1);
-    REQUIRE(responder->authenticated_host_identity().has_value());
+    REQUIRE(responder->negotiator().authenticated_host_identity().has_value());
 }
 
 TEST_CASE("io.security_attach the REAL psk_keystore_policy admits a matching-key attach end to end", "[io][security_attach]")
@@ -641,12 +641,12 @@ TEST_CASE("io.security_attach the REAL psk_keystore_policy admits a matching-key
     psk_link l{/*dialer_keystore=*/{key}, /*responder_key=*/key};
     l.drive();
 
-    REQUIRE(l.requester->is_complete());
-    REQUIRE(l.responder->is_complete());
+    REQUIRE(l.requester->status().is_complete());
+    REQUIRE(l.responder->status().is_complete());
     // The decision ran on the real policy over a real wire proof — admitted, identity
     // latched, the install hook fired once per side, and no refusal event.
-    REQUIRE(l.requester->authenticated_host_identity().has_value());
-    REQUIRE(l.responder->authenticated_host_identity().has_value());
+    REQUIRE(l.requester->negotiator().authenticated_host_identity().has_value());
+    REQUIRE(l.responder->negotiator().authenticated_host_identity().has_value());
     REQUIRE(l.req_installs == 1);
     REQUIRE(l.resp_installs == 1);
     REQUIRE(l.req_security.empty());
@@ -671,7 +671,7 @@ TEST_CASE("io.security_attach the REAL psk_keystore_policy refuses a wrong-key a
     // policy's, not a double's.
     REQUIRE(count_kind(l.req_security, security_kind::downgrade_refused) == 1);
     REQUIRE(count_rejected(l.req_lifecycle, handshake_outcome::reject_unauthorized) == 1);
-    REQUIRE_FALSE(l.requester->is_complete());
+    REQUIRE_FALSE(l.requester->status().is_complete());
 }
 
 TEST_CASE("io.security_attach the REAL psk_keystore_policy refuses a removed-key attach end to end", "[io][security_attach]")
@@ -689,7 +689,7 @@ TEST_CASE("io.security_attach the REAL psk_keystore_policy refuses a removed-key
     // lifecycle edge (same classification as the wrong-key path).
     REQUIRE(count_kind(l.req_security, security_kind::downgrade_refused) == 1);
     REQUIRE(count_rejected(l.req_lifecycle, handshake_outcome::reject_unauthorized) == 1);
-    REQUIRE_FALSE(l.requester->is_complete());
+    REQUIRE_FALSE(l.requester->status().is_complete());
 }
 
 TEST_CASE("io.security_attach a responder whose entropy fails refuses the attach locally and never completes", "[io][security_attach]")
@@ -699,12 +699,12 @@ TEST_CASE("io.security_attach a responder whose entropy fails refuses the attach
     psk_link l{/*dialer_keystore=*/{key}, /*responder_key=*/key, /*responder_rand=*/failing_rand()};
     l.drive();
 
-    REQUIRE_FALSE(l.responder->is_complete());
+    REQUIRE_FALSE(l.responder->status().is_complete());
     REQUIRE_FALSE(saw_edge(l.resp_lifecycle, lifecycle_edge::connected));
     REQUIRE(count_rejected(l.resp_lifecycle, handshake_outcome::reject_unauthorized) == 1);
     REQUIRE(l.resp_installs == 0);
     REQUIRE(count_kind(l.resp_security, security_kind::local_crypto_failure) == 1);
-    REQUIRE_FALSE(l.requester->is_complete());
+    REQUIRE_FALSE(l.requester->status().is_complete());
 }
 
 TEST_CASE("io.security_attach a responder whose proof MAC fails refuses locally instead of sending a zero proof", "[io][security_attach]")
@@ -714,7 +714,7 @@ TEST_CASE("io.security_attach a responder whose proof MAC fails refuses locally 
     psk_link l{/*dialer_keystore=*/{key}, /*responder_key=*/key, /*responder_rand=*/counter_rand(0x0a), /*responder_hmac=*/failing_hmac()};
     l.drive();
 
-    REQUIRE_FALSE(l.responder->is_complete());
+    REQUIRE_FALSE(l.responder->status().is_complete());
     REQUIRE_FALSE(saw_edge(l.resp_lifecycle, lifecycle_edge::connected));
     REQUIRE(count_rejected(l.resp_lifecycle, handshake_outcome::reject_unauthorized) == 1);
     REQUIRE(l.resp_installs == 0);
@@ -730,7 +730,7 @@ TEST_CASE("io.security_attach a session whose transcript MAC fails refuses the a
     fail_transcript(l.resp_seam);
     l.drive();
 
-    REQUIRE_FALSE(l.responder->is_complete());
+    REQUIRE_FALSE(l.responder->status().is_complete());
     REQUIRE_FALSE(saw_edge(l.resp_lifecycle, lifecycle_edge::connected));
     REQUIRE(count_rejected(l.resp_lifecycle, handshake_outcome::reject_unauthorized) == 1);
     REQUIRE(l.resp_installs == 0);
@@ -744,12 +744,12 @@ TEST_CASE("io.security_attach a dialer whose entropy fails refuses locally befor
     psk_link l{/*dialer_keystore=*/{key}, /*responder_key=*/key, /*responder_rand=*/counter_rand(0x0a), /*responder_hmac=*/real_keyed_hmac(), /*dialer_rand=*/failing_rand()};
     l.drive();
 
-    REQUIRE_FALSE(l.requester->is_complete());
+    REQUIRE_FALSE(l.requester->status().is_complete());
     REQUIRE_FALSE(saw_edge(l.req_lifecycle, lifecycle_edge::connected));
     REQUIRE(count_rejected(l.req_lifecycle, handshake_outcome::reject_unauthorized) == 1);
     REQUIRE(l.req_installs == 0);
     REQUIRE(count_kind(l.req_security, security_kind::local_crypto_failure) == 1);
-    REQUIRE_FALSE(l.responder->is_complete());
+    REQUIRE_FALSE(l.responder->status().is_complete());
 }
 
 TEST_CASE("io.security_attach a dialer whose transcript MAC fails refuses locally instead of blaming the peer", "[io][security_attach]")
@@ -760,7 +760,7 @@ TEST_CASE("io.security_attach a dialer whose transcript MAC fails refuses locall
     fail_transcript(l.req_seam);
     l.drive();
 
-    REQUIRE_FALSE(l.requester->is_complete());
+    REQUIRE_FALSE(l.requester->status().is_complete());
     REQUIRE(count_rejected(l.req_lifecycle, handshake_outcome::reject_unauthorized) == 1);
     REQUIRE(l.req_installs == 0);
     REQUIRE(count_kind(l.req_security, security_kind::local_crypto_failure) == 1);

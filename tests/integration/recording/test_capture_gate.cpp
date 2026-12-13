@@ -218,7 +218,7 @@ struct capture_net
                     ++encode_calls;
                     return std::span<const std::byte>{reinterpret_cast<const std::byte *>(p.value.data()), p.value.size()};
                 },
-                b_inbound->session_id());
+                b_inbound->status().session_id());
         drive();
     }
 };

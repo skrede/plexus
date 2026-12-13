@@ -13,14 +13,14 @@ TEST_CASE("unix transport: a DIALED peer_session pair completes the handshake ov
     for(int iter = 0; iter < k_iterations; ++iter)
     {
         dial_unix_link l;
-        l.pump_until([&] { return l.requester && l.responder && l.requester->is_complete() && l.responder->is_complete(); });
+        l.pump_until([&] { return l.requester && l.responder && l.requester->status().is_complete() && l.responder->status().is_complete(); });
 
         REQUIRE(l.requester.has_value());
         REQUIRE(l.responder.has_value());
-        REQUIRE(l.requester->is_complete());
-        REQUIRE(l.responder->is_complete());
-        REQUIRE(l.requester->session_id() != 0);
-        REQUIRE(l.responder->session_id() != 0);
+        REQUIRE(l.requester->status().is_complete());
+        REQUIRE(l.responder->status().is_complete());
+        REQUIRE(l.requester->status().session_id() != 0);
+        REQUIRE(l.responder->status().session_id() != 0);
         ++completed;
     }
     REQUIRE(completed == k_iterations);

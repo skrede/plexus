@@ -145,14 +145,14 @@ TEST_CASE("asio transport: a DIALED peer_session pair completes the handshake ov
     for(int iter = 0; iter < k_iterations; ++iter)
     {
         dial_tcp_link l;
-        l.pump_until([&] { return l.requester && l.responder && l.requester->is_complete() && l.responder->is_complete(); });
+        l.pump_until([&] { return l.requester && l.responder && l.requester->status().is_complete() && l.responder->status().is_complete(); });
 
         REQUIRE(l.requester.has_value());
         REQUIRE(l.responder.has_value());
-        REQUIRE(l.requester->is_complete());
-        REQUIRE(l.responder->is_complete());
-        REQUIRE(l.requester->session_id() != 0);
-        REQUIRE(l.responder->session_id() != 0);
+        REQUIRE(l.requester->status().is_complete());
+        REQUIRE(l.responder->status().is_complete());
+        REQUIRE(l.requester->status().session_id() != 0);
+        REQUIRE(l.responder->status().session_id() != 0);
         ++completed;
     }
     REQUIRE(completed == k_iterations);
@@ -168,19 +168,19 @@ TEST_CASE("asio transport: a real published message carrying the minted epoch fl
     for(int iter = 0; iter < k_iterations; ++iter)
     {
         dial_tcp_link l;
-        l.pump_until([&] { return l.requester && l.responder && l.requester->is_complete() && l.responder->is_complete(); });
-        REQUIRE(l.requester->is_complete());
-        REQUIRE(l.responder->is_complete());
+        l.pump_until([&] { return l.requester && l.responder && l.requester->status().is_complete() && l.responder->status().is_complete(); });
+        REQUIRE(l.requester->status().is_complete());
+        REQUIRE(l.responder->status().is_complete());
 
-        REQUIRE(l.resp_messages.attach(l.responder->msg_peer(), "topic"));
-        REQUIRE(l.req_messages.admission().attach_for_fanout(l.requester->msg_peer(), "topic"));
+        REQUIRE(l.resp_messages.attach(l.responder->status().msg_peer(), "topic"));
+        REQUIRE(l.req_messages.admission().attach_for_fanout(l.requester->status().msg_peer(), "topic"));
         l.settle(); // drain the subscribe handshake
-        l.req_messages.publisher().publish("topic", as_bytes(payload), l.requester->session_id());
+        l.req_messages.publisher().publish("topic", as_bytes(payload), l.requester->status().session_id());
 
         l.pump_until([&] { return !l.resp_received.empty(); });
         REQUIRE(l.resp_received.size() == 1);
         REQUIRE(l.resp_received[0] == payload);
-        REQUIRE(l.responder->peer_session_id() == l.requester->session_id());
+        REQUIRE(l.responder->status().peer_session_id() == l.requester->status().session_id());
         ++delivered;
     }
     REQUIRE(delivered == k_iterations);

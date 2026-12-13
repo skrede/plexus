@@ -92,7 +92,7 @@ TEST_CASE("session gate object lane: an object before completion is not routed",
     send_object(f, held);
 
     check_refused(probe, held);
-    CHECK_FALSE(f.subject->is_complete());
+    CHECK_FALSE(f.subject->status().is_complete());
 }
 
 TEST_CASE("session gate object lane: an object after teardown is not routed", "[integration][session_gate]")
@@ -107,13 +107,13 @@ TEST_CASE("session gate object lane: an object after teardown is not routed", "[
     hand_object(f, held);
 
     check_refused(probe, held);
-    CHECK_FALSE(f.subject->is_complete());
+    CHECK_FALSE(f.subject->status().is_complete());
 }
 
 TEST_CASE("session gate object lane: an object on an established session is routed", "[integration][session_gate]")
 {
     established_acceptor f;
-    REQUIRE(f.subject->is_complete());
+    REQUIRE(f.subject->status().is_complete());
     object_probe probe;
     watch(f, probe);
     counted_slot held{};

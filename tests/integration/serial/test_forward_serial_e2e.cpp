@@ -58,8 +58,8 @@ std::uint64_t session_epoch(relay_node &n, const node_id &proven)
     plexus::testing::inspect(n).engine().registry().for_each_connected(
             [&](const node_id &, auto &s)
             {
-                if(s.peer_identity() == proven)
-                    epoch = s.session_id();
+                if(s.status().peer_identity() == proven)
+                    epoch = s.status().session_id();
             });
     return epoch;
 }

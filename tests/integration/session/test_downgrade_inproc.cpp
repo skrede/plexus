@@ -177,10 +177,10 @@ struct session_link
                     resp_ctx.node_name = "requester-node";
                     resp_ctx.peer_id   = make_cfg(0x02, nullptr).self_id;
                     responder.emplace(resp_ctx, ex, make_cfg(0x01, resp_policy), k_long_timeout, resp_messages, resp_procedures, true, sink);
-                    responder->set_security_seam(&resp_seam);
+                    responder->negotiator().set_security_seam(&resp_seam);
                     plexus::testing::inspect(*responder).hooks().on_security([this](const security_event &ev) { resp_security.push_back(ev); });
                     plexus::testing::inspect(*responder).hooks().on_lifecycle([this](const lifecycle_event &ev) { resp_lifecycle.push_back(ev); });
-                    responder->on_install_security([](const security_negotiation &) { return true; });
+                    responder->negotiator().on_install_security([](const security_negotiation &) { return true; });
                     responder->start();
                 });
         transport.on_dialed(
@@ -190,10 +190,10 @@ struct session_link
                     req_ctx.node_name = "responder-node";
                     req_ctx.peer_id   = make_cfg(0x01, nullptr).self_id;
                     requester.emplace(req_ctx, ex, make_cfg(0x02, req_policy), k_long_timeout, req_messages, req_procedures, false, sink);
-                    requester->set_security_seam(&req_seam);
+                    requester->negotiator().set_security_seam(&req_seam);
                     plexus::testing::inspect(*requester).hooks().on_security([this](const security_event &ev) { req_security.push_back(ev); });
                     plexus::testing::inspect(*requester).hooks().on_lifecycle([this](const lifecycle_event &ev) { req_lifecycle.push_back(ev); });
-                    requester->on_install_security([](const security_negotiation &) { return true; });
+                    requester->negotiator().on_install_security([](const security_negotiation &) { return true; });
                     requester->start();
                 });
         transport.listen({"inproc", "svc"});
@@ -219,7 +219,7 @@ TEST_CASE("downgrade: a forced cipher/version downgrade is refused with downgrad
 
     REQUIRE(count_kind(l.req_security, security_kind::downgrade_refused) == 1);
     REQUIRE(count_rejected(l.req_lifecycle) == 1);
-    REQUIRE_FALSE(l.requester->is_complete());
+    REQUIRE_FALSE(l.requester->status().is_complete());
 }
 
 TEST_CASE("downgrade: a forced cipher/version downgrade is refused with downgrade_refused, "
@@ -233,7 +233,7 @@ TEST_CASE("downgrade: a forced cipher/version downgrade is refused with downgrad
 
     REQUIRE(count_kind(l.resp_security, security_kind::downgrade_refused) == 1);
     REQUIRE(count_rejected(l.resp_lifecycle) == 1);
-    REQUIRE_FALSE(l.responder->is_complete());
+    REQUIRE_FALSE(l.responder->status().is_complete());
 }
 
 TEST_CASE("downgrade: an honest secured-vs-secured pair completes with NO posture event", "[integration][downgrade]")
@@ -243,8 +243,8 @@ TEST_CASE("downgrade: an honest secured-vs-secured pair completes with NO postur
     session_link l{&req_pol, &resp_pol, honest_seam(), honest_seam()};
     l.drive();
 
-    REQUIRE(l.requester->is_complete());
-    REQUIRE(l.responder->is_complete());
+    REQUIRE(l.requester->status().is_complete());
+    REQUIRE(l.responder->status().is_complete());
     REQUIRE(count_kind(l.req_security, security_kind::posture_mismatch) == 0);
     REQUIRE(count_kind(l.resp_security, security_kind::posture_mismatch) == 0);
 }
@@ -264,8 +264,8 @@ TEST_CASE("downgrade: a secured-vs-plain posture mismatch is refused with postur
         session_link l{&req_pol, nullptr, honest_seam(), security_seam{}};
         l.drive();
         REQUIRE(count_kind(l.resp_security, security_kind::posture_mismatch) == 1);
-        REQUIRE_FALSE(l.responder->is_complete());
-        REQUIRE_FALSE(l.requester->is_complete());
+        REQUIRE_FALSE(l.responder->status().is_complete());
+        REQUIRE_FALSE(l.requester->status().is_complete());
     }
 
     SECTION("a plain dialer meets a secured accepter")
@@ -273,7 +273,7 @@ TEST_CASE("downgrade: a secured-vs-plain posture mismatch is refused with postur
         session_link l{nullptr, &resp_pol, security_seam{}, honest_seam()};
         l.drive();
         REQUIRE(count_kind(l.resp_security, security_kind::posture_mismatch) == 1);
-        REQUIRE_FALSE(l.responder->is_complete());
-        REQUIRE_FALSE(l.requester->is_complete());
+        REQUIRE_FALSE(l.responder->status().is_complete());
+        REQUIRE_FALSE(l.requester->status().is_complete());
     }
 }

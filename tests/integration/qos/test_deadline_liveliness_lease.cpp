@@ -25,7 +25,7 @@ TEST_CASE("deadline liveliness: a heartbeat refreshes the lease but not the dead
 
         // One data frame stamps the deadline; then ONLY heartbeats flow (the tick emits
         // them, B publishes no more data).
-        n.b.messages().publisher().publish("topic", as_bytes("d0"), b_to_a->session_id());
+        n.b.messages().publisher().publish("topic", as_bytes("d0"), b_to_a->status().session_id());
         n.drive();
 
         // Advance past the deadline (but under the lease): the data lapsed, but the

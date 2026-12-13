@@ -87,7 +87,7 @@ public:
             return m_events.report_malformed();
         if(!dispatch_forwarded_inner(*ff, *hdr))
             return m_events.report_malformed();
-        if(!m_session.is_complete())
+        if(!m_session.status().is_complete())
             return;
         refan_if_pubsub(*ff, *hdr);
     }
@@ -109,7 +109,7 @@ public:
         if(!uni)
             return;
         const std::vector<std::byte> header_on_inner = wire::encode_frame(hdr, body);
-        m_messages.hooks().originate_forwarded(uni->header.topic_hash, m_session.peer_identity(), header_on_inner, &m_channel);
+        m_messages.hooks().originate_forwarded(uni->header.topic_hash, m_session.status().peer_identity(), header_on_inner, &m_channel);
     }
 
 private:
@@ -158,7 +158,7 @@ private:
                     return true;
                 return m_delivery.deliver_relayed(hdr, body, ff.origin);
             case wire::msg_type::rpc_request:
-                return m_procedures.deliver_request(m_session.rpc_peer(), body, m_session.session_id(), &ff.origin);
+                return m_procedures.deliver_request(m_session.status().rpc_peer(), body, m_session.status().session_id(), &ff.origin);
             case wire::msg_type::rpc_response:
                 return m_procedures.deliver_forwarded_response(ff.origin, body);
             default:

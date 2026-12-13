@@ -82,7 +82,7 @@ struct teardown_acceptor : established_acceptor
 
     void check_torn_down() const
     {
-        CHECK_FALSE(subject->is_complete());
+        CHECK_FALSE(subject->status().is_complete());
         CHECK(saw(lifecycle_edge::disconnected));
     }
 
@@ -98,7 +98,7 @@ struct teardown_acceptor : established_acceptor
 TEST_CASE("session teardown: a message callback that tears the session down stops the re-origination", "[integration][session_teardown]")
 {
     teardown_acceptor f;
-    REQUIRE(f.messages.attach(f.subject->msg_peer(), k_topic));
+    REQUIRE(f.messages.attach(f.subject->status().msg_peer(), k_topic));
     f.settle();
     f.messages.hooks().on_forward_refan([](auto &&...) {});
     f.messages.hooks().on_originate([&f](auto &&...) { ++f.originations; });
@@ -113,7 +113,7 @@ TEST_CASE("session teardown: a message callback that tears the session down stop
 TEST_CASE("session teardown: a message callback that tears the session down stops the forwarded re-fan", "[integration][session_teardown]")
 {
     teardown_acceptor f;
-    REQUIRE(f.messages.attach(f.subject->msg_peer(), k_topic));
+    REQUIRE(f.messages.attach(f.subject->status().msg_peer(), k_topic));
     f.settle();
     f.messages.hooks().on_forward_refan([&f](auto &&...) { ++f.refans; });
     f.tear_down_on_message();
@@ -164,7 +164,7 @@ TEST_CASE("session teardown: a companion hook that tears the session down leaves
     const std::uint32_t warns = f.sink.lines;
     f.subject->start();
     f.inject(handshake_request_frame());
-    REQUIRE(f.subject->is_complete());
+    REQUIRE(f.subject->status().is_complete());
     CHECK(f.count_since(restart, lifecycle_edge::ready) == 0);
 
     f.inject(subscribe_response_frame(wire::subscribe_status::subscribed));

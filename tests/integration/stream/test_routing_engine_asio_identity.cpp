@@ -47,8 +47,8 @@ TEST_CASE("routing over asio: one node dialing TWO peers near-simultaneously res
 
         // Each slot minted its OWN local epoch at handshake — a mis-correlation
         // would collapse the two slots onto one channel.
-        REQUIRE(a_to_b->session_id() != 0);
-        REQUIRE(a_to_c->session_id() != 0);
+        REQUIRE(a_to_b->status().session_id() != 0);
+        REQUIRE(a_to_c->status().session_id() != 0);
 
         // Per-slot sinks: B's bytes must reach the B-sink and C's the C-sink.
         std::vector<std::string> a_from_b, a_from_c;
@@ -67,8 +67,8 @@ TEST_CASE("routing over asio: one node dialing TWO peers near-simultaneously res
         // are redundant — settle to let the subscribe round-trips wire the fanout.
         settle(io);
 
-        b.eng.messages().publisher().publish("topic-b", as_bytes(from_b), b_in->session_id());
-        c.eng.messages().publisher().publish("topic-c", as_bytes(from_c), c_in->session_id());
+        b.eng.messages().publisher().publish("topic-b", as_bytes(from_b), b_in->status().session_id());
+        c.eng.messages().publisher().publish("topic-c", as_bytes(from_c), c_in->status().session_id());
         plexus::testing::pump_until(io, [&] { return !a_from_b.empty() && !a_from_c.empty(); }, k_pump_bound);
 
         // Each frame resolved to its OWN source-peer identity — no cross-attribution.
@@ -80,8 +80,8 @@ TEST_CASE("routing over asio: one node dialing TWO peers near-simultaneously res
         // The delivered frames latched each slot's PEER epoch to its own remote: A's
         // B-slot carries B's epoch and the C-slot carries C's. A mis-correlated
         // channel would latch the wrong peer's epoch (or collide both onto one).
-        REQUIRE(a_to_b->peer_session_id() == b_in->session_id());
-        REQUIRE(a_to_c->peer_session_id() == c_in->session_id());
+        REQUIRE(a_to_b->status().peer_session_id() == b_in->status().session_id());
+        REQUIRE(a_to_c->status().peer_session_id() == c_in->status().session_id());
         ++proven;
     }
     REQUIRE(proven == k_iterations);
@@ -151,8 +151,8 @@ TEST_CASE("routing over asio: a dial that completes OUT OF ORDER is correlated t
         // are redundant — settle to let the subscribe round-trips wire the fanout.
         settle(io);
 
-        b.eng.messages().publisher().publish("topic-b", as_bytes(from_b), b_in->session_id());
-        c.eng.messages().publisher().publish("topic-c", as_bytes(from_c), c_in->session_id());
+        b.eng.messages().publisher().publish("topic-b", as_bytes(from_b), b_in->status().session_id());
+        c.eng.messages().publisher().publish("topic-c", as_bytes(from_c), c_in->status().session_id());
         plexus::testing::pump_until(io, [&] { return !a_from_b.empty() && !a_from_c.empty(); }, k_pump_bound);
 
         // No cross-attribution: B's bytes reached the B-slot and C's the C-slot, and
@@ -162,8 +162,8 @@ TEST_CASE("routing over asio: a dial that completes OUT OF ORDER is correlated t
         REQUIRE(a_from_c.size() == 1);
         REQUIRE(a_from_b.front() == from_b);
         REQUIRE(a_from_c.front() == from_c);
-        REQUIRE(a_to_b->peer_session_id() == b_in->session_id());
-        REQUIRE(a_to_c->peer_session_id() == c_in->session_id());
+        REQUIRE(a_to_b->status().peer_session_id() == b_in->status().session_id());
+        REQUIRE(a_to_c->status().peer_session_id() == c_in->status().session_id());
         ++proven;
     }
     REQUIRE(proven == k_iterations);

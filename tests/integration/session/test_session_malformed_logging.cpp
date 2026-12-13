@@ -37,25 +37,25 @@ TEST_CASE("session malformed: an inner payload that fails to decode is counted",
     for(const wire::msg_type type : k_decoding_consumers)
     {
         established_acceptor f;
-        REQUIRE(f.subject->is_complete());
+        REQUIRE(f.subject->status().is_complete());
         INFO("msg_type " << static_cast<std::uint32_t>(type));
 
         f.inject(frame_of(type, {}));
 
         CHECK(f.fx.drops == std::vector{drop_cause::malformed});
-        CHECK(f.subject->is_complete());
+        CHECK(f.subject->status().is_complete());
     }
 }
 
 TEST_CASE("session malformed: a header that fails to decode is counted and closes the session", "[integration][session_malformed]")
 {
     established_acceptor f;
-    REQUIRE(f.subject->is_complete());
+    REQUIRE(f.subject->status().is_complete());
 
     f.inject(std::vector<std::byte>(wire::header_size, std::byte{0}));
 
     CHECK(f.fx.drops == std::vector{drop_cause::malformed});
-    CHECK_FALSE(f.subject->is_complete());
+    CHECK_FALSE(f.subject->status().is_complete());
 }
 
 TEST_CASE("session malformed: a flood inside one interval logs one line", "[integration][session_malformed]")

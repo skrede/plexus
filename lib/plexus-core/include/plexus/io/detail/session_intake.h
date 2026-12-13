@@ -89,7 +89,7 @@ public:
             return m_teardown.close_for_protocol_error(wire::close_cause::invalid_magic);
         }
         m_handshake.confirm_key();
-        switch(detail::classify(m_session.is_complete(), hdr->type))
+        switch(detail::classify(m_session.status().is_complete(), hdr->type))
         {
             case gate_verdict::unestablished:
                 return m_events.report_drop(drop_cause::unestablished);
@@ -144,7 +144,7 @@ private:
 
     void note_admitted(const wire::frame_header &hdr)
     {
-        if(!m_session.is_complete())
+        if(!m_session.status().is_complete())
             return;
         m_lifecycle.last_admitted = clock_type::now();
         if(hdr.session_id != 0 && m_lifecycle.peer_session_id == 0)

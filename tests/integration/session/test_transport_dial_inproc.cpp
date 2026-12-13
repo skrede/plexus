@@ -124,16 +124,16 @@ TEST_CASE("inproc transport: a DIALED peer_session pair completes the handshake 
 
         REQUIRE(l.requester.has_value());
         REQUIRE(l.responder.has_value());
-        REQUIRE(l.requester->is_complete());
-        REQUIRE(l.responder->is_complete());
-        REQUIRE(l.requester->session_id() != 0);
-        REQUIRE(l.responder->session_id() != 0);
+        REQUIRE(l.requester->status().is_complete());
+        REQUIRE(l.responder->status().is_complete());
+        REQUIRE(l.requester->status().session_id() != 0);
+        REQUIRE(l.responder->status().session_id() != 0);
         REQUIRE(!l.dial_refused);
 
         // A further drive does not re-mint or re-install (install-once latch).
-        const auto req_epoch = l.requester->session_id();
+        const auto req_epoch = l.requester->status().session_id();
         l.drive();
-        REQUIRE(l.requester->session_id() == req_epoch);
+        REQUIRE(l.requester->status().session_id() == req_epoch);
         ++completed;
     }
     REQUIRE(completed == k_iterations);

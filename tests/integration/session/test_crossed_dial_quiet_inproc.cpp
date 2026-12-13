@@ -52,7 +52,7 @@ node_side &subscriber_of(crossed_net &net, crossing order)
 bool open_and_idle(engine &e, const node_id &loser)
 {
     auto *s = e.session_for(loser);
-    return s != nullptr && !s->is_complete() && !s->pending().closing();
+    return s != nullptr && !s->status().is_complete() && !s->pending().closing();
 }
 
 bool closed(engine &e, const node_id &loser)

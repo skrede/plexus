@@ -40,7 +40,7 @@ public:
     bool is_connected(const node_id &id) const
     {
         auto it = m_slots.find(id);
-        return it != m_slots.end() && it->second->session().has_value() && it->second->session()->is_complete();
+        return it != m_slots.end() && it->second->session().has_value() && it->second->session()->status().is_complete();
     }
 
     bool is_dead(const node_id &id) const
@@ -65,8 +65,8 @@ public:
     {
         std::optional<bool> same;
         for(const auto &[id, slot] : m_slots)
-            if(slot->record().node_name == node_name && slot->session() && (!same || slot->session()->is_complete()))
-                same = slot->session()->same_host();
+            if(slot->record().node_name == node_name && slot->session() && (!same || slot->session()->status().is_complete()))
+                same = slot->session()->status().same_host();
         return same.value_or(false);
     }
 
@@ -82,7 +82,7 @@ public:
     {
         session_type *found = nullptr;
         for(auto &[id, slot] : m_slots)
-            if(slot->record().node_name == node_name && slot->session() && (found == nullptr || slot->session()->is_complete()))
+            if(slot->record().node_name == node_name && slot->session() && (found == nullptr || slot->session()->status().is_complete()))
                 found = &*slot->session();
         return found;
     }
@@ -92,7 +92,7 @@ public:
     bool any_session_for(const node_id &proven) const
     {
         bool found = false;
-        for_each_connected([&](const node_id &, session_type &s) { found = found || s.peer_identity() == proven; });
+        for_each_connected([&](const node_id &, session_type &s) { found = found || s.status().peer_identity() == proven; });
         return found;
     }
 
@@ -104,7 +104,7 @@ public:
         for_each_connected(
                 [&](const node_id &, session_type &s)
                 {
-                    if(s.peer_identity() == proven)
+                    if(s.status().peer_identity() == proven)
                         found = &s;
                 });
         return found;
@@ -114,14 +114,14 @@ public:
     session_type *live_session_for(const node_id &id)
     {
         session_type *s = session_for(id);
-        return s != nullptr && s->is_complete() ? s : session_by_identity(id);
+        return s != nullptr && s->status().is_complete() ? s : session_by_identity(id);
     }
 
     // Matched by label, not key: an accepted survivor waiting under a provisional key carries its label.
     bool carries_label(std::string_view node_name) const
     {
         bool found = false;
-        for_each_connected([&](const node_id &, session_type &s) { found = found || s.msg_peer().node_name == node_name; });
+        for_each_connected([&](const node_id &, session_type &s) { found = found || s.status().msg_peer().node_name == node_name; });
         return found;
     }
 
@@ -132,7 +132,7 @@ private:
     void for_each_connected(Fn &&fn) const
     {
         for(const auto &[id, slot] : m_slots)
-            if(slot->session() && slot->session()->is_complete())
+            if(slot->session() && slot->session()->status().is_complete())
                 fn(id, *slot->session());
     }
 };

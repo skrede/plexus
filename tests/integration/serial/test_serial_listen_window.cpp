@@ -37,10 +37,10 @@ TEST_CASE("serial listen: a link whose dialer has not spoken stays open past the
     settle(io, k_window * 3);
 
     CHECK(edges == 0);
-    CHECK_FALSE(responder.is_complete());
+    CHECK_FALSE(responder.status().is_complete());
 
     requester.start();
-    plexus::testing::pump_until(io, [&] { return requester.is_complete() && responder.is_complete(); }, k_pump_bound);
-    REQUIRE(requester.is_complete());
-    REQUIRE(responder.is_complete());
+    plexus::testing::pump_until(io, [&] { return requester.status().is_complete() && responder.status().is_complete(); }, k_pump_bound);
+    REQUIRE(requester.status().is_complete());
+    REQUIRE(responder.status().is_complete());
 }

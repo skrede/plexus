@@ -60,7 +60,7 @@ public:
         wire_object_route(hooks);
         wire_security();
         if(scheme_is_best_effort(m_state.record.channel->remote_endpoint().scheme))
-            m_state.session->set_subscribe_retry(m_build.subscribe_retry);
+            m_state.session->subscribes().configure(m_build.subscribe_retry);
         m_state.session->start();
     }
 
@@ -107,7 +107,7 @@ private:
                     if(build.on_stamp_seen)
                         build.on_stamp_seen(id);
                 });
-        m_state.session->set_declines_relay(m_build.declines_relay);
+        m_state.session->sender().set_declines_relay(m_build.declines_relay);
         hooks.on_decline_seen(
                 [&build = m_build](const node_id &id, bool declines)
                 {
@@ -156,14 +156,14 @@ private:
     {
         if(const security::attach_credentials *creds = m_build.credentials)
         {
-            m_state.session->set_attach_entropy(creds->make_entropy());
-            m_state.session->set_attach_prover(creds->make_prover());
+            m_state.session->negotiator().set_attach_entropy(creds->make_entropy());
+            m_state.session->negotiator().set_attach_prover(creds->make_prover());
         }
-        m_state.session->set_security_seam(&m_build.install_security);
+        m_state.session->negotiator().set_security_seam(&m_build.install_security);
         if(m_build.install_security_factory)
         {
             auto &lower = *m_state.record.channel;
-            m_state.session->on_install_security([&build = m_build, &lower](const security_negotiation &neg) { return build.install_security_factory(lower, neg); });
+            m_state.session->negotiator().on_install_security([&build = m_build, &lower](const security_negotiation &neg) { return build.install_security_factory(lower, neg); });
         }
     }
 };

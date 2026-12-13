@@ -172,7 +172,7 @@ TEST_CASE("asio stream channel: a FRAMING protocol-close does NOT re-dial while 
             h.write_raw(garbage);
             h.settle();
             REQUIRE(h.drops == 0);
-            REQUIRE(!h.peer->is_complete());
+            REQUIRE(!h.peer->status().is_complete());
         }
 
         // Real transport drop: the raw client closes its socket. The accepted

@@ -44,7 +44,7 @@ struct slot_state
     // A slot whose driver is closed and which holds no complete session serves nobody; it only waits for its erase.
     bool out_of_service()
     {
-        return driver.pending().closing() && !(session && session->is_complete());
+        return driver.pending().closing() && !(session && session->status().is_complete());
     }
 
     // A slot in service with nothing pending reaches its peer again only when a reach restarts it, so an accepted

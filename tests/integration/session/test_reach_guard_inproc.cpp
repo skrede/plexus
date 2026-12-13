@@ -39,7 +39,7 @@ TEST_CASE("reach guard: a card arriving while a dial's handshake is in flight le
     net.a.note_peer(net.id_b, net.ep_b);
     auto *s = net.step_into_handshake(net.id_b);
     REQUIRE(s != nullptr);
-    REQUIRE_FALSE(s->is_complete());
+    REQUIRE_FALSE(s->status().is_complete());
     const auto accepted = net.b.registry().slot_count();
     const auto attempts = net.a.attempt_count(net.id_b);
 
@@ -56,7 +56,7 @@ TEST_CASE("reach guard: a repeated dial of an endpoint mid-handshake leaves the 
     net.a.dial(net.ep_b);
     auto *s = net.step_into_handshake(key);
     REQUIRE(s != nullptr);
-    REQUIRE_FALSE(s->is_complete());
+    REQUIRE_FALSE(s->status().is_complete());
     const auto accepted = net.b.registry().slot_count();
     const auto attempts = net.a.attempt_count(key);
 
@@ -72,7 +72,7 @@ TEST_CASE("reach guard: a slot that surrendered on a handshake's drop dials agai
     net.a.reach(net.id_b);
     auto *s = net.step_into_handshake(net.id_b);
     REQUIRE(s != nullptr);
-    REQUIRE_FALSE(s->is_complete());
+    REQUIRE_FALSE(s->status().is_complete());
     auto *accepted = net.b.session_for(plexus::io::detail::inbound_slot_id(1));
     REQUIRE(accepted != nullptr);
     accepted->tear_down();
@@ -98,7 +98,7 @@ TEST_CASE("reach guard: a forgotten slot whose handshake is in flight dials agai
     REQUIRE(s != nullptr);
     net.a.forget(net.id_b);
     REQUIRE_FALSE(s->pending().closing());
-    REQUIRE_FALSE(s->is_complete());
+    REQUIRE_FALSE(s->status().is_complete());
     const auto accepted = net.b.registry().slot_count();
 
     net.a.note_peer(net.id_b, net.ep_b);
@@ -126,7 +126,7 @@ TEST_CASE("reach guard: a slot forgotten while its dropped session waits out a b
     net.a.reach(net.id_b);
     net.ex.drain();
     REQUIRE(net.a.is_connected(net.id_b));
-    const auto epoch = net.a.session_for(net.id_b)->session_id();
+    const auto epoch = net.a.session_for(net.id_b)->status().session_id();
     auto *served     = net.b.session_for(net.id_a);
     REQUIRE(served != nullptr);
     served->tear_down();
@@ -139,5 +139,5 @@ TEST_CASE("reach guard: a slot forgotten while its dropped session waits out a b
     net.advance_until([&] { return net.b.is_connected(net.id_a); });
     REQUIRE(net.b.is_connected(net.id_a));
     REQUIRE(net.a.is_connected(net.id_b));
-    REQUIRE(net.a.session_for(net.id_b)->session_id() != epoch);
+    REQUIRE(net.a.session_for(net.id_b)->status().session_id() != epoch);
 }

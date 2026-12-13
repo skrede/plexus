@@ -88,7 +88,7 @@ struct retry_link
 
     void enable_retry(retry_session &s, const subscribe_retry_options &cfg = {})
     {
-        s.set_subscribe_retry(cfg);
+        s.subscribes().configure(cfg);
     }
 
     void demand(std::string_view fqn, const plexus::io::subscriber_qos &qos = {})

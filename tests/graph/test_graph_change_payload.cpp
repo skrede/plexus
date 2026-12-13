@@ -133,7 +133,7 @@ struct relay_downstream
         d.registry().for_each_connected(
                 [&](const plexus::node_id &, auto &s)
                 {
-                    if(s.peer_identity() == id_b)
+                    if(s.status().peer_identity() == id_b)
                         s.tear_down();
                 });
         ex.drain();

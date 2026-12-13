@@ -2,6 +2,7 @@
 #define HPP_GUARD_PLEXUS_IO_DETAIL_SESSION_ESTABLISHMENT_H
 
 #include "plexus/io/detail/session_events.h"
+#include "plexus/io/detail/engine_internal.h"
 #include "plexus/io/detail/handshake_driver.h"
 #include "plexus/io/detail/session_lifecycle.h"
 
@@ -48,16 +49,16 @@ public:
     session_establishment &operator=(const session_establishment &) = delete;
 
     // The dialer's heartbeat goes out first, so the responder's confirmation never waits for the heartbeat interval.
-    void establish()
+    void establish(detail::engine_internal_t)
     {
         if(m_negotiator.engaged() && m_handshake.kind() == peer_kind::dialed)
-            m_session.emit_heartbeat();
+            m_session.sender().emit_heartbeat();
         m_lifecycle.last_admitted        = clock_type::now();
         m_lifecycle.forwarders_installed = true;
         fire_connect_edge();
         resubscribe_all();
         redeclare_all();
-        m_session.maybe_fire_ready();
+        m_lifecycle.maybe_fire_ready(m_session.subscribes().idle(), m_events);
     }
 
     // A declaration emitted before the session completes is lost, and a peer that reconnects has

@@ -46,7 +46,7 @@ struct subscribing_acceptor : pre_handshake_acceptor
         subject->subscribe(k_topic);
         record_outcomes();
         hear(handshake_request_frame());
-        REQUIRE(subject->is_complete());
+        REQUIRE(subject->status().is_complete());
         edges_before = edges.size();
     }
 

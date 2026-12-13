@@ -56,8 +56,8 @@ TEST_CASE("host_identity: a spoofed external claim is ignored - the accessor bin
                 resp_ctx.node_name = "requester-node";
                 resp_ctx.peer_id   = id_req;
                 responder.emplace(resp_ctx, ex, make_cfg(0x01, &admit), k_long_timeout, resp_messages, resp_procedures, true, sink);
-                responder->set_security_seam(&resp_seam);
-                responder->on_install_security([](const security_negotiation &) { return true; });
+                responder->negotiator().set_security_seam(&resp_seam);
+                responder->negotiator().on_install_security([](const security_negotiation &) { return true; });
                 responder->start();
             });
     transport.on_dialed(
@@ -67,10 +67,10 @@ TEST_CASE("host_identity: a spoofed external claim is ignored - the accessor bin
                 req_ctx.node_name = "responder-node";
                 req_ctx.peer_id   = id_resp;
                 requester.emplace(req_ctx, ex, make_cfg(0x02, &admit), k_long_timeout, req_messages, req_procedures, false, sink);
-                requester->set_security_seam(&req_seam);
-                requester->on_install_security([](const security_negotiation &) { return true; });
+                requester->negotiator().set_security_seam(&req_seam);
+                requester->negotiator().on_install_security([](const security_negotiation &) { return true; });
                 // Before the attach resolves the accessor is absent — no identity to spoof yet.
-                REQUIRE_FALSE(requester->authenticated_host_identity().has_value());
+                REQUIRE_FALSE(requester->negotiator().authenticated_host_identity().has_value());
                 requester->start();
             });
 
@@ -78,17 +78,17 @@ TEST_CASE("host_identity: a spoofed external claim is ignored - the accessor bin
     transport.dial({"inproc", "svc"});
     ex.drain();
 
-    REQUIRE(requester->is_complete());
-    REQUIRE(responder->is_complete());
+    REQUIRE(requester->status().is_complete());
+    REQUIRE(responder->status().is_complete());
 
     // The dialer (initiator) authenticated the accepter: the accessor returns the
     // accepter's true id (id_resp), bound by the handshake — not a value any external
     // TXT/discovery claim could assert (the accessor reads ONLY the verified facts).
-    const auto req_identity = requester->authenticated_host_identity();
+    const auto req_identity = requester->negotiator().authenticated_host_identity();
     REQUIRE(req_identity.has_value());
     REQUIRE(*req_identity == id_resp);
 
-    const auto resp_identity = responder->authenticated_host_identity();
+    const auto resp_identity = responder->negotiator().authenticated_host_identity();
     REQUIRE(resp_identity.has_value());
     REQUIRE(*resp_identity == id_req);
 }

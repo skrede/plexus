@@ -33,7 +33,7 @@ TEST_CASE("subscribe retry: a subscribe that overtakes the handshake response is
     link.to_requester.rule = on(msg_type::handshake_resp, relay_action::hold);
     link.start();
     link.release(link.to_requester);
-    REQUIRE(link.requester->is_complete());
+    REQUIRE(link.requester->status().is_complete());
     REQUIRE(link.req_drops.size() == 1);
     CHECK(link.req_drops[0].cause == drop_cause::unestablished);
     CHECK(link.resp_ready == 0);
@@ -96,8 +96,8 @@ TEST_CASE("subscribe retry: an unanswered subscribe is re-sent four times, then 
     CHECK(link.resp_drops[0].topic_hash == plexus::wire::fqn_topic_hash(k_topic));
     CHECK(link.sink.count("subscribe_unacknowledged") == 1);
     CHECK(link.resp_ready == 1);
-    CHECK(link.responder->is_complete());
-    link.responder->emit_heartbeat();
+    CHECK(link.responder->status().is_complete());
+    link.responder->sender().emit_heartbeat();
     link.ex.drain();
     CHECK(link.req_stamps == 1);
     link.advance(10s);
@@ -194,7 +194,7 @@ TEST_CASE("subscribe retry: a declaration dropped before the peer completed is r
 
     link.release(link.to_requester);
     CHECK(std::ranges::count(link.req_declared, k_declared) == 1);
-    link.requester->emit_heartbeat();
+    link.requester->sender().emit_heartbeat();
     link.advance(10s);
     CHECK(link.to_requester.count(msg_type::declare) == 2);
 }

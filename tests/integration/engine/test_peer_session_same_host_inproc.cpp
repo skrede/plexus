@@ -120,8 +120,8 @@ TEST_CASE("inproc peer_session: equal non-null fingerprints record same-host on 
     {
         session_link l{k_host_a, k_host_a};
         l.drive();
-        REQUIRE(l.requester->is_complete());
-        REQUIRE(l.responder->is_complete());
+        REQUIRE(l.requester->status().is_complete());
+        REQUIRE(l.responder->status().is_complete());
         CHECK(l.req_ctx.same_host);  // the dialer saw the responder's equal fingerprint
         CHECK(l.resp_ctx.same_host); // the responder saw the dialer's equal fingerprint
     }
@@ -133,8 +133,8 @@ TEST_CASE("inproc peer_session: distinct fingerprints record NOT same-host (cros
     {
         session_link l{k_host_a, k_host_b};
         l.drive();
-        REQUIRE(l.requester->is_complete());
-        REQUIRE(l.responder->is_complete());
+        REQUIRE(l.requester->status().is_complete());
+        REQUIRE(l.responder->status().is_complete());
         CHECK_FALSE(l.req_ctx.same_host);
         CHECK_FALSE(l.resp_ctx.same_host);
     }
@@ -151,8 +151,8 @@ TEST_CASE("inproc peer_session: a peer advertising a null fingerprint is NOT sam
         // and a node that itself has no fingerprint (the responder) is never same-host.
         session_link l{k_host_a, 0};
         l.drive();
-        REQUIRE(l.requester->is_complete());
-        REQUIRE(l.responder->is_complete());
+        REQUIRE(l.requester->status().is_complete());
+        REQUIRE(l.responder->status().is_complete());
         CHECK_FALSE(l.req_ctx.same_host);  // peer advertised null -> fail closed
         CHECK_FALSE(l.resp_ctx.same_host); // our own fingerprint is null -> never same-host
     }

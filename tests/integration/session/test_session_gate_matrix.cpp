@@ -106,13 +106,13 @@ void check_every_type_quiet(bool torn_down)
         if(is_handshake(type))
             continue;
         Fixture f;
-        const plexus::node_id before = f.subject->peer_identity();
+        const plexus::node_id before = f.subject->status().peer_identity();
         INFO("msg_type " << static_cast<std::uint32_t>(type));
         f.inject(frame_for(type));
         check_quiet(f);
         CHECK(f.fx.drops == std::vector{expected_drop(type, torn_down)});
-        CHECK_FALSE(f.subject->is_complete());
-        CHECK(f.subject->peer_identity() == before);
+        CHECK_FALSE(f.subject->status().is_complete());
+        CHECK(f.subject->status().peer_identity() == before);
     }
 }
 
@@ -132,7 +132,7 @@ TEST_CASE("session gate: a session refused at attach runs no consumer", "[integr
 {
     const refused_acceptor probe;
     REQUIRE(saw(probe, lifecycle_edge::rejected));
-    REQUIRE_FALSE(probe.subject->is_complete());
+    REQUIRE_FALSE(probe.subject->status().is_complete());
     check_every_type_quiet<refused_acceptor>(true);
 }
 
@@ -148,13 +148,13 @@ TEST_CASE("session gate: an established session runs every observable consumer",
     for(const wire::msg_type type : k_observable)
     {
         established_acceptor f;
-        REQUIRE(f.subject->is_complete());
-        REQUIRE(f.messages.attach(f.subject->msg_peer(), k_topic));
+        REQUIRE(f.subject->status().is_complete());
+        REQUIRE(f.messages.attach(f.subject->status().msg_peer(), k_topic));
         f.settle();
         INFO("msg_type " << static_cast<std::uint32_t>(type));
         f.inject(frame_for(type));
         CHECK(observed(f, type) == 1);
         CHECK(f.fx.drops.empty());
-        CHECK(f.subject->is_complete());
+        CHECK(f.subject->status().is_complete());
     }
 }

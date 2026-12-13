@@ -91,9 +91,9 @@ private:
     lifecycle_event lifecycle_of(lifecycle_edge edge, handshake_outcome reason) const
     {
         const disconnect_cause cause = edge == lifecycle_edge::disconnected ? m_lifecycle.disconnect_cause : disconnect_cause::unspecified;
-        if(edge != lifecycle_edge::rejected || m_session.kind(engine_internal_t{}) == peer_kind::dialed)
-            return lifecycle_event{edge, m_ctx.peer_id, m_ctx.node_name, m_session.kind(engine_internal_t{}), reason, cause};
-        const node_id &proven = m_session.peer_identity();
+        if(edge != lifecycle_edge::rejected || m_session.handshake(engine_internal_t{}).kind(engine_internal_t{}) == peer_kind::dialed)
+            return lifecycle_event{edge, m_ctx.peer_id, m_ctx.node_name, m_session.handshake(engine_internal_t{}).kind(engine_internal_t{}), reason, cause};
+        const node_id &proven = m_session.status().peer_identity();
         return lifecycle_event{edge, proven, proven == node_id{} ? std::string{} : node_name_of(proven), peer_kind::accepted, reason, cause};
     }
 };

@@ -70,13 +70,13 @@ struct serial_link
 
     bool complete() const
     {
-        return sender.is_complete() && receiver.is_complete();
+        return sender.status().is_complete() && receiver.status().is_complete();
     }
 
     void publish(std::size_t body_size)
     {
         const std::vector<std::byte> body(body_size, std::byte{0x11});
-        sender_messages.publisher().publish("sized", body, sender.session_id());
+        sender_messages.publisher().publish("sized", body, sender.status().session_id());
     }
 };
 
@@ -94,8 +94,8 @@ TEST_CASE("serial oversize: a publish over the leg ceiling is refused at the sen
         link.receiver.start();
         plexus::testing::pump_until(link.io, [&] { return link.complete(); }, k_pump_bound);
         REQUIRE(link.complete());
-        REQUIRE(link.sender_messages.admission().attach_for_fanout(serial_msg_fwd::peer{link.sender.msg_peer().channel, "receiver"}, "sized"));
-        REQUIRE(link.receiver_messages.attach(link.receiver.msg_peer(), "sized"));
+        REQUIRE(link.sender_messages.admission().attach_for_fanout(serial_msg_fwd::peer{link.sender.status().msg_peer().channel, "receiver"}, "sized"));
+        REQUIRE(link.receiver_messages.attach(link.receiver.status().msg_peer(), "sized"));
 
         link.publish(k_oversize_body);
         link.publish(k_fitting_body);

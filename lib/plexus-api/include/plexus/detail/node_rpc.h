@@ -53,7 +53,7 @@ public:
                 [&](const plexus::node_id &peer)
                 {
                     const auto *session = m_engine.registry().directory().session_for(peer);
-                    if(!target && session != nullptr && session->is_complete())
+                    if(!target && session != nullptr && session->status().is_complete())
                         target = peer;
                 });
         if(target)

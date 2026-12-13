@@ -16,7 +16,7 @@ TEST_CASE("asio reconnect: an established session whose channel drops re-dials a
         h.driver->start();
         h.pump_until([&] { return h.both_complete(); });
         REQUIRE(h.both_complete());
-        const auto first_epoch = h.requester->session_id();
+        const auto first_epoch = h.requester->status().session_id();
 
         // Drop the established connection: close the accepted (server) socket. The
         // dialer's read loop surfaces connection_reset/broken_pipe → on_error → the
@@ -27,10 +27,10 @@ TEST_CASE("asio reconnect: an established session whose channel drops re-dials a
         REQUIRE(h.driver->attempt_count() >= 1);
 
         // The re-dial finds the still-up listener and re-handshakes to a fresh epoch.
-        h.pump_until([&] { return h.both_complete() && h.requester->session_id() != first_epoch; });
+        h.pump_until([&] { return h.both_complete() && h.requester->status().session_id() != first_epoch; });
         REQUIRE(h.both_complete());
-        REQUIRE(h.requester->session_id() != 0);
-        REQUIRE(h.requester->session_id() != first_epoch);
+        REQUIRE(h.requester->status().session_id() != 0);
+        REQUIRE(h.requester->status().session_id() != first_epoch);
         ++proven;
     }
     REQUIRE(proven == k_iterations);

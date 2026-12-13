@@ -66,15 +66,15 @@ TEST_CASE("session identity: a later handshake naming another peer closes the se
 {
     watched_acceptor f;
     const plexus::node_id proven = make_cfg(0x02).self_id;
-    REQUIRE(f.subject->is_complete());
-    REQUIRE(f.subject->peer_identity() == proven);
+    REQUIRE(f.subject->status().is_complete());
+    REQUIRE(f.subject->status().peer_identity() == proven);
     f.hear(request_naming(0x03));
     REQUIRE(f.events.size() == 1);
     CHECK(f.events.front().kind == plexus::io::security_kind::identity_changed);
     CHECK(f.saw(lifecycle_edge::disconnected));
     CHECK_FALSE(f.saw(lifecycle_edge::rejected));
-    CHECK_FALSE(f.subject->is_complete());
-    CHECK(f.subject->peer_identity() == proven);
+    CHECK_FALSE(f.subject->status().is_complete());
+    CHECK(f.subject->status().peer_identity() == proven);
 }
 
 TEST_CASE("session identity: a later handshake from the proven peer is answered and the session stays complete", "[integration][session_identity]")
@@ -86,6 +86,6 @@ TEST_CASE("session identity: a later handshake from the proven peer is answered 
     REQUIRE(hdr.has_value());
     CHECK(hdr->type == wire::msg_type::handshake_resp);
     CHECK(f.events.empty());
-    CHECK(f.subject->is_complete());
-    CHECK(f.subject->peer_identity() == make_cfg(0x02).self_id);
+    CHECK(f.subject->status().is_complete());
+    CHECK(f.subject->status().peer_identity() == make_cfg(0x02).self_id);
 }

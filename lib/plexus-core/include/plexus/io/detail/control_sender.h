@@ -2,6 +2,7 @@
 #define HPP_GUARD_PLEXUS_IO_DETAIL_CONTROL_SENDER_H
 
 #include "plexus/wire/frame.h"
+#include "plexus/wire/heartbeat.h"
 #include "plexus/wire/frame_codec.h"
 
 #include "plexus/policy.h"
@@ -21,6 +22,7 @@ public:
             : m_channel(channel)
             , m_frame_scratch()
             , m_payload_scratch()
+            , m_declines_relay(false)
     {
     }
 
@@ -40,10 +42,25 @@ public:
         m_channel.send(m_frame_scratch);
     }
 
+    void set_declines_relay(bool declines) noexcept
+    {
+        m_declines_relay = declines;
+    }
+
+    void emit_heartbeat()
+    {
+        wire::heartbeat hb;
+        if(m_declines_relay)
+            hb.reserved |= wire::k_heartbeat_relay_decline_flag;
+        wire::encode_heartbeat_into(m_payload_scratch, hb);
+        send(wire::msg_type::heartbeat);
+    }
+
 private:
     channel_type &m_channel;
     std::vector<std::byte> m_frame_scratch;
     std::vector<std::byte> m_payload_scratch;
+    bool m_declines_relay;
 };
 
 }

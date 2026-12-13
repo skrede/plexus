@@ -153,7 +153,7 @@ struct session_link
 
     bool complete() const
     {
-        return subscriber->is_complete() && producer->is_complete();
+        return subscriber->status().is_complete() && producer->status().is_complete();
     }
 };
 

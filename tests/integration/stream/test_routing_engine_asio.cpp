@@ -29,7 +29,7 @@ TEST_CASE("routing over asio: LAZY opens no connection until a demand call, then
         a.eng.reach(id_b);
         plexus::testing::pump_until(io, [&] { return a.eng.is_connected(id_b); }, k_pump_bound);
         REQUIRE(a.eng.is_connected(id_b));
-        REQUIRE(a.eng.session_for(id_b)->session_id() != 0);
+        REQUIRE(a.eng.session_for(id_b)->status().session_id() != 0);
         ++proven;
     }
     REQUIRE(proven == k_iterations);
@@ -69,11 +69,11 @@ TEST_CASE("routing over asio: a demand subscribe carries a real published messag
         REQUIRE(b_inbound != nullptr);
         settle(io); // drain the subscribe round-trip so B's fanout to A is wired
 
-        b.eng.messages().publisher().publish("topic", as_bytes(payload), b_inbound->session_id());
+        b.eng.messages().publisher().publish("topic", as_bytes(payload), b_inbound->status().session_id());
         plexus::testing::pump_until(io, [&] { return !a_received.empty(); }, k_pump_bound);
         REQUIRE(a_received.size() == 1);
         REQUIRE(a_received.front() == payload);
-        REQUIRE(a_to_b->peer_session_id() == b_inbound->session_id());
+        REQUIRE(a_to_b->status().peer_session_id() == b_inbound->status().session_id());
         ++delivered;
     }
     REQUIRE(delivered == k_iterations);
@@ -96,7 +96,7 @@ TEST_CASE("routing over asio: EAGER dials and completes off note_peer ALONE with
         a.eng.note_peer(id_b, b.listen_ep());
         plexus::testing::pump_until(io, [&] { return a.eng.is_connected(id_b); }, k_pump_bound);
         REQUIRE(a.eng.is_connected(id_b));
-        REQUIRE(a.eng.session_for(id_b)->session_id() != 0);
+        REQUIRE(a.eng.session_for(id_b)->status().session_id() != 0);
         ++proven;
     }
     REQUIRE(proven == k_iterations);

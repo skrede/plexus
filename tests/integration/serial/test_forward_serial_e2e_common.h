@@ -91,7 +91,7 @@ inline decltype(plexus::testing::inspect(std::declval<Node &>()).engine().regist
     plexus::testing::inspect(n).engine().registry().for_each_connected(
             [&](const node_id &, auto &s)
             {
-                if(s.peer_identity() == proven)
+                if(s.status().peer_identity() == proven)
                     found = &s;
             });
     return found;

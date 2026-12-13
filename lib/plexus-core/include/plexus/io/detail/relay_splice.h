@@ -75,7 +75,7 @@ private:
         m_registry.for_each_connected(
                 [&](const node_id &, session_type &s)
                 {
-                    if(s.is_complete() && m_routes.publishes(s.peer_identity(), fqn))
+                    if(s.status().is_complete() && m_routes.publishes(s.status().peer_identity(), fqn))
                         s.subscribe(fqn);
                 });
     }

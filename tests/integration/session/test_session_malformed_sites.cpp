@@ -36,7 +36,7 @@ void install_refan(established_acceptor &f)
 void check_counted_once(const established_acceptor &f)
 {
     CHECK(f.fx.drops == std::vector{drop_cause::malformed});
-    CHECK(f.subject->is_complete());
+    CHECK(f.subject->status().is_complete());
 }
 
 }

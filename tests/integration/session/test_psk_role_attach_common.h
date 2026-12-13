@@ -152,13 +152,13 @@ struct psk_role_end
         ctx.channel = std::move(ch);
         ctx.peer_id = make_cfg(peer).self_id;
         s.emplace(ctx, ex, make_cfg(self, &policy), k_long_timeout, messages, procedures, inbound, sink);
-        s->set_security_seam(&seam);
-        s->set_attach_entropy(counter_rand(rand_seed));
-        s->set_attach_prover(attach_prover{key, real_keyed_hmac()});
+        s->negotiator().set_security_seam(&seam);
+        s->negotiator().set_attach_entropy(counter_rand(rand_seed));
+        s->negotiator().set_attach_prover(attach_prover{key, real_keyed_hmac()});
         plexus::testing::inspect(*s).hooks().on_security([this](const security_event &ev) { security.push_back(ev); });
         plexus::testing::inspect(*s).hooks().on_lifecycle([this](const lifecycle_event &ev) { lifecycle.push_back(ev); });
         plexus::testing::inspect(*s).hooks().on_stamp_seen([this](const plexus::node_id &) { ++stamps; });
-        s->on_install_security(
+        s->negotiator().on_install_security(
                 [this](const security_negotiation &)
                 {
                     ++installs;

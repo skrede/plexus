@@ -85,8 +85,8 @@ struct hold_topology
         plexus::testing::inspect(publisher.node).engine().registry().for_each_connected(
                 [&](const plexus::node_id &, auto &session)
                 {
-                    if(session.peer_identity() == newcomer.node.id())
-                        backlog = session.msg_peer().channel.backpressured();
+                    if(session.status().peer_identity() == newcomer.node.id())
+                        backlog = session.status().msg_peer().channel.backpressured();
                 });
         return backlog;
     }

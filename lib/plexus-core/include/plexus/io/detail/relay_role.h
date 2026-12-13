@@ -66,7 +66,7 @@ public:
         session_type *fresh = m_registry.directory().live_session_for(id);
         if(fresh == nullptr)
             return;
-        const node_id peer = fresh->peer_identity();
+        const node_id peer = fresh->status().peer_identity();
         m_emitter.replay(peer, [this, fresh](const wire::peer_report &pr) { send(*fresh, pr); });
         note_origin(peer);
     }
@@ -126,8 +126,8 @@ private:
 
     void send(session_type &s, const wire::peer_report &pr)
     {
-        if(s.peer_identity() != pr.origin && !m_emitter.declines(s.peer_identity()))
-            m_messages.send_peer_report(s.msg_peer().channel, wire::encode_peer_report(pr));
+        if(s.status().peer_identity() != pr.origin && !m_emitter.declines(s.status().peer_identity()))
+            m_messages.send_peer_report(s.status().msg_peer().channel, wire::encode_peer_report(pr));
     }
 
     // Send one report to every connected session but the origin's own — an origin is never announced
@@ -142,8 +142,8 @@ private:
         m_registry.for_each_connected(
                 [&](const node_id &, session_type &s)
                 {
-                    if(s.peer_identity() != pr.origin && !m_emitter.declines(s.peer_identity()))
-                        m_messages.send_peer_report(s.msg_peer().channel, bytes);
+                    if(s.status().peer_identity() != pr.origin && !m_emitter.declines(s.status().peer_identity()))
+                        m_messages.send_peer_report(s.status().msg_peer().channel, bytes);
                 });
     }
 

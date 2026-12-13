@@ -36,7 +36,7 @@ TEST_CASE("reach guard: the surrender bound measures the outage, not the session
     net.a.reach(net.id_b);
     net.ex.drain();
     REQUIRE(net.a.is_connected(net.id_b));
-    const auto epoch = net.a.session_for(net.id_b)->session_id();
+    const auto epoch = net.a.session_for(net.id_b)->status().session_id();
     for(std::int32_t i = 0; i < 100; ++i)
         net.advance(k_tick);
     REQUIRE(net.a.is_connected(net.id_b));
@@ -48,7 +48,7 @@ TEST_CASE("reach guard: the surrender bound measures the outage, not the session
     REQUIRE_FALSE(net.a.is_dead(net.id_b));
     net.advance(k_ceiling);
     REQUIRE(net.a.is_connected(net.id_b));
-    REQUIRE(net.a.session_for(net.id_b)->session_id() != epoch);
+    REQUIRE(net.a.session_for(net.id_b)->status().session_id() != epoch);
     REQUIRE_FALSE(net.a.is_dead(net.id_b));
 }
 
@@ -84,10 +84,10 @@ TEST_CASE("reach guard: a session a reach completes during a backoff wait outliv
     net.a.reach(net.id_b);
     net.ex.drain();
     REQUIRE(net.a.is_connected(net.id_b));
-    const auto epoch = net.a.session_for(net.id_b)->session_id();
+    const auto epoch = net.a.session_for(net.id_b)->status().session_id();
     for(std::int32_t i = 0; i < 30; ++i)
         net.advance(k_tick);
     REQUIRE(net.a.is_connected(net.id_b));
-    REQUIRE(net.a.session_for(net.id_b)->session_id() == epoch);
+    REQUIRE(net.a.session_for(net.id_b)->status().session_id() == epoch);
     REQUIRE(net.b.registry().slot_count() == 1);
 }

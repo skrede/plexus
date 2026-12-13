@@ -264,7 +264,7 @@ TEST_CASE("multipeer inproc: concurrent real drops re-dial each dropped slot ind
         for(std::size_t i = 0; i < k_n; ++i)
         {
             before[i] = net.a.attempt_count(net.peer(i).id);
-            epoch[i]  = net.a.session_for(net.peer(i).id)->session_id();
+            epoch[i]  = net.a.session_for(net.peer(i).id)->status().session_id();
         }
 
         // Concurrent drop: enqueue ALL K closes on the accepted ends, THEN drain once
@@ -286,12 +286,12 @@ TEST_CASE("multipeer inproc: concurrent real drops re-dial each dropped slot ind
         for(std::size_t i = 0; i < k_dropped; ++i)
         {
             REQUIRE(net.a.is_connected(net.peer(i).id));
-            REQUIRE(net.a.session_for(net.peer(i).id)->session_id() != epoch[i]);
+            REQUIRE(net.a.session_for(net.peer(i).id)->status().session_id() != epoch[i]);
         }
         for(std::size_t i = k_dropped; i < k_n; ++i)
         {
             REQUIRE(net.a.is_connected(net.peer(i).id));
-            REQUIRE(net.a.session_for(net.peer(i).id)->session_id() == epoch[i]);
+            REQUIRE(net.a.session_for(net.peer(i).id)->status().session_id() == epoch[i]);
             REQUIRE(net.a.attempt_count(net.peer(i).id) == before[i]);
         }
         ++proven;
@@ -365,7 +365,7 @@ TEST_CASE("multipeer inproc: a reconnected peer's previous-epoch straggler is dr
         // drop (A's own local epoch is a separate well).
         auto &p               = net.peer(0);
         auto *a_to_p          = net.a.session_for(p.id);
-        const auto dead_local = a_to_p->session_id();
+        const auto dead_local = a_to_p->status().session_id();
 
         std::vector<std::string> a_received;
         plexus::testing::inspect(*a_to_p).hooks().on_message([&](std::string_view, std::span<const std::byte> d)
@@ -376,7 +376,7 @@ TEST_CASE("multipeer inproc: a reconnected peer's previous-epoch straggler is dr
         net.advance(k_ceiling);
         REQUIRE(net.a.is_connected(p.id));
         a_to_p = net.a.session_for(p.id);
-        REQUIRE(a_to_p->session_id() != dead_local); // A's local epoch advanced
+        REQUIRE(a_to_p->status().session_id() != dead_local); // A's local epoch advanced
 
         // Re-wire the sink on the reconnected slot-0 session and latch the live PEER
         // epoch with a real publish from the peer's reconnected inbound session. The
@@ -385,15 +385,15 @@ TEST_CASE("multipeer inproc: a reconnected peer's previous-epoch straggler is dr
                                                              { a_received.emplace_back(std::string{reinterpret_cast<const char *>(d.data()), d.size()}); });
         auto *p_inbound = p.eng.session_for(make_id(0xA1));
         REQUIRE(p_inbound != nullptr);
-        const auto live_epoch = p_inbound->session_id();
-        REQUIRE(net.a.messages().attach(a_to_p->msg_peer(), "topic"));
-        REQUIRE(p.eng.messages().admission().attach_for_fanout(p_inbound->msg_peer(), "topic"));
+        const auto live_epoch = p_inbound->status().session_id();
+        REQUIRE(net.a.messages().attach(a_to_p->status().msg_peer(), "topic"));
+        REQUIRE(p.eng.messages().admission().attach_for_fanout(p_inbound->status().msg_peer(), "topic"));
         net.drive();
         p.eng.messages().publisher().publish("topic", as_bytes(std::string{"live"}), live_epoch);
         net.drive();
         REQUIRE(a_received.size() == 1);
         REQUIRE(a_received.front() == "live");
-        REQUIRE(a_to_p->peer_session_id() == live_epoch);
+        REQUIRE(a_to_p->status().peer_session_id() == live_epoch);
 
         // A straggler carrying a PREVIOUS (dead) incarnation's epoch — a value distinct
         // from the latched live one — is dropped by the per-peer staleness gate. It is
@@ -401,13 +401,13 @@ TEST_CASE("multipeer inproc: a reconnected peer's previous-epoch straggler is dr
         // gate before the router), with no second delivery.
         const std::uint8_t stale_epoch = (live_epoch == 1) ? std::uint8_t{2} : std::uint8_t(live_epoch - 1);
         auto straggler                 = make_data_frame("dead-incarnation", stale_epoch);
-        a_to_p->on_receive(straggler);
+        a_to_p->intake().receive(straggler);
         net.drive();
         REQUIRE(a_received.size() == 1); // the previous-epoch frame is DROPPED
 
         // A frame carrying the CURRENT epoch is delivered (the gate dropped only stale).
         auto current = make_data_frame("again", live_epoch);
-        a_to_p->on_receive(current);
+        a_to_p->intake().receive(current);
         net.drive();
         REQUIRE(a_received.size() == 2);
         REQUIRE(a_received.back() == "again");

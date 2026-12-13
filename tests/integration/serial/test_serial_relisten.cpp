@@ -61,7 +61,7 @@ TEST_CASE("serial relisten: a second dialer attaches to a serial listener after 
     first_ctx.node_name = "listener";
     serial_session first{first_ctx, io, make_cfg(0x02), k_long_timeout, messages, procedures, false, sink};
     first.start();
-    REQUIRE(plexus::testing::pump_until(io, [&] { return first.is_complete() && edges.connected == 1; }, k_pump_bound));
+    REQUIRE(plexus::testing::pump_until(io, [&] { return first.status().is_complete() && edges.connected == 1; }, k_pump_bound));
     REQUIRE(plexus::testing::pump_until(io, [&] { return edges.disconnected == 1; }, k_pump_bound));
     first_ctx.channel->close();
     settle(io);
@@ -72,6 +72,6 @@ TEST_CASE("serial relisten: a second dialer attaches to a serial listener after 
     serial_session second{second_ctx, io, make_cfg(0x03), k_long_timeout, messages, procedures, false, sink};
     second.start();
 
-    REQUIRE(plexus::testing::pump_until(io, [&] { return second.is_complete(); }, k_return_bound));
+    REQUIRE(plexus::testing::pump_until(io, [&] { return second.status().is_complete(); }, k_return_bound));
     CHECK(plexus::testing::pump_until(io, [&] { return edges.connected == 2; }, k_pump_bound));
 }

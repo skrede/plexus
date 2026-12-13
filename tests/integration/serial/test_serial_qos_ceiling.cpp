@@ -81,12 +81,12 @@ struct qos_link
         plexus::testing::inspect(subscriber).hooks().on_subscribe_degraded([this](std::uint64_t, std::uint8_t bits) { degraded.push_back(bits); });
         relay.start();
         subscriber.start();
-        plexus::testing::pump_until(io, [this] { return relay.is_complete() && subscriber.is_complete(); }, k_pump_bound);
+        plexus::testing::pump_until(io, [this] { return relay.status().is_complete() && subscriber.status().is_complete(); }, k_pump_bound);
     }
 
     void subscribe(std::string_view fqn, pio::rxo_mode mode)
     {
-        REQUIRE((relay.is_complete() && subscriber.is_complete()));
+        REQUIRE((relay.status().is_complete() && subscriber.status().is_complete()));
         subscriber.subscribe(fqn, pio::subscriber_qos{.rxo = mode});
         plexus::testing::pump_until(io, [this] { return !edges.empty(); }, k_pump_bound);
     }
@@ -95,7 +95,7 @@ struct qos_link
     void deliver(std::string_view fqn)
     {
         const std::vector<std::byte> body(k_fitting_body, std::byte{0x22});
-        relay_messages.publisher().publish(fqn, body, relay.session_id());
+        relay_messages.publisher().publish(fqn, body, relay.status().session_id());
         plexus::testing::pump_until(io, [this] { return deliveries > 0; }, k_pump_bound);
     }
 };

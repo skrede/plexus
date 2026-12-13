@@ -40,7 +40,7 @@ TEST_CASE("observer over asio: on_peer_ready over the REAL loop, then the awaite
         auto *b_inbound = b.eng.session_for(make_id(0xA1));
         REQUIRE(b_inbound != nullptr);
         settle(io); // let B's producer-side fanout settle from A's subscribe
-        b.eng.messages().publisher().publish("topic", as_bytes(payload), b_inbound->session_id());
+        b.eng.messages().publisher().publish("topic", as_bytes(payload), b_inbound->status().session_id());
         plexus::testing::pump_until(io, [&] { return !a_received.empty(); }, k_pump_bound);
 
         REQUIRE(a_received.size() == 1);

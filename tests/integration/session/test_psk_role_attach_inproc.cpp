@@ -56,14 +56,14 @@ TEST_CASE("io.psk_role_attach a session pair holding the same role-split keystor
     psk_role_pair l{{dialer_key, responder_key}, dialer_key, responder_key};
     l.drive();
 
-    REQUIRE(l.req.s->is_complete());
-    REQUIRE(l.resp.s->is_complete());
+    REQUIRE(l.req.s->status().is_complete());
+    REQUIRE(l.resp.s->status().is_complete());
     REQUIRE(l.req.installs == 1);
     REQUIRE(l.resp.installs == 1);
     REQUIRE(l.req.security.empty());
     REQUIRE(l.resp.security.empty());
-    REQUIRE(l.req.s->authenticated_host_identity().has_value());
-    REQUIRE(l.resp.s->authenticated_host_identity().has_value());
+    REQUIRE(l.req.s->negotiator().authenticated_host_identity().has_value());
+    REQUIRE(l.resp.s->negotiator().authenticated_host_identity().has_value());
 }
 
 TEST_CASE("io.psk_role_attach a dialer whose key id the responder does not hold is refused on its request", "[io][security_attach]")
@@ -74,11 +74,11 @@ TEST_CASE("io.psk_role_attach a dialer whose key id the responder does not hold 
     psk_role_pair l{{responder_key}, dialer_key, responder_key};
     l.drive();
 
-    REQUIRE_FALSE(l.resp.s->is_complete());
+    REQUIRE_FALSE(l.resp.s->status().is_complete());
     REQUIRE(count_rejected(l.resp.lifecycle, handshake_outcome::reject_unauthorized) == 1);
     REQUIRE(count_kind(l.resp.security, security_kind::downgrade_refused) == 1);
     REQUIRE(l.resp.installs == 0);
-    REQUIRE_FALSE(l.req.s->is_complete());
+    REQUIRE_FALSE(l.req.s->status().is_complete());
     REQUIRE_FALSE(saw_edge(l.req.lifecycle, lifecycle_edge::connected));
     REQUIRE(l.req.installs == 0);
 }
@@ -97,7 +97,7 @@ TEST_CASE("io.psk_role_attach a failed security install refuses its session as a
     REQUIRE(count_kind(l.req.security, security_kind::local_crypto_failure) == 1);
     REQUIRE(count_kind(l.req.security, security_kind::posture_mismatch) == 0);
     REQUIRE_FALSE(saw_edge(l.req.lifecycle, lifecycle_edge::connected));
-    REQUIRE_FALSE(l.req.s->authenticated_host_identity().has_value());
+    REQUIRE_FALSE(l.req.s->negotiator().authenticated_host_identity().has_value());
 }
 
 TEST_CASE("io.psk_role_attach a dialer whose attach engaged security sends one heartbeat as it completes", "[io][security_attach]")
@@ -108,8 +108,8 @@ TEST_CASE("io.psk_role_attach a dialer whose attach engaged security sends one h
     psk_role_pair l{{dialer_key, responder_key}, dialer_key, responder_key};
     l.drive();
 
-    REQUIRE(l.req.s->is_complete());
-    REQUIRE(l.resp.s->is_complete());
+    REQUIRE(l.req.s->status().is_complete());
+    REQUIRE(l.resp.s->status().is_complete());
     REQUIRE(l.resp.stamps == 1);
     REQUIRE(l.req.stamps == 0);
 }

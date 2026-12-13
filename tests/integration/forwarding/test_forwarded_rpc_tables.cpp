@@ -47,7 +47,7 @@ rpc_forwarder::on_response_fn recorder(completion &c)
 
 rpc_forwarder::peer peer_named(const established_acceptor &f, const node_id &id)
 {
-    return rpc_forwarder::peer{f.subject->rpc_peer().channel, plexus::io::node_name_of(id)};
+    return rpc_forwarder::peer{f.subject->status().rpc_peer().channel, plexus::io::node_name_of(id)};
 }
 
 std::vector<std::byte> envelope(const node_id &origin, const node_id &destination, std::vector<std::byte> inner)
@@ -84,7 +84,7 @@ TEST_CASE("forwarded rpc: a response addressed to another node is dropped and co
 
     CHECK(direct.runs == 0);
     CHECK(f.fx.drops == std::vector{drop_cause::unroutable});
-    CHECK(f.subject->is_complete());
+    CHECK(f.subject->status().is_complete());
     CHECK(f.procedures.outstanding() == 1);
 }
 
@@ -96,7 +96,7 @@ TEST_CASE("forwarded rpc: a request addressed to another node is dropped and cou
 
     CHECK(f.fx.handler_runs == 0);
     CHECK(f.fx.drops == std::vector{drop_cause::unroutable});
-    CHECK(f.subject->is_complete());
+    CHECK(f.subject->status().is_complete());
 }
 
 TEST_CASE("forwarded rpc: a forwarded response cannot complete a direct call's correlation", "[integration][forwarded_rpc]")
@@ -172,7 +172,7 @@ TEST_CASE("forwarded data: a relayed publish for a demanded topic is delivered s
     std::vector<node_id> sources;
     established_acceptor f;
     f.messages.delivery().set_on_data_stamp([&sources](const node_id &source, std::uint64_t) { sources.push_back(source); });
-    f.messages.attach(f.subject->msg_peer(), k_topic);
+    f.messages.attach(f.subject->status().msg_peer(), k_topic);
 
     f.inject(envelope(k_origin, {}, data_frame("relayed")));
 

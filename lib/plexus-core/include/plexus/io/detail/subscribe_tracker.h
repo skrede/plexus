@@ -3,9 +3,9 @@
 
 #include "plexus/io/detail/drop_event.h"
 #include "plexus/io/detail/session_hooks.h"
-#include "plexus/io/detail/session_timer.h"
 #include "plexus/io/detail/session_events.h"
 #include "plexus/io/detail/subscribe_retry.h"
+#include "plexus/io/detail/session_lifecycle.h"
 #include "plexus/io/detail/session_establishment.h"
 
 #include "plexus/io/peer_context.h"
@@ -40,19 +40,18 @@ class subscribe_tracker
     using channel_type = typename Policy::byte_channel_type;
 
 public:
-    subscribe_tracker(session_type &session, session_hooks &hooks, session_events<Policy> &events, session_establishment<Policy> &establishment, const bool &torn_down,
-                      session_timer<Policy> &timer, message_forwarder<Policy> &messages, peer_context<Policy> &ctx, channel_type &channel, log::logger &logger)
+    subscribe_tracker(session_type &session, session_hooks &hooks, session_events<Policy> &events, session_establishment<Policy> &establishment, session_lifecycle<Policy> &lifecycle,
+                      message_forwarder<Policy> &messages, peer_context<Policy> &ctx, channel_type &channel, log::logger &logger)
             : m_armed(false)
             , m_redeclared(false)
             , m_logger(logger)
             , m_hooks(hooks)
-            , m_torn_down(torn_down)
             , m_session(session)
             , m_outstanding(0)
-            , m_timer(timer)
             , m_retry(messages, ctx, channel)
             , m_events(events)
             , m_messages(messages)
+            , m_lifecycle(lifecycle)
             , m_establishment(establishment)
     {
     }
@@ -60,6 +59,7 @@ public:
     subscribe_tracker(const subscribe_tracker &)            = delete;
     subscribe_tracker &operator=(const subscribe_tracker &) = delete;
 
+    // Set before start(): a subscribe already outstanding is untracked, so its response would be ignored.
     void configure(const subscribe_retry_options &cfg)
     {
         m_retry.configure(cfg);
@@ -109,13 +109,13 @@ public:
         if(m_outstanding == 0)
             return m_logger.warn("plexus: subscribe_response with no outstanding match");
         m_hooks.surface_subscribe_outcome(*resp);
-        if(!m_session.is_complete())
+        if(!m_session.status().is_complete())
             return;
         note_offer(*resp);
-        if(!m_session.is_complete())
+        if(!m_session.status().is_complete())
             return;
         --m_outstanding;
-        m_session.maybe_fire_ready();
+        m_lifecycle.maybe_fire_ready(idle(), m_events);
     }
 
 private:
@@ -123,20 +123,19 @@ private:
     bool m_redeclared;
     log::logger &m_logger;
     session_hooks &m_hooks;
-    const bool &m_torn_down;
     session_type &m_session;
     std::uint16_t m_outstanding;
-    session_timer<Policy> &m_timer;
     subscribe_retry<Policy> m_retry;
     session_events<Policy> &m_events;
     message_forwarder<Policy> &m_messages;
+    session_lifecycle<Policy> &m_lifecycle;
     session_establishment<Policy> &m_establishment;
 
     void release()
     {
         if(m_outstanding != 0)
             --m_outstanding;
-        m_session.maybe_fire_ready();
+        m_lifecycle.maybe_fire_ready(idle(), m_events);
     }
 
     void exhaust(const unacked_subscribe &entry)
@@ -158,7 +157,7 @@ private:
     void on_retry_due()
     {
         for(const auto &u : m_retry.take_due())
-            if(!m_torn_down)
+            if(!m_lifecycle.torn_down)
                 settle(u);
         arm();
     }
@@ -166,24 +165,24 @@ private:
     // The handshake owns the session timer until completion; the retry owns it after.
     void arm()
     {
-        if(m_armed || !m_retry.waiting() || !m_session.is_complete())
+        if(m_armed || !m_retry.waiting() || !m_session.status().is_complete())
             return;
         m_armed = true;
-        m_timer.arm(m_retry.next_wait(),
-                    [this]
-                    {
-                        if(m_torn_down)
-                            return;
-                        m_armed = false;
-                        on_retry_due();
-                    });
+        m_lifecycle.timer.arm(m_retry.next_wait(),
+                              [this]
+                              {
+                                  if(m_lifecycle.torn_down)
+                                      return;
+                                  m_armed = false;
+                                  on_retry_due();
+                              });
     }
 
     // A refusal attached nothing, so it carries no offer to answer.
     void note_offer(const wire::subscribe_response &resp)
     {
         if(!is_refusal(resp.status))
-            m_messages.egress().note_companion(m_session.msg_peer(), resp.topic_hash, offer_event_of(resp.offer));
+            m_messages.egress().note_companion(m_session.status().msg_peer(), resp.topic_hash, offer_event_of(resp.offer));
     }
 };
 

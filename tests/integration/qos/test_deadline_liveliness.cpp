@@ -25,7 +25,7 @@ TEST_CASE("deadline liveliness: a data gap beyond the requested deadline fires e
         REQUIRE(b_to_a != nullptr);
 
         // A first data frame stamps the deadline clock.
-        n.b.messages().publisher().publish("topic", as_bytes("d0"), b_to_a->session_id());
+        n.b.messages().publisher().publish("topic", as_bytes("d0"), b_to_a->status().session_id());
         n.drive();
 
         // A short gap (under the period) fires nothing.
@@ -33,7 +33,7 @@ TEST_CASE("deadline liveliness: a data gap beyond the requested deadline fires e
         REQUIRE(n.count(liveness_kind::missed_deadline) == 0);
 
         // Resume, then lapse past the period: exactly one missed-deadline.
-        n.b.messages().publisher().publish("topic", as_bytes("d1"), b_to_a->session_id());
+        n.b.messages().publisher().publish("topic", as_bytes("d1"), b_to_a->status().session_id());
         n.drive();
         n.advance(k_period + k_tick_granularity);
         REQUIRE(n.count(liveness_kind::missed_deadline) == 1);
@@ -43,7 +43,7 @@ TEST_CASE("deadline liveliness: a data gap beyond the requested deadline fires e
         REQUIRE(n.count(liveness_kind::missed_deadline) == 1);
 
         // Resume clears the latch; a second lapse re-fires.
-        n.b.messages().publisher().publish("topic", as_bytes("d2"), b_to_a->session_id());
+        n.b.messages().publisher().publish("topic", as_bytes("d2"), b_to_a->status().session_id());
         n.drive();
         n.advance(k_period + k_tick_granularity);
         REQUIRE(n.count(liveness_kind::missed_deadline) == 2);

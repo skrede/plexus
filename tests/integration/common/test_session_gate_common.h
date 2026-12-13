@@ -91,7 +91,7 @@ struct lone_session
 
     void inject(std::span<const std::byte> frame)
     {
-        subject->inject_receive(frame);
+        subject->intake().receive(frame);
         ex.drain();
     }
 

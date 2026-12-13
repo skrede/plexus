@@ -93,7 +93,7 @@ inline std::int32_t downs(const std::vector<edge> &edges)
 inline bool carried(engine &e, const node_id &id)
 {
     bool found = false;
-    e.registry().for_each_connected([&](const node_id &, engine::session_type &s) { found = found || s.msg_peer().node_name == plexus::io::node_name_of(id); });
+    e.registry().for_each_connected([&](const node_id &, engine::session_type &s) { found = found || s.status().msg_peer().node_name == plexus::io::node_name_of(id); });
     return found;
 }
 

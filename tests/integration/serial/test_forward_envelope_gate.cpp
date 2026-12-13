@@ -122,23 +122,23 @@ TEST_CASE("envelope gate: an oversized forwarded frame drops-with-count at the s
 
         relay.start();
         peer.start();
-        plexus::testing::pump_until(io, [&] { return relay.is_complete() && peer.is_complete(); }, k_pump_bound);
-        REQUIRE(relay.is_complete());
-        REQUIRE(peer.is_complete());
+        plexus::testing::pump_until(io, [&] { return relay.status().is_complete() && peer.status().is_complete(); }, k_pump_bound);
+        REQUIRE(relay.status().is_complete());
+        REQUIRE(peer.status().is_complete());
 
         // The relay serves the topic over the narrow leg (the exact channel a downstream demand would
         // fan onto). The probe reports the framed ceiling; an unprobed inproc channel is unlimited.
-        REQUIRE(relay.msg_peer().channel.max_frame_bytes() == k_ceiling + wire::header_size);
+        REQUIRE(relay.status().msg_peer().channel.max_frame_bytes() == k_ceiling + wire::header_size);
         plexus::inproc::inproc_bus<> ibus;
         plexus::inproc::inproc_executor<> iex{ibus};
         plexus::inproc::inproc_channel<> unprobed{iex};
         REQUIRE(pio::detail::channel_frame_ceiling(unprobed) == (std::numeric_limits<std::size_t>::max)());
-        REQUIRE(pio::detail::channel_frame_ceiling(relay.msg_peer().channel) == k_ceiling + wire::header_size);
+        REQUIRE(pio::detail::channel_frame_ceiling(relay.status().msg_peer().channel) == k_ceiling + wire::header_size);
 
-        const bool attached = relay_messages.admission().attach_for_fanout(serial_msg_fwd::peer{relay.msg_peer().channel, "narrow"}, "gated");
+        const bool attached = relay_messages.admission().attach_for_fanout(serial_msg_fwd::peer{relay.status().msg_peer().channel, "narrow"}, "gated");
         plexus::testing::pump_until(io, [&] { return true; }, k_pump_bound);
         REQUIRE(attached);
-        REQUIRE(peer_messages.attach(peer.msg_peer(), "gated"));
+        REQUIRE(peer_messages.attach(peer.status().msg_peer(), "gated"));
 
         pio::forward_options opts;
         opts.splice_slot_bytes = 16u * 1024; // room for the oversized envelope in a pool slot
@@ -155,7 +155,7 @@ TEST_CASE("envelope gate: an oversized forwarded frame drops-with-count at the s
 
         REQUIRE(oversize_drops == 1u);  // drop-with-count at the splice
         REQUIRE(peer_deliveries == 0u); // the oversized frame never crossed
-        REQUIRE(peer.is_complete());    // and the narrow session was NOT torn down
+        REQUIRE(peer.status().is_complete());    // and the narrow session was NOT torn down
 
         // A fitting frame on the SAME leg transits and delivers — the drop above was size-selective
         // over a live wire, not a dead one.
@@ -164,7 +164,7 @@ TEST_CASE("envelope gate: an oversized forwarded frame drops-with-count at the s
         plexus::testing::pump_until(io, [&] { return peer_deliveries > 0; }, k_pump_bound);
 
         REQUIRE(peer_deliveries == 1u);
-        REQUIRE(peer.is_complete());
+        REQUIRE(peer.status().is_complete());
         REQUIRE(oversize_drops == 1u); // the fitting frame added no new drop
     }
 }

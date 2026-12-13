@@ -38,8 +38,8 @@ TEST_CASE("host_identity: a plaintext (no security posture) attach has no authen
     transport.dial({"inproc", "svc"});
     ex.drain();
 
-    REQUIRE(requester->is_complete());
+    REQUIRE(requester->status().is_complete());
     // No PSK posture -> no authenticated host identity is asserted (absence is meaningful).
-    REQUIRE_FALSE(requester->authenticated_host_identity().has_value());
-    REQUIRE_FALSE(responder->authenticated_host_identity().has_value());
+    REQUIRE_FALSE(requester->negotiator().authenticated_host_identity().has_value());
+    REQUIRE_FALSE(responder->negotiator().authenticated_host_identity().has_value());
 }

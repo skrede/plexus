@@ -413,7 +413,7 @@ TEST_CASE("inproc drop seam: a REAL partner-end close drives an automatic re-dia
         net.a.reach(net.id_b);
         net.drive();
         REQUIRE(net.a.is_connected(net.id_b));
-        const auto pre_epoch = net.a.session_for(net.id_b)->session_id();
+        const auto pre_epoch = net.a.session_for(net.id_b)->status().session_id();
         const auto before    = net.a.attempt_count(net.id_b);
 
         // Induce a REAL transport drop by closing B's ACCEPTED end: A's dialer
@@ -428,7 +428,7 @@ TEST_CASE("inproc drop seam: a REAL partner-end close drives an automatic re-dia
         // Drive the backoff: A re-dials and re-handshakes a strictly-later epoch.
         net.advance(k_ceiling);
         REQUIRE(net.a.is_connected(net.id_b));
-        REQUIRE(net.a.session_for(net.id_b)->session_id() != pre_epoch);
+        REQUIRE(net.a.session_for(net.id_b)->status().session_id() != pre_epoch);
         ++proven;
     }
     REQUIRE(proven == k_iterations);
@@ -557,7 +557,7 @@ TEST_CASE("inproc drop seam: a SEMANTIC protocol-error close (an FSM abort from 
         auto *a_session = net.a.session_for(net.id_b);
         REQUIRE(a_session != nullptr);
         auto reject = make_handshake_response(plexus::wire::handshake_status::version_incompatible);
-        a_session->on_receive(reject);
+        a_session->intake().receive(reject);
         net.drive();
 
         REQUIRE(net.a_logger.warns == warns_before + 1); // exactly one warn, never per-byte
@@ -598,7 +598,7 @@ TEST_CASE("inproc drop seam: a header-undecodable complete frame closes via the 
         auto *a_session = net.a.session_for(net.id_b);
         REQUIRE(a_session != nullptr);
         auto bad = make_undecodable_frame();
-        a_session->on_receive(bad);
+        a_session->intake().receive(bad);
         net.drive();
 
         REQUIRE(net.a_logger.warns == warns_before + 2);
@@ -634,8 +634,8 @@ TEST_CASE("inproc drop seam: a benign unknown-topic data frame reaches the forwa
         // gate passes it through to the forwarder tail rather than dropping it.
         auto *a_session = net.a.session_for(net.id_b);
         REQUIRE(a_session != nullptr);
-        auto frame = make_unknown_topic_frame(a_session->peer_session_id());
-        a_session->on_receive(frame);
+        auto frame = make_unknown_topic_frame(a_session->status().peer_session_id());
+        a_session->intake().receive(frame);
         net.drive();
 
         REQUIRE(net.a.is_connected(net.id_b));            // the session is NOT closed
@@ -725,7 +725,7 @@ TEST_CASE("inproc drop seam: an engine-installed observer sees an unroutable inp
         // which the engine bound to its posted drop_sink at dial time.
         auto *a_session = a.session_for(id_b);
         REQUIRE(a_session != nullptr);
-        a_session->emit_heartbeat();
+        a_session->sender().emit_heartbeat();
         ex.drain(); // the bus fails to match inside the step loop, then the posted drop fans out
 
         REQUIRE(observer.any());

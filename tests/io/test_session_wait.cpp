@@ -15,7 +15,7 @@ TEST_CASE("session_wait a handshake expiry queued before the key confirmation wa
     a.queue_expiry();
     a.claim(true);
     REQUIRE(a.asked == 0);
-    REQUIRE_FALSE(a.session->is_complete());
+    REQUIRE_FALSE(a.session->status().is_complete());
     a.run();
 
     CHECK_FALSE(a.saw(lifecycle_edge::rejected));
@@ -64,7 +64,7 @@ TEST_CASE("session_wait a current key confirmation wait closes the held newcomer
     accepted_session a{true, true};
     a.claim(true);
     REQUIRE(a.asked == 0);
-    REQUIRE_FALSE(a.session->is_complete());
+    REQUIRE_FALSE(a.session->status().is_complete());
     a.queue_expiry();
     a.run();
 
@@ -77,7 +77,7 @@ TEST_CASE("session_wait a current subscribe retry wait resends the unacknowledge
 {
     accepted_session a{false, true};
     a.claim(false);
-    REQUIRE(a.session->is_complete());
+    REQUIRE(a.session->status().is_complete());
     a.session->subscribe("wait/topic");
     const std::int32_t sent = a.probe.sends;
     a.queue_expiry();

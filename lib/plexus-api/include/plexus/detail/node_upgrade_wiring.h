@@ -109,10 +109,10 @@ template<typename Engine, typename Member>
 io::upgrade_receive mint_receive_lane(Engine &engine, Member &member, std::string_view node_name, std::string_view fqn)
 {
     const auto *session = engine.registry().directory().session_for_name(node_name);
-    if(session == nullptr || !session->is_complete())
+    if(session == nullptr || !session->status().is_complete())
         return io::upgrade_receive{io::fallback_reason::transient};
     const std::string key{fqn};
-    auto handle = member.mint_receive_companion(key, session->peer_identity(), drop_lanes_on_loss(engine, key));
+    auto handle = member.mint_receive_companion(key, session->status().peer_identity(), drop_lanes_on_loss(engine, key));
     if(!handle)
         return io::upgrade_receive{member.last_fallback_reason()};
     const io::reader_claim reader = handle->reader_claim();

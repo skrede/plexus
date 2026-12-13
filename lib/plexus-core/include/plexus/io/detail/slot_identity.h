@@ -46,7 +46,7 @@ public:
         m_state.record.peer_id   = id;
         m_state.record.node_name = node_name_of(id);
         if(m_state.session)
-            m_state.session->adopt_peer_name(engine_internal_t{}, m_state.record.node_name);
+            m_state.session->delivery(engine_internal_t{}).adopt_peer_name(engine_internal_t{}, m_state.record.node_name);
     }
 
     // A dialed slot whose peer proved an identity other than its card's leaves service and releases its endpoint to
@@ -88,9 +88,9 @@ public:
     // disconnected edge precedes the redial its dialed slot then schedules.
     void tear_down_stale(disconnect_cause cause)
     {
-        if(!m_state.session || !m_state.session->is_complete())
+        if(!m_state.session || !m_state.session->status().is_complete())
             return;
-        const peer_kind kind = m_state.session->kind(engine_internal_t{});
+        const peer_kind kind = m_state.session->handshake(engine_internal_t{}).kind(engine_internal_t{});
         if(close_if_superseded(kind))
             return;
         m_state.session->tear_down_with_cause(engine_internal_t{}, cause);
@@ -109,11 +109,11 @@ private:
         if(!m_state.session)
             return false;
         const peer_session<Policy> &s = *m_state.session;
-        if(s.is_demoted(engine_internal_t{}))
+        if(s.lifecycle(engine_internal_t{}).is_demoted(engine_internal_t{}))
             return true;
         bool other = false;
-        if(s.is_complete())
-            m_table.for_each_connected([&](const node_id &, const peer_session<Policy> &o) { other = other || (&o != &s && o.peer_identity() == s.peer_identity()); });
+        if(s.status().is_complete())
+            m_table.for_each_connected([&](const node_id &, const peer_session<Policy> &o) { other = other || (&o != &s && o.status().peer_identity() == s.status().peer_identity()); });
         return other;
     }
 
@@ -122,7 +122,7 @@ private:
         for(const auto &[key, other] : m_table.slots())
         {
             const auto &s = other->session();
-            if(other.get() != &m_slot && s && s->is_complete() && s->peer_identity() == proven)
+            if(other.get() != &m_slot && s && s->status().is_complete() && s->status().peer_identity() == proven)
                 return other.get();
         }
         return nullptr;
@@ -132,7 +132,7 @@ private:
     // older is what a restarted peer left behind, or a second dial that reached the same host.
     bool newcomer_survives(slot_type &incumbent, const node_id &proven, peer_kind kind)
     {
-        const bool crossed   = incumbent.session()->kind(engine_internal_t{}) != kind;
+        const bool crossed   = incumbent.session()->handshake(engine_internal_t{}).kind(engine_internal_t{}) != kind;
         const peer_kind kept = crossed ? detail::kept_kind(m_build.fsm_cfg.self_id, proven) : kind;
         detail::warn_resolution(m_build.logger, proven, kept, crossed);
         if(kept != kind)
@@ -150,9 +150,9 @@ private:
     void supersede(slot_type &incumbent, const std::string &survivor_name)
     {
         peer_session<Policy> &loser = *incumbent.session();
-        detail::fold_demand(m_build, loser.msg_peer().node_name, survivor_name);
+        detail::fold_demand(m_build, loser.status().msg_peer().node_name, survivor_name);
         if(m_build.on_session_superseded)
-            m_build.on_session_superseded(incumbent.record().peer_id, loser.msg_peer().node_name, survivor_name);
+            m_build.on_session_superseded(incumbent.record().peer_id, loser.status().msg_peer().node_name, survivor_name);
         loser.demote_loser(engine_internal_t{});
         m_table.leave_service(incumbent);
     }

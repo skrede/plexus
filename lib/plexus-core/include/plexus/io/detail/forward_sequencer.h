@@ -119,7 +119,7 @@ private:
         const std::size_t inner_n  = inner_frame.size() < wire::detail::k_forwarded_inner_max ? inner_frame.size() : wire::detail::k_forwarded_inner_max;
         m_scratch.resize(wire::header_size + wire::detail::forwarded_frame_preamble_size + sizeof(std::uint32_t) + inner_n);
         const std::size_t n = detail::encode_forwarded_wire_into(m_scratch, origin, destination, out_hop, m_seq++, 0, inner_frame);
-        s.rpc_peer().channel.send(std::span<const std::byte>{m_scratch.data(), n});
+        s.status().rpc_peer().channel.send(std::span<const std::byte>{m_scratch.data(), n});
     }
 };
 

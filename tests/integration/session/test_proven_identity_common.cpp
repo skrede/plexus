@@ -130,7 +130,7 @@ engine::session_type *proven_net::accepted_from_a()
     b.registry().for_each_connected(
             [&](const node_id &, engine::session_type &s)
             {
-                if(s.peer_identity() == id_a)
+                if(s.status().peer_identity() == id_a)
                     found = &s;
             });
     return found;

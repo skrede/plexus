@@ -112,7 +112,7 @@ TEST_CASE("routing_engine_dial: dialing an endpoint builds exactly one completed
     p.ex.drain();
 
     REQUIRE(p.a.is_connected(endpoint_id(ep)));
-    REQUIRE(p.a.session_for(endpoint_id(ep))->session_id() != 0);
+    REQUIRE(p.a.session_for(endpoint_id(ep))->status().session_id() != 0);
     REQUIRE(p.connected_count() == 1);
 }
 
@@ -151,7 +151,7 @@ TEST_CASE("routing_engine_dial: redialing the same endpoint mints no second slot
     p.a.dial(ep);
     p.ex.drain();
     REQUIRE(p.a.is_connected(endpoint_id(ep)));
-    const auto epoch = p.a.session_for(endpoint_id(ep))->session_id();
+    const auto epoch = p.a.session_for(endpoint_id(ep))->status().session_id();
 
     // The same endpoint hashes to the same provisional id, so ensure_slot's find early-returns and
     // endpoint_claimed never trips: the persistent slot and its epoch survive the redial.
@@ -159,5 +159,5 @@ TEST_CASE("routing_engine_dial: redialing the same endpoint mints no second slot
     p.ex.drain();
 
     REQUIRE(p.connected_count() == 1);
-    REQUIRE(p.a.session_for(endpoint_id(ep))->session_id() == epoch);
+    REQUIRE(p.a.session_for(endpoint_id(ep))->status().session_id() == epoch);
 }

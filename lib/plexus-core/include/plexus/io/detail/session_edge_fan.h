@@ -152,7 +152,7 @@ private:
         if(ev.edge != lifecycle_edge::disconnected && ev.edge != lifecycle_edge::dead)
             return;
         typename Directory::session_type *torn = m_directory.session_for(ev.id);
-        const node_id who                      = torn != nullptr && torn->peer_identity() != node_id{} ? torn->peer_identity() : ev.id;
+        const node_id who                      = torn != nullptr && torn->status().peer_identity() != node_id{} ? torn->status().peer_identity() : ev.id;
         if(!m_directory.any_session_for(who))
         {
             m_relay.withdraw(who);
@@ -172,7 +172,7 @@ private:
         typename Directory::session_type *s = m_directory.live_session_for(slot_id);
         if(s == nullptr)
             return;
-        const node_id proven = s->peer_identity();
+        const node_id proven = s->status().peer_identity();
         if(m_routes.is_reported(proven))
             m_messages.intake().suppress(proven);
     }

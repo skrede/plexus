@@ -152,7 +152,7 @@ struct unix_reconnect
 
     bool both_complete() const
     {
-        return requester && responder && requester->is_complete() && responder->is_complete();
+        return requester && responder && requester->status().is_complete() && responder->status().is_complete();
     }
 
 private:

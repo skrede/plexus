@@ -363,9 +363,9 @@ TEST_CASE("inproc reconnect: an initial refused dial backs off and re-dials, com
         h.listen();
         h.advance(std::chrono::milliseconds(10001));
         REQUIRE(h.requester);
-        REQUIRE(h.requester->is_complete());
-        REQUIRE(h.responder->is_complete());
-        REQUIRE(h.requester->session_id() != 0);
+        REQUIRE(h.requester->status().is_complete());
+        REQUIRE(h.responder->status().is_complete());
+        REQUIRE(h.requester->status().session_id() != 0);
         ++proven;
     }
     REQUIRE(proven == k_iterations);
@@ -385,8 +385,8 @@ TEST_CASE("inproc reconnect: an established session whose channel drops re-dials
         h.listen();
         h.driver.start();
         h.drive();
-        REQUIRE(h.requester->is_complete());
-        const auto first_epoch            = h.requester->session_id();
+        REQUIRE(h.requester->status().is_complete());
+        const auto first_epoch            = h.requester->status().session_id();
         const auto attempts_after_connect = h.driver.attempt_count();
 
         // A clean, intentional close does NOT advance the attempt counter (no re-dial
@@ -402,10 +402,10 @@ TEST_CASE("inproc reconnect: an established session whose channel drops re-dials
         h.advance(std::chrono::milliseconds(10001));
 
         // A fresh session re-handshaked to completion with a NEW epoch.
-        REQUIRE(h.requester->is_complete());
-        REQUIRE(h.responder->is_complete());
-        REQUIRE(h.requester->session_id() != 0);
-        REQUIRE(h.requester->session_id() != first_epoch);
+        REQUIRE(h.requester->status().is_complete());
+        REQUIRE(h.responder->status().is_complete());
+        REQUIRE(h.requester->status().session_id() != 0);
+        REQUIRE(h.requester->status().session_id() != first_epoch);
         ++proven;
     }
     REQUIRE(proven == k_iterations);
@@ -501,29 +501,29 @@ TEST_CASE("inproc reconnect: each reconnect mints a fresh epoch and the stalenes
         h.listen();
         h.driver.start();
         h.drive();
-        REQUIRE(h.requester->is_complete());
-        const auto dead_epoch = h.requester->session_id();
+        REQUIRE(h.requester->status().is_complete());
+        const auto dead_epoch = h.requester->status().session_id();
 
         // Reconnect: drop → backoff → re-dial → fresh handshake → NEW epoch.
         h.driver.on_channel_dropped();
         h.advance(std::chrono::milliseconds(10001));
-        REQUIRE(h.requester->is_complete());
-        const auto live_epoch = h.requester->session_id();
+        REQUIRE(h.requester->status().is_complete());
+        const auto live_epoch = h.requester->status().session_id();
         REQUIRE(live_epoch != dead_epoch);
 
         // Subscribe so the responder resolves the topic; latch the live epoch with a
         // real publish from the reconnected requester.
-        REQUIRE(h.resp_messages.attach(h.responder->msg_peer(), "topic"));
-        REQUIRE(h.req_messages.admission().attach_for_fanout(h.requester->msg_peer(), "topic"));
+        REQUIRE(h.resp_messages.attach(h.responder->status().msg_peer(), "topic"));
+        REQUIRE(h.req_messages.admission().attach_for_fanout(h.requester->status().msg_peer(), "topic"));
         h.drive();
         h.req_messages.publisher().publish("topic", as_bytes(std::string{"live"}), live_epoch);
         h.drive();
         REQUIRE(h.resp_received.size() == 1);
-        REQUIRE(h.responder->peer_session_id() == live_epoch);
+        REQUIRE(h.responder->status().peer_session_id() == live_epoch);
 
         // A straggler carrying the DEAD incarnation's epoch is dropped by the gate.
         auto straggler = make_data_frame("dead-incarnation", dead_epoch);
-        h.responder->on_receive(straggler);
+        h.responder->intake().receive(straggler);
         h.drive();
         REQUIRE(h.resp_received.size() == 1); // DROPPED, not delivered
         ++proven;
@@ -541,13 +541,13 @@ TEST_CASE("inproc reconnect: the POST-RECONNECT publish loop stays frame-once (p
     h.listen();
     h.driver.start();
     h.drive();
-    REQUIRE(h.requester->is_complete());
+    REQUIRE(h.requester->status().is_complete());
 
     // Reconnect once so the gate runs in a POST-RECONNECT context: the session was
     // torn down, re-dialed through the transport, and re-handshaked to a fresh epoch.
     h.driver.on_channel_dropped();
     h.advance(std::chrono::milliseconds(10001));
-    REQUIRE(h.requester->is_complete());
+    REQUIRE(h.requester->status().is_complete());
     REQUIRE(h.driver.attempt_count() >= 1);
 
     // The steady-state hot path the architecture governs is the forwarder's

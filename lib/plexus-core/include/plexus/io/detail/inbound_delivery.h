@@ -6,6 +6,7 @@
 #include "plexus/io/detail/control_sender.h"
 #include "plexus/io/detail/session_events.h"
 #include "plexus/io/detail/topic_delivery.h"
+#include "plexus/io/detail/engine_internal.h"
 #include "plexus/io/detail/peer_session_gate.h"
 #include "plexus/io/detail/unsolicited_resend.h"
 
@@ -81,7 +82,7 @@ public:
         return m_rpc_peer;
     }
 
-    void adopt_peer_name(const std::string &name)
+    void adopt_peer_name(detail::engine_internal_t, const std::string &name)
     {
         m_msg_peer.node_name = name;
         m_rpc_peer.node_name = name;
@@ -123,7 +124,7 @@ public:
 
     void deliver_request(std::span<const std::byte> inner)
     {
-        if(!m_procedures.deliver_request(m_rpc_peer, inner, m_session.session_id()))
+        if(!m_procedures.deliver_request(m_rpc_peer, inner, m_session.status().session_id()))
             m_events.report_malformed();
     }
 
@@ -137,7 +138,7 @@ public:
     // warned and dropped but still released, never leaked.
     void deliver_object(const object_carrier &c)
     {
-        if(detail::classify(m_session.is_complete(), wire::msg_type::unidirectional) != gate_verdict::admit)
+        if(detail::classify(m_session.status().is_complete(), wire::msg_type::unidirectional) != gate_verdict::admit)
         {
             m_events.report_drop(drop_cause::unestablished, c.topic_hash);
             return release(c);

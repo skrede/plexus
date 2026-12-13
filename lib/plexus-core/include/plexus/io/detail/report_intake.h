@@ -69,7 +69,7 @@ public:
     void reset_windows_for_reporter(const node_id &id)
     {
         if(typename Directory::session_type *s = m_directory.live_session_for(id))
-            m_routes.peers().reset_reported_windows(s->peer_identity());
+            m_routes.peers().reset_reported_windows(s->status().peer_identity());
     }
 
 private:

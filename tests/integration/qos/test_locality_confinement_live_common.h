@@ -111,12 +111,12 @@ struct live_link
 template<typename Link>
 inline void prove_link_confinement(Link &l, const std::string &fqn, locality including_mask, locality excluding_mask)
 {
-    l.pump_until([&] { return l.publisher && l.subscriber && l.publisher->is_complete() && l.subscriber->is_complete(); });
-    REQUIRE(l.publisher->is_complete());
-    REQUIRE(l.subscriber->is_complete());
+    l.pump_until([&] { return l.publisher && l.subscriber && l.publisher->status().is_complete() && l.subscriber->status().is_complete(); });
+    REQUIRE(l.publisher->status().is_complete());
+    REQUIRE(l.subscriber->status().is_complete());
 
-    REQUIRE(l.sub_messages.attach(l.subscriber->msg_peer(), fqn));
-    REQUIRE(l.pub_messages.admission().attach_for_fanout(l.publisher->msg_peer(), fqn));
+    REQUIRE(l.sub_messages.attach(l.subscriber->status().msg_peer(), fqn));
+    REQUIRE(l.pub_messages.admission().attach_for_fanout(l.publisher->status().msg_peer(), fqn));
     l.settle();
 
     const std::string payload = "live-confined-payload";
@@ -124,14 +124,14 @@ inline void prove_link_confinement(Link &l, const std::string &fqn, locality inc
     // Excluded reach: the publisher's fan-out gate drops the send — nothing arrives.
     l.pub_messages.declare(fqn, plexus::topic_qos{.reach = excluding_mask});
     l.received.clear();
-    l.pub_messages.publisher().publish(fqn, as_bytes(payload), l.publisher->session_id());
+    l.pub_messages.publisher().publish(fqn, as_bytes(payload), l.publisher->status().session_id());
     l.settle(std::chrono::milliseconds(40));
     REQUIRE(l.received.empty()); // an off-tier topic NEVER crosses this transport
 
     // Including reach: the same fan-out delivers over the real transport.
     l.pub_messages.declare(fqn, plexus::topic_qos{.reach = including_mask});
     l.received.clear();
-    l.pub_messages.publisher().publish(fqn, as_bytes(payload), l.publisher->session_id());
+    l.pub_messages.publisher().publish(fqn, as_bytes(payload), l.publisher->status().session_id());
     l.pump_until([&] { return !l.received.empty(); });
     REQUIRE(l.received.size() == 1);
     REQUIRE(l.received.front() == payload);

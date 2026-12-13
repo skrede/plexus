@@ -81,8 +81,8 @@ TEST_CASE("crossed dial: an incumbent that loses closes with its retired id repo
 
     auto *survivor = net.b.e.session_for(net.id_a);
     REQUIRE(survivor != nullptr);
-    REQUIRE(survivor->is_complete());
-    const auto &demands = net.b.e.messages().remembered_topics(survivor->msg_peer().node_name);
+    REQUIRE(survivor->status().is_complete());
+    const auto &demands = net.b.e.messages().remembered_topics(survivor->status().msg_peer().node_name);
     CHECK(demands.size() == 1);
     net.publish_from(net.a);
     CHECK(net.b.received.size() == 1);

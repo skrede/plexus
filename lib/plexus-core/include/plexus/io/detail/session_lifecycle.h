@@ -3,7 +3,9 @@
 
 #include "plexus/io/detail/pending_ops.h"
 #include "plexus/io/detail/session_timer.h"
+#include "plexus/io/detail/engine_internal.h"
 
+#include "plexus/io/lifecycle_event.h"
 #include "plexus/io/disconnect_cause.h"
 
 #include "plexus/policy.h"
@@ -12,6 +14,9 @@
 #include <cstdint>
 
 namespace plexus::io::detail {
+
+template<typename Policy>
+class session_events;
 
 // Public because the session's parts share it: the handshake and the subscribe retry arm their waits on the timer, and
 // teardown and the intake read and reset the flags and epochs. The waits are declared before the timer that counts on them.
@@ -41,6 +46,24 @@ struct session_lifecycle
     bool silent(std::chrono::nanoseconds window) const
     {
         return clock_type::now() - last_admitted > window;
+    }
+
+    bool silent(detail::engine_internal_t, std::chrono::nanoseconds window) const
+    {
+        return silent(window);
+    }
+
+    bool is_demoted(detail::engine_internal_t) const noexcept
+    {
+        return quiet_teardown;
+    }
+
+    void maybe_fire_ready(bool subscribes_idle, session_events<Policy> &events)
+    {
+        if(!subscribes_idle || ready_latched_this_cycle)
+            return;
+        ready_latched_this_cycle = true;
+        events.fire_lifecycle(lifecycle_edge::ready);
     }
 
     bool torn_down;

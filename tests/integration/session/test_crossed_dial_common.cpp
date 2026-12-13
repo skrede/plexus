@@ -38,7 +38,7 @@ std::vector<std::string> resolution_lines(const recording_logger &log)
 std::size_t complete_sessions_for(engine &e, const node_id &proven)
 {
     std::size_t n = 0;
-    e.registry().for_each_connected([&](const node_id &, engine::session_type &s) { n += s.peer_identity() == proven ? 1 : 0; });
+    e.registry().for_each_connected([&](const node_id &, engine::session_type &s) { n += s.status().peer_identity() == proven ? 1 : 0; });
     return n;
 }
 
@@ -48,7 +48,7 @@ std::optional<node_id> kept_slot(engine &e, const node_id &proven)
     e.registry().for_each_connected(
             [&](const node_id &id, engine::session_type &s)
             {
-                if(s.peer_identity() == proven)
+                if(s.status().peer_identity() == proven)
                     slots.push_back(id);
             });
     return slots.size() == 1 ? std::optional<node_id>{slots.front()} : std::nullopt;

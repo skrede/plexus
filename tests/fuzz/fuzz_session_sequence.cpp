@@ -77,8 +77,8 @@ void inject_foreign(session_link &link, fuzz_input &in)
     const side s = side_field(in);
     require_quiescence(link);
     session_end &end       = link.at(s);
-    const bool established = end.live && end.live->is_complete() && !end.closed() && end.live->peer_session_id() != 0;
-    const frame f          = foreign_frame(in, established ? end.live->peer_session_id() : 0);
+    const bool established = end.live && end.live->status().is_complete() && !end.closed() && end.live->status().peer_session_id() != 0;
+    const frame f          = foreign_frame(in, established ? end.live->status().peer_session_id() : 0);
     link.inject(s, f);
     require_quiescence(link);
     fuzz_require(!established || !end.closed(), "a frame from a foreign epoch never closes an established session");
@@ -109,7 +109,7 @@ void drive(session_link &link, fuzz_input &)
 
 void heartbeat(session_link &link, fuzz_input &in)
 {
-    link.call(side_field(in), [](session &s) { s.emit_heartbeat(); });
+    link.call(side_field(in), [](session &s) { s.sender().emit_heartbeat(); });
 }
 
 void tear_down(session_link &link, fuzz_input &in)
@@ -132,12 +132,12 @@ void check(session_end &end)
     if(!end.live)
         return;
     const bool closed        = end.closed();
-    const std::uint64_t peer = end.live->peer_session_id();
-    fuzz_require(!end.seen.complete || end.live->is_complete() || closed, "completion never reverts while the session is open");
+    const std::uint64_t peer = end.live->status().peer_session_id();
+    fuzz_require(!end.seen.complete || end.live->status().is_complete() || closed, "completion never reverts while the session is open");
     fuzz_require(end.seen.peer_session_id == 0 || peer == end.seen.peer_session_id || (closed && peer == 0), "a latched peer_session_id never changes");
-    fuzz_require(!end.seen.identity || closed || end.live->peer_identity() == *end.seen.identity, "a proven identity never changes while the session is open");
+    fuzz_require(!end.seen.identity || closed || end.live->status().peer_identity() == *end.seen.identity, "a proven identity never changes while the session is open");
     fuzz_require(end.seen.disconnects == 0 || (end.seen.disconnects == 1 && closed), "a disconnected edge fires at most once, from a closed session");
-    end.seen.complete = end.seen.complete || end.live->is_complete();
+    end.seen.complete = end.seen.complete || end.live->status().is_complete();
     if(end.seen.peer_session_id == 0)
         end.seen.peer_session_id = peer;
 }

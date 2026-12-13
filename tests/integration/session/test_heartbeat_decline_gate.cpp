@@ -90,32 +90,32 @@ TEST_CASE("heartbeat_decline_gate: a pre-handshake decline heartbeat does not mu
 {
     lone_responder link;
     REQUIRE(link.responder.has_value());
-    REQUIRE_FALSE(link.responder->is_complete());
+    REQUIRE_FALSE(link.responder->status().is_complete());
 
     std::vector<std::pair<node_id, bool>> declines;
     plexus::testing::inspect(*link.responder).hooks().on_decline_seen([&](const node_id &id, bool declining) { declines.emplace_back(id, declining); });
 
-    link.responder->inject_receive(heartbeat_decline_frame());
+    link.responder->intake().receive(heartbeat_decline_frame());
     link.ex.drain();
 
     REQUIRE(declines.empty());
-    REQUIRE_FALSE(link.responder->is_complete());
+    REQUIRE_FALSE(link.responder->status().is_complete());
 }
 
 TEST_CASE("heartbeat_decline_gate: a decline heartbeat on a completed session is honored under the proven identity", "[integration][heartbeat][decline]")
 {
     session_link link;
     link.drive();
-    REQUIRE(link.responder->is_complete());
+    REQUIRE(link.responder->status().is_complete());
 
     std::vector<std::pair<node_id, bool>> declines;
     plexus::testing::inspect(*link.responder).hooks().on_decline_seen([&](const node_id &id, bool declining) { declines.emplace_back(id, declining); });
 
-    link.responder->inject_receive(heartbeat_decline_frame());
+    link.responder->intake().receive(heartbeat_decline_frame());
     link.drive();
 
     REQUIRE(declines.size() == 1);
     REQUIRE(declines.front().second);
-    REQUIRE(declines.front().first == link.responder->peer_identity());
+    REQUIRE(declines.front().first == link.responder->status().peer_identity());
     REQUIRE(declines.front().first != node_id{});
 }

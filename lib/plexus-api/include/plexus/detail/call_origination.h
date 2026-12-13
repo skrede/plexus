@@ -77,11 +77,11 @@ void issue_direct_call(Engine &engine, const node_id &self, Session &session, st
                        std::optional<publisher_gid> provider, std::optional<std::chrono::nanoseconds> deadline, bool with_fallback)
 {
     if(with_fallback)
-        return engine.procedures().call(session.rpc_peer(), fqn, param, direct_response_with_fallback(engine, self, fqn, param, std::move(on_reply), provider, deadline), deadline,
-                                        session.session_id());
+        return engine.procedures().call(session.status().rpc_peer(), fqn, param, direct_response_with_fallback(engine, self, fqn, param, std::move(on_reply), provider, deadline),
+                                        deadline, session.status().session_id());
     engine.procedures().call(
-            session.rpc_peer(), fqn, param, [on_reply = std::move(on_reply), provider](wire::rpc_status status, std::span<const std::byte> bytes) mutable
-            { on_reply(status, bytes, provider); }, deadline, session.session_id());
+            session.status().rpc_peer(), fqn, param, [on_reply = std::move(on_reply), provider](wire::rpc_status status, std::span<const std::byte> bytes) mutable
+            { on_reply(status, bytes, provider); }, deadline, session.status().session_id());
 }
 
 }

@@ -380,7 +380,7 @@ TEST_CASE("inproc observer: on_peer_ready over the REAL loop, then the awaited p
         auto *b_inbound = net.b.session_for(net.id_a);
         REQUIRE(b_inbound != nullptr);
         net.drive(); // let B's producer-side fanout settle from A's subscribe
-        net.b.messages().publisher().publish("topic", as_bytes(payload), b_inbound->session_id());
+        net.b.messages().publisher().publish("topic", as_bytes(payload), b_inbound->status().session_id());
         net.drive();
 
         REQUIRE(a_received.size() == 1);
@@ -631,8 +631,8 @@ TEST_CASE("inproc observer: a forged subscribe_response with no outstanding matc
         // guard warns-and-drops it BEFORE the decrement, so the uint16_t cannot wrap.
         auto *a_session = net.a.session_for(net.id_b);
         REQUIRE(a_session != nullptr);
-        auto forged = make_subscribe_response(a_session->peer_session_id());
-        a_session->on_receive(forged);
+        auto forged = make_subscribe_response(a_session->status().peer_session_id());
+        a_session->intake().receive(forged);
         net.drive();
 
         // The session is intact and a later legitimate subscribe still reaches ready —

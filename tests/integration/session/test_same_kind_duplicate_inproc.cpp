@@ -67,7 +67,7 @@ std::optional<peer_kind> kept_kind_of(engine &e, const node_id &proven)
     e.registry().for_each_connected(
             [&](const node_id &, engine::session_type &s)
             {
-                if(s.peer_identity() != proven)
+                if(s.status().peer_identity() != proven)
                     return;
                 ++n;
                 kind = plexus::testing::inspect(s).handshake().kind();

@@ -67,7 +67,7 @@ static_assert(hooks_with_inspection_key<session>);
 TEST_CASE("session hooks member: a hook set through the inspection seam fires on the session's heartbeat", "[integration][session_hooks]")
 {
     established_acceptor f;
-    REQUIRE(f.subject->is_complete());
+    REQUIRE(f.subject->status().is_complete());
     std::vector<plexus::node_id> stamps;
     plexus::testing::inspect(*f.subject).hooks().on_stamp_seen([&stamps](const plexus::node_id &id) { stamps.push_back(id); });
     f.hear(frame_for(wire::msg_type::heartbeat));

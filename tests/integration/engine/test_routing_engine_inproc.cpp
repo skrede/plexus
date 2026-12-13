@@ -45,7 +45,7 @@ TEST_CASE("inproc routing: LAZY (default) opens no session until a demand call, 
         net.a.reach(net.id_b);
         net.drive();
         REQUIRE(net.a.is_connected(net.id_b));
-        REQUIRE(net.a.session_for(net.id_b)->session_id() != 0);
+        REQUIRE(net.a.session_for(net.id_b)->status().session_id() != 0);
         ++proven;
     }
     REQUIRE(proven == k_iterations);
@@ -90,7 +90,7 @@ TEST_CASE("inproc routing: EAGER (opt-in knob) dials and completes off note_peer
         net.drive();
 
         REQUIRE(net.a.is_connected(net.id_b));
-        REQUIRE(net.a.session_for(net.id_b)->session_id() != 0);
+        REQUIRE(net.a.session_for(net.id_b)->status().session_id() != 0);
         ++proven;
     }
     REQUIRE(proven == k_iterations);

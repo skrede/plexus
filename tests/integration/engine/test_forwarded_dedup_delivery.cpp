@@ -111,11 +111,11 @@ TEST_CASE("forwarded_dedup_delivery: a double-injected forwarded frame delivers 
 {
     session_link link;
     link.drive();
-    REQUIRE(link.responder->is_complete());
+    REQUIRE(link.responder->status().is_complete());
 
     // The receiving node resolves the topic (registers topic_hash -> fqn) so the forwarded unidirectional
     // is deliverable rather than dropped topic_unknown.
-    link.resp_messages.attach(link.responder->msg_peer(), "relayed.topic");
+    link.resp_messages.attach(link.responder->status().msg_peer(), "relayed.topic");
     link.drive();
 
     std::size_t deliveries = 0;
@@ -134,8 +134,8 @@ TEST_CASE("forwarded_dedup_delivery: a double-injected forwarded frame delivers 
     REQUIRE_FALSE(inner.empty());
     const auto frame = forwarded_frame_of(origin, /*seq=*/100, inner);
 
-    link.responder->inject_receive(frame);
-    link.responder->inject_receive(frame); // the replay
+    link.responder->intake().receive(frame);
+    link.responder->intake().receive(frame); // the replay
     link.drive();
 
     REQUIRE(deliveries == 1); // dedup admitted the frame exactly once
@@ -143,14 +143,14 @@ TEST_CASE("forwarded_dedup_delivery: a double-injected forwarded frame delivers 
     REQUIRE(last->source_identity.has_value());
     // The delivered source is the trailer ORIGIN, not the relay session peer (id 0x02).
     REQUIRE(last->source_identity->node_id() == origin);
-    REQUIRE(last->source_identity->node_id() != link.responder->peer_identity());
+    REQUIRE(last->source_identity->node_id() != link.responder->status().peer_identity());
 }
 
 TEST_CASE("forwarded_dedup_delivery: a duplicated forwarded rpc_request executes its handler exactly once", "[integration][forwarded][dedup]")
 {
     session_link link;
     link.drive();
-    REQUIRE(link.responder->is_complete());
+    REQUIRE(link.responder->status().is_complete());
 
     std::size_t handler_calls = 0;
     link.resp_procedures.serve("relayed.rpc",
@@ -164,8 +164,8 @@ TEST_CASE("forwarded_dedup_delivery: a duplicated forwarded rpc_request executes
     const auto inner     = make_rpc_request_frame("relayed.rpc", "arg");
     const auto frame     = forwarded_frame_of(origin, /*seq=*/200, inner);
 
-    link.responder->inject_receive(frame);
-    link.responder->inject_receive(frame); // the replay: a non-idempotent request must not re-run
+    link.responder->intake().receive(frame);
+    link.responder->intake().receive(frame); // the replay: a non-idempotent request must not re-run
     link.drive();
 
     REQUIRE(handler_calls == 1);

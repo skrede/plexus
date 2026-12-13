@@ -78,7 +78,7 @@ public:
     // accepted and mints its own epoch.
     void on_complete()
     {
-        if(m_session.is_complete() || m_key_unconfirmed)
+        if(m_session.status().is_complete() || m_key_unconfirmed)
             return;
         if(m_is_inbound_bootstrap && !m_replies.send_response(handshake_outcome::accept_inbound))
             return m_replies.refuse_degraded();
@@ -96,9 +96,9 @@ public:
             return;
         m_key_unconfirmed = false;
         m_timer.cancel();
-        if(m_hooks.admit_refused(m_session.peer_identity(), kind()))
+        if(m_hooks.admit_refused(m_session.status().peer_identity(), kind()))
             return m_session.demote_loser(engine_internal_t{});
-        m_session.establish(engine_internal_t{});
+        m_session.establishment(engine_internal_t{}).establish(engine_internal_t{});
     }
 
 private:
@@ -128,13 +128,13 @@ private:
     void admit()
     {
         const bool held = m_negotiator.engaged() && kind() == peer_kind::accepted;
-        if(!held && m_hooks.admit_refused(m_session.peer_identity(), kind()))
+        if(!held && m_hooks.admit_refused(m_session.status().peer_identity(), kind()))
             return m_session.demote_loser(engine_internal_t{});
         if(const install_result result = m_negotiator.install_on_accept(channel_is_self_securing()); result != install_result::installed)
             return result == install_result::no_hook ? m_replies.refuse_posture() : m_replies.refuse_degraded();
         if(held)
             return await_key_confirmation();
-        m_session.establish(engine_internal_t{});
+        m_session.establishment(engine_internal_t{}).establish(engine_internal_t{});
     }
 
     // The expiry is quiet: a rejected edge would name an identity the claimant may have taken from a real peer.
@@ -148,7 +148,7 @@ private:
                             return;
                         warn_line line;
                         line.append("plexus: unconfirmed session claiming ");
-                        line.append_id(m_session.peer_identity());
+                        line.append_id(m_session.status().peer_identity());
                         line.append(" closed at the handshake timeout");
                         m_logger.warn(line.view());
                         m_session.quiet_tear_down(engine_internal_t{});

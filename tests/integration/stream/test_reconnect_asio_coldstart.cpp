@@ -31,7 +31,7 @@ TEST_CASE("asio reconnect: a dial to a closed port re-dials until a listener app
         h.transport.listen({"tcp", "127.0.0.1:" + std::to_string(port)});
         h.pump_until([&] { return h.both_complete(); });
         REQUIRE(h.both_complete());
-        REQUIRE(h.requester->session_id() != 0);
+        REQUIRE(h.requester->status().session_id() != 0);
         ++proven;
     }
     REQUIRE(proven == k_iterations);

@@ -295,7 +295,7 @@ public:
         reach(id);
         auto *session = m_registry.directory().live_session_for(id);
         if(session != nullptr)
-            m_procedures.call(session->rpc_peer(), fqn, param, std::move(on_response), deadline, session->session_id());
+            m_procedures.call(session->status().rpc_peer(), fqn, param, std::move(on_response), deadline, session->status().session_id());
         else
             m_procedures.forward_call(id, fqn, param, std::move(on_response), deadline);
     }
@@ -376,7 +376,7 @@ public:
         const bool declines    = usage == route_usage::never;
         m_build.declines_relay = declines;
         m_messages.intake().set_consume(!declines);
-        m_registry.for_each_connected([declines](const node_id &, session_type &s) { s.set_declines_relay(declines); });
+        m_registry.for_each_connected([declines](const node_id &, session_type &s) { s.sender().set_declines_relay(declines); });
     }
 
     std::uint64_t graph_generation() const noexcept
@@ -445,7 +445,7 @@ public:
     void inject_upgrade_receive(std::string_view node_name, std::span<const std::byte> frame)
     {
         if(session_type *s = m_registry.directory().session_for_name(node_name))
-            s->inject_receive(frame);
+            s->intake().receive(frame);
     }
 
     capture_policy &capture() noexcept

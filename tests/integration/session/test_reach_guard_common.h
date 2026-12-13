@@ -78,7 +78,7 @@ struct guarded_pair
     std::size_t complete_sessions_for_b()
     {
         std::size_t n = 0;
-        a.registry().for_each_connected([&](const plexus::node_id &, engine::session_type &s) { n += s.peer_identity() == id_b ? 1 : 0; });
+        a.registry().for_each_connected([&](const plexus::node_id &, engine::session_type &s) { n += s.status().peer_identity() == id_b ? 1 : 0; });
         return n;
     }
 };

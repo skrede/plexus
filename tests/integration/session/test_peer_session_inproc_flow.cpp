@@ -32,10 +32,10 @@ TEST_CASE("inproc peer_session: the opt-in 3-arg callback delivers a message_inf
                             l.resp_received.emplace_back(to_string(d));
                         });
 
-        REQUIRE(l.resp_messages.attach(l.responder->msg_peer(), "topic"));
-        REQUIRE(l.req_messages.admission().attach_for_fanout(l.requester->msg_peer(), "topic"));
+        REQUIRE(l.resp_messages.attach(l.responder->status().msg_peer(), "topic"));
+        REQUIRE(l.req_messages.admission().attach_for_fanout(l.requester->status().msg_peer(), "topic"));
         l.drive();
-        l.req_messages.publisher().publish("topic", as_bytes(payload), l.requester->session_id());
+        l.req_messages.publisher().publish("topic", as_bytes(payload), l.requester->status().session_id());
         l.drive();
 
         REQUIRE(got_one);
@@ -87,10 +87,10 @@ TEST_CASE("inproc peer_session: a source-identity publish populates message_info
         // it toward the requester, and the requester subscribes.
         l.resp_messages.declare("topic", plexus::topic_qos{}, std::nullopt,
                                 /*emit_source_identity=*/true);
-        REQUIRE(l.req_messages.attach(l.requester->msg_peer(), "topic"));
-        REQUIRE(l.resp_messages.admission().attach_for_fanout(l.responder->msg_peer(), "topic"));
+        REQUIRE(l.req_messages.attach(l.requester->status().msg_peer(), "topic"));
+        REQUIRE(l.resp_messages.admission().attach_for_fanout(l.responder->status().msg_peer(), "topic"));
         l.drive();
-        l.resp_messages.publisher().publish("topic", as_bytes(payload), l.responder->session_id());
+        l.resp_messages.publisher().publish("topic", as_bytes(payload), l.responder->status().session_id());
         l.drive();
 
         REQUIRE(got_one);
@@ -126,14 +126,14 @@ TEST_CASE("inproc peer_session: a real RPC round-trips post-handshake matched by
         rpc_status got = rpc_status::error;
         std::string ret;
         l.req_procedures.call(
-                l.requester->rpc_peer(), "svc", as_bytes(param),
+                l.requester->status().rpc_peer(), "svc", as_bytes(param),
                 [&](rpc_status s, std::span<const std::byte> r)
                 {
                     ++fired;
                     got = s;
                     ret = to_string(r);
                 },
-                std::nullopt, l.requester->session_id());
+                std::nullopt, l.requester->status().session_id());
         l.drive();
 
         REQUIRE(fired == 1);

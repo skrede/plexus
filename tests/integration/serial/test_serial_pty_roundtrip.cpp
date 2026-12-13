@@ -89,12 +89,12 @@ TEST_CASE("serial channel: a peer_session pair completes the point-at-port hands
         requester.start();
         responder.start();
 
-        plexus::testing::pump_until(io, [&] { return requester.is_complete() && responder.is_complete(); }, k_pump_bound);
+        plexus::testing::pump_until(io, [&] { return requester.status().is_complete() && responder.status().is_complete(); }, k_pump_bound);
 
-        REQUIRE(requester.is_complete());
-        REQUIRE(responder.is_complete());
-        REQUIRE(requester.session_id() != 0);
-        REQUIRE(responder.session_id() != 0);
+        REQUIRE(requester.status().is_complete());
+        REQUIRE(responder.status().is_complete());
+        REQUIRE(requester.status().session_id() != 0);
+        REQUIRE(responder.status().session_id() != 0);
         ++completed;
     }
     REQUIRE(completed == k_iterations);

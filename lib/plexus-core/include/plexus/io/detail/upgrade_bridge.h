@@ -86,8 +86,8 @@ private:
                 [&messages, &directory](std::string_view node_name, std::string_view fqn, companion_event event, reader_claim reader)
                 {
                     const auto *session = directory.session_for_name(node_name);
-                    if(session != nullptr && session->is_complete())
-                        messages.send_companion(session->msg_peer(), fqn, event, reader);
+                    if(session != nullptr && session->status().is_complete())
+                        messages.send_companion(session->status().msg_peer(), fqn, event, reader);
                 });
     }
 };

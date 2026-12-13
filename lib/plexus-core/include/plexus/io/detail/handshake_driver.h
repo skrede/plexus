@@ -5,6 +5,7 @@
 #include "plexus/io/detail/session_timer.h"
 #include "plexus/io/detail/control_sender.h"
 #include "plexus/io/detail/session_events.h"
+#include "plexus/io/detail/engine_internal.h"
 #include "plexus/io/detail/handshake_replies.h"
 #include "plexus/io/detail/handshake_admission.h"
 
@@ -70,6 +71,11 @@ public:
     peer_kind kind() const noexcept
     {
         return m_admission.kind();
+    }
+
+    peer_kind kind(detail::engine_internal_t) const noexcept
+    {
+        return kind();
     }
 
     const node_id &peer_identity() const noexcept
@@ -157,7 +163,7 @@ private:
             case fsm_action::retry:
                 return m_logger.warn("plexus: peer_session retry_no_dialer");
             case fsm_action::abort:
-                return m_session.is_complete() ? m_replies.on_established_abort(step.outcome) : m_replies.on_abort(step.outcome);
+                return m_session.status().is_complete() ? m_replies.on_established_abort(step.outcome) : m_replies.on_abort(step.outcome);
             case fsm_action::none:
                 return;
         }
@@ -173,7 +179,8 @@ private:
                         const auto step = m_fsm.on_timeout();
                         // An accepted session still waiting for its request is aborted as an expired dial is, unless its link is
                         // point-to-point: that listen delivered the only channel, so it waits for its dialer.
-                        if(step.action == fsm_action::none && kind() == peer_kind::accepted && !m_session.is_complete() && !point_to_point_scheme(m_channel.remote_endpoint().scheme))
+                        if(step.action == fsm_action::none && kind() == peer_kind::accepted && !m_session.status().is_complete() &&
+                           !point_to_point_scheme(m_channel.remote_endpoint().scheme))
                             return m_replies.on_abort(handshake_outcome::none);
                         execute(step);
                         // A bounded handshake re-send keeps the window open: re-arm here so a subsequent

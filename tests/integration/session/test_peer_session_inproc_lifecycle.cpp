@@ -16,13 +16,13 @@ TEST_CASE("inproc peer_session: a handshake that never completes aborts once the
 
         // Before the deadline: request sent, no response arrived — no abort.
         h.drive();
-        REQUIRE(!h.requester.is_complete());
+        REQUIRE(!h.requester.status().is_complete());
 
         // Cross the deadline and drive: on_timeout fires abort -> tear_down.
         manual_clock::advance(deadline + std::chrono::milliseconds(1));
         h.drive();
-        REQUIRE(!h.requester.is_complete());
-        REQUIRE(h.requester.peer_session_id() == 0); // epoch latch reset by teardown
+        REQUIRE(!h.requester.status().is_complete());
+        REQUIRE(h.requester.status().peer_session_id() == 0); // epoch latch reset by teardown
     }
 }
 
@@ -94,15 +94,15 @@ TEST_CASE("inproc peer_session: completing before the deadline cancels the timer
         manual_link l(deadline);
 
         l.drive();
-        REQUIRE(l.requester->is_complete());
-        REQUIRE(l.responder->is_complete());
+        REQUIRE(l.requester->status().is_complete());
+        REQUIRE(l.responder->status().is_complete());
 
         // Advance well past the (now-canceled) deadline: NO abort fires, epoch intact.
-        const auto epoch = l.requester->session_id();
+        const auto epoch = l.requester->status().session_id();
         manual_clock::advance(deadline + std::chrono::seconds(10));
         l.drive();
-        REQUIRE(l.requester->is_complete());
-        REQUIRE(l.requester->session_id() == epoch);
+        REQUIRE(l.requester->status().is_complete());
+        REQUIRE(l.requester->status().session_id() == epoch);
     }
 }
 
@@ -110,22 +110,22 @@ TEST_CASE("inproc peer_session: teardown drains the forwarders and resets the ep
 {
     session_link l;
     l.drive();
-    REQUIRE(l.req_messages.admission().attach_for_fanout(l.requester->msg_peer(), "topic"));
+    REQUIRE(l.req_messages.admission().attach_for_fanout(l.requester->status().msg_peer(), "topic"));
     l.drive();
 
     // Latch the responder's view of the requester's epoch with a real publish.
-    l.req_messages.publisher().publish("topic", as_bytes(std::string{"x"}), l.requester->session_id());
+    l.req_messages.publisher().publish("topic", as_bytes(std::string{"x"}), l.requester->status().session_id());
     l.drive();
-    REQUIRE(l.responder->peer_session_id() == l.requester->session_id());
+    REQUIRE(l.responder->status().peer_session_id() == l.requester->status().session_id());
 
     l.responder->tear_down();
-    REQUIRE(!l.responder->is_complete());
-    REQUIRE(l.responder->peer_session_id() == 0);
+    REQUIRE(!l.responder->status().is_complete());
+    REQUIRE(l.responder->status().peer_session_id() == 0);
 
     // After teardown the responder no longer fans toward its peer (detach_all dropped the entry).
-    l.resp_messages.admission().attach_for_fanout(l.responder->msg_peer(), "back");
-    l.resp_messages.detach_all(l.responder->msg_peer());
-    l.resp_messages.publisher().publish("back", as_bytes(std::string{"y"}), l.responder->session_id());
+    l.resp_messages.admission().attach_for_fanout(l.responder->status().msg_peer(), "back");
+    l.resp_messages.detach_all(l.responder->status().msg_peer());
+    l.resp_messages.publisher().publish("back", as_bytes(std::string{"y"}), l.responder->status().session_id());
     l.drive();
     REQUIRE(l.req_received.empty());
 }
