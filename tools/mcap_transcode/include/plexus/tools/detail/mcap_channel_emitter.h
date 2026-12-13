@@ -36,6 +36,9 @@ public:
             , m_hints(hints)
             , m_provider(provider)
             , m_translate(translate)
+            , m_wire_channel(0)
+            , m_wire_meta_channel(0)
+            , m_wire_open(false)
     {
     }
 
@@ -91,9 +94,9 @@ private:
     std::unordered_map<std::uint64_t, mcap::ChannelId> m_sample_channels;
     std::map<rec::record_category, mcap::ChannelId> m_event_channels;
     std::vector<std::byte> m_scratch;
-    mcap::ChannelId m_wire_channel{0};
-    mcap::ChannelId m_wire_meta_channel{0};
-    bool m_wire_open{false};
+    mcap::ChannelId m_wire_channel;
+    mcap::ChannelId m_wire_meta_channel;
+    bool m_wire_open;
 
     // Resolve the sample's type_id to a schema; a resolved schema opens its channel with that
     // message_encoding + schema, an unresolved type falls back to the opaque path

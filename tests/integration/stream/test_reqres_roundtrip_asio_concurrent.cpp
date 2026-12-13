@@ -14,16 +14,16 @@ TEST_CASE("concurrent outstanding req/res over real TCP each resolve to their ow
     // mismatched echo on some call. Asserting each callback resolved to ITS OWN
     // response proves no cross-talk over the wire.
     constexpr int k_iterations  = 100;
-    constexpr int m_outstanding = 8;
+    constexpr int k_outstanding = 8;
     for(int iter = 0; iter < k_iterations; ++iter)
     {
         live_rpc h;
         h.provider->serve("echo", [](std::span<const std::byte> param, forwarder::reply_fn &reply) { reply(rpc_status::success, param); });
 
-        std::array<std::string, m_outstanding> got{};
-        std::array<rpc_status, m_outstanding> status{};
+        std::array<std::string, k_outstanding> got{};
+        std::array<rpc_status, k_outstanding> status{};
         status.fill(rpc_status::error);
-        for(int i = 0; i < m_outstanding; ++i)
+        for(int i = 0; i < k_outstanding; ++i)
         {
             const std::string param = "req-" + std::to_string(iter) + "-" + std::to_string(i);
             h.caller.call(*h.caller_peer, "echo", as_bytes(param),
@@ -39,13 +39,13 @@ TEST_CASE("concurrent outstanding req/res over real TCP each resolve to their ow
                 [&]
                 {
                     done = 0;
-                    for(int i = 0; i < m_outstanding; ++i)
+                    for(int i = 0; i < k_outstanding; ++i)
                         if(status[i] != rpc_status::error)
                             ++done;
-                    return done == m_outstanding;
+                    return done == k_outstanding;
                 });
 
-        for(int i = 0; i < m_outstanding; ++i)
+        for(int i = 0; i < k_outstanding; ++i)
         {
             REQUIRE(status[i] == rpc_status::success);
             REQUIRE(got[i] == "req-" + std::to_string(iter) + "-" + std::to_string(i));

@@ -57,6 +57,11 @@ namespace recording_channel_fixture {
 class test_lower
 {
 public:
+    test_lower() noexcept
+            : m_closed(false)
+    {
+    }
+
     void send(std::span<const std::byte> data)
     {
         m_sent.assign(data.begin(), data.end());
@@ -103,7 +108,7 @@ public:
     }
 
     std::vector<std::byte> m_sent;
-    bool m_closed{false};
+    bool m_closed;
     std::function<void(std::span<const std::byte>)> m_sink;
     plexus::detail::move_only_function<void(std::span<const std::byte>)> m_on_data;
     plexus::detail::move_only_function<void()> m_on_closed;

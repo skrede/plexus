@@ -68,6 +68,8 @@ class bench_uart_transport
 public:
     explicit bench_uart_transport(plexus::freertos::freertos_executor &ex)
         : m_ex(ex)
+        , m_installed(false)
+        , m_channel(nullptr)
     {
     }
 
@@ -132,8 +134,8 @@ public:
 
 private:
     plexus::freertos::freertos_executor &m_ex;
-    bool m_installed{false};
-    plexus::freertos::uart_channel *m_channel{nullptr};
+    bool m_installed;
+    plexus::freertos::uart_channel *m_channel;
     plexus::detail::move_only_function<void(std::unique_ptr<plexus::freertos::uart_channel>)> m_on_accepted;
     plexus::detail::move_only_function<void(std::unique_ptr<plexus::freertos::uart_channel>, const plexus::io::endpoint &)> m_on_dialed;
     plexus::detail::move_only_function<void(const plexus::io::endpoint &, plexus::io::io_error)> m_on_dial_failed;

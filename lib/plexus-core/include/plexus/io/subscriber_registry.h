@@ -30,6 +30,14 @@ public:
     using band_drop_counters = detail::band_drop_counters;
     using topic_entry        = detail::registry_topic_entry<Channel>;
 
+    subscriber_registry()
+            : m_last_fqn_hash(0)
+            , m_last_fqn(nullptr)
+            // Starts at 1 so 0 stays free as the unminted value; a gid is unique as node_id ‖ counter.
+            , m_next_endpoint_counter(1)
+    {
+    }
+
     void note_topic(std::uint64_t topic_hash, std::string_view fqn)
     {
         auto &entry = m_topics[topic_hash];
@@ -160,10 +168,9 @@ public:
 
 private:
     std::unordered_map<std::uint64_t, topic_entry> m_topics;
-    mutable std::uint64_t m_last_fqn_hash{0};
-    mutable const std::string *m_last_fqn{nullptr};
-    // Starts at 1 so 0 stays free as the unminted value; a gid is unique as node_id ‖ counter.
-    std::uint64_t m_next_endpoint_counter{1};
+    mutable std::uint64_t m_last_fqn_hash;
+    mutable const std::string *m_last_fqn;
+    std::uint64_t m_next_endpoint_counter;
 };
 
 }

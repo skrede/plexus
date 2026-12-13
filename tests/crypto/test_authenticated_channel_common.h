@@ -32,6 +32,11 @@ using plexus::crypto::derive_keys;
 class wire_lower
 {
 public:
+    wire_lower() noexcept
+            : m_closed(false)
+    {
+    }
+
     void send(std::span<const std::byte> data)
     {
         m_last.assign(data.begin(), data.end());
@@ -82,7 +87,7 @@ public:
 
     std::function<void(std::span<const std::byte>)> m_sink;
     std::vector<std::byte> m_last;
-    bool m_closed{false};
+    bool m_closed;
     plexus::detail::move_only_function<void(std::span<const std::byte>)> m_on_data;
     plexus::detail::move_only_function<void()> m_on_closed;
     plexus::detail::move_only_function<void(plexus::io::io_error)> m_on_error;

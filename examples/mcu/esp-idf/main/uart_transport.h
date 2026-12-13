@@ -55,7 +55,9 @@ public:
     explicit uart_transport(plexus::freertos::freertos_executor &ex, uart_port_t port = UART_NUM_0)
         : m_ex(ex)
         , m_port(port)
+        , m_installed(false)
         , m_listening(false)
+        , m_channel(nullptr)
     {
     }
 
@@ -133,9 +135,9 @@ public:
 private:
     plexus::freertos::freertos_executor &m_ex;
     uart_port_t m_port;
-    bool m_installed{false};
+    bool m_installed;
     bool m_listening;
-    plexus::freertos::uart_channel *m_channel{nullptr}; // non-owning poll handle; engine owns it
+    plexus::freertos::uart_channel *m_channel; // non-owning poll handle; engine owns it
     plexus::detail::move_only_function<void(std::unique_ptr<plexus::freertos::uart_channel>)> m_on_accepted;
     plexus::detail::move_only_function<void(std::unique_ptr<plexus::freertos::uart_channel>, const plexus::io::endpoint &)> m_on_dialed;
     plexus::detail::move_only_function<void(const plexus::io::endpoint &, plexus::io::io_error)> m_on_dial_failed;

@@ -45,6 +45,12 @@ public:
             , m_ring(ring_bytes, ring_policy::drop_oldest)
             , m_clock(std::move(clock))
             , m_drain_batch(drain_batch_bytes)
+            , m_newest_ts(0)
+            , m_oldest_ts(0)
+            , m_span(0)
+            , m_frozen_tail(0)
+            , m_frozen_head(0)
+            , m_frozen(false)
     {
     }
 
@@ -137,12 +143,12 @@ private:
     clock_fn m_clock;
     freeze_when m_pred;
     std::size_t m_drain_batch;
-    std::uint64_t m_newest_ts{0};
-    std::uint64_t m_oldest_ts{0};
-    std::uint64_t m_span{0};
-    std::uint64_t m_frozen_tail{0};
-    std::uint64_t m_frozen_head{0};
-    bool m_frozen{false};
+    std::uint64_t m_newest_ts;
+    std::uint64_t m_oldest_ts;
+    std::uint64_t m_span;
+    std::uint64_t m_frozen_tail;
+    std::uint64_t m_frozen_head;
+    bool m_frozen;
 
     void admit(std::span<const std::byte> record, std::uint64_t ts, const record_envelope &env)
     {

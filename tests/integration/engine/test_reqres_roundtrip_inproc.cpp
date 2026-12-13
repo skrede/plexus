@@ -53,16 +53,16 @@ TEST_CASE("inproc concurrent outstanding requests each resolve to their own resp
     // response) would surface as a mismatched echo. Keyed by request index so the
     // assertion proves each callback resolved to ITS OWN response — no clobber.
     constexpr int k_iterations  = 128;
-    constexpr int m_outstanding = 8;
+    constexpr int k_outstanding = 8;
     for(int iter = 0; iter < k_iterations; ++iter)
     {
         rpc_link link;
         link.provider.serve("echo", [](std::span<const std::byte> param, procedure_forwarder::reply_fn &reply) { reply(rpc_status::success, param); });
 
-        std::array<std::string, m_outstanding> got{};
-        std::array<rpc_status, m_outstanding> status{};
+        std::array<std::string, k_outstanding> got{};
+        std::array<rpc_status, k_outstanding> status{};
         status.fill(rpc_status::error);
-        for(int i = 0; i < m_outstanding; ++i)
+        for(int i = 0; i < k_outstanding; ++i)
         {
             const std::string param = "req-" + std::to_string(iter) + "-" + std::to_string(i);
             link.caller.call(link.caller_peer, "echo", as_bytes(param),
@@ -74,7 +74,7 @@ TEST_CASE("inproc concurrent outstanding requests each resolve to their own resp
         }
         link.drive();
 
-        for(int i = 0; i < m_outstanding; ++i)
+        for(int i = 0; i < k_outstanding; ++i)
         {
             REQUIRE(status[i] == rpc_status::success);
             REQUIRE(got[i] == "req-" + std::to_string(iter) + "-" + std::to_string(i));

@@ -37,6 +37,11 @@ public:
         bool crypto_failed{false};
     };
 
+    attach_negotiator() noexcept
+            : m_install_security_seam(nullptr)
+    {
+    }
+
     void on_install_security(plexus::detail::move_only_function<bool(const security_negotiation &)> cb)
     {
         m_install_security = std::move(cb);
@@ -173,7 +178,7 @@ public:
 
 private:
     plexus::detail::move_only_function<bool(const security_negotiation &)> m_install_security;
-    const security_seam *m_install_security_seam{nullptr};
+    const security_seam *m_install_security_seam;
     pending_attach m_pending_attach;
     std::optional<node_id> m_authenticated_host_identity;
     detail::attach_material m_material;
