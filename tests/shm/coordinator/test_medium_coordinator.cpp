@@ -482,8 +482,8 @@ TEST_CASE("shm.coordinator the forwarder emits the demand 0->1/1->0 exactly once
         forwarder fwd{log_sink};
         fwd.events().on_demand_transition([&edges](std::string_view, std::string_view fqn, demand_transition d, demand_role r) { edges.push_back({std::string{fqn}, d, r}); });
 
-        REQUIRE(fwd.attach(peer, "alpha"));       // 0->1: up
-        REQUIRE_FALSE(fwd.attach(peer, "alpha")); // already held: no emit
+        REQUIRE(fwd.attach(peer, "alpha"));                // 0->1: up
+        REQUIRE_FALSE(fwd.attach(peer, "alpha"));          // already held: no emit
         REQUIRE(fwd.demand().detach(peer, "alpha"));       // 1->0: down
         REQUIRE_FALSE(fwd.demand().detach(peer, "alpha")); // nothing held: no emit
         ex.drain();
