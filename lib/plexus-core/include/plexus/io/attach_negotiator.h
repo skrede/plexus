@@ -6,6 +6,7 @@
 #include "plexus/io/security_event.h"
 
 #include "plexus/io/detail/attach_resolve.h"
+#include "plexus/io/detail/attach_material.h"
 
 #include "plexus/io/security/attach_facts.h"
 #include "plexus/io/security/attach_policy.h"
@@ -51,13 +52,13 @@ public:
     void set_attach_entropy(security::rand_fn rand)
     {
         m_pending_attach.crypto_failed = m_pending_attach.crypto_failed || !rand;
-        m_rand                         = std::move(rand);
+        m_material.set_entropy(std::move(rand));
     }
 
     void set_attach_prover(security::attach_prover prover)
     {
         m_pending_attach.crypto_failed = m_pending_attach.crypto_failed || !prover.engaged();
-        m_prover                       = std::move(prover);
+        m_material.set_prover(std::move(prover));
     }
 
     std::optional<node_id> authenticated_host_identity() const noexcept
@@ -69,19 +70,13 @@ public:
     // degraded RNG is latched so the attach is refused before the zero nonce is sent.
     void prime() noexcept
     {
-        m_pending_attach.crypto_failed = m_pending_attach.crypto_failed || (m_rand && !m_rand(m_own_nonce));
-        if(m_prover.engaged())
-            m_key_id = m_prover.key_id();
+        m_pending_attach.crypto_failed = m_pending_attach.crypto_failed || !m_material.draw_nonce();
+        m_material.refresh_key_id();
     }
 
-    const std::array<std::byte, 16> &own_nonce() const noexcept
+    const detail::attach_material &material() const noexcept
     {
-        return m_own_nonce;
-    }
-
-    const std::array<std::byte, wire::k_handshake_key_id_len> &key_id() const noexcept
-    {
-        return m_key_id;
+        return m_material;
     }
 
     std::uint8_t cipher_offer() const noexcept
@@ -106,7 +101,7 @@ public:
 
     bool crypto_degraded() const noexcept
     {
-        return m_pending_attach.crypto_failed && (seam_engaged() || m_prover.engaged());
+        return m_pending_attach.crypto_failed && (seam_engaged() || m_material.prover().engaged());
     }
 
     // A gate refusal on a SECURED pair is a transcript-bound proof failure (a forced downgrade);
@@ -122,7 +117,7 @@ public:
     void assemble(const Frame &frame, security::attach_role local_role, const node_id &peer_id, const node_id &self_id, bool policy_engaged)
     {
         pending_attach out;
-        const bool computed = detail::assemble_pending(out, m_own_nonce, m_install_security_seam, policy_engaged && seam_engaged(), frame, local_role, peer_id, self_id);
+        const bool computed = detail::assemble_pending(out, m_material.own_nonce(), m_install_security_seam, policy_engaged && seam_engaged(), frame, local_role, peer_id, self_id);
         out.crypto_failed   = m_pending_attach.crypto_failed || !computed;
         m_pending_attach    = out;
     }
@@ -132,8 +127,7 @@ public:
     template<typename Frame>
     void latch_peer_proof(const Frame &frame)
     {
-        m_peer_proof                 = frame.proof;
-        m_pending_attach.facts.proof = m_peer_proof;
+        m_pending_attach.facts.proof = m_material.latch_proof(frame.proof);
     }
 
     template<typename Frame>
@@ -148,7 +142,7 @@ public:
     // standpoint) and MAC it under the shared PSK; a disengaged prover returns a zero proof, a failed MAC none.
     std::optional<std::array<std::byte, wire::k_handshake_proof_len>> response_proof() const
     {
-        return detail::response_proof(m_prover, m_pending_attach.facts);
+        return detail::response_proof(m_material.prover(), m_pending_attach.facts);
     }
 
     // Latch the host identity from the VERIFIED facts (never a wire claim) and install the AEAD
@@ -182,12 +176,7 @@ private:
     const security_seam *m_install_security_seam{nullptr};
     pending_attach m_pending_attach;
     std::optional<node_id> m_authenticated_host_identity;
-    std::array<std::byte, 16> m_own_nonce{};
-    std::array<std::byte, wire::k_handshake_key_id_len> m_key_id{};
-    // The stable backing buffer the wire proof is latched into so facts.proof outlives decide().
-    std::array<std::byte, wire::k_handshake_proof_len> m_peer_proof{};
-    security::rand_fn m_rand;
-    security::attach_prover m_prover;
+    detail::attach_material m_material;
 };
 
 }

@@ -153,8 +153,8 @@ private:
                 .compatible_version_minor = m_fsm_cfg.compatible_version_minor,
                 .protocol_version         = wire::k_protocol_version,
                 .fingerprint              = m_fsm_cfg.local_fingerprint.value,
-                .key_id                   = m_negotiator.key_id(),
-                .own_nonce                = m_negotiator.own_nonce(),
+                .key_id                   = m_negotiator.material().key_id(),
+                .own_nonce                = m_negotiator.material().own_nonce(),
                 .cipher_offer             = offer,
                 .chosen_cipher            = offer,
                 .proof                    = {}};
