@@ -80,14 +80,17 @@ public:
     {
         m_on_accepted = std::move(cb);
     }
+
     void on_dialed(plexus::detail::move_only_function<void(std::unique_ptr<plexus::freertos::uart_channel>, const plexus::io::endpoint &)> cb)
     {
         m_on_dialed = std::move(cb);
     }
+
     void on_dial_failed(plexus::detail::move_only_function<void(const plexus::io::endpoint &, plexus::io::io_error)> cb)
     {
         m_on_dial_failed = std::move(cb);
     }
+
     void on_error(plexus::detail::move_only_function<void(plexus::io::io_error)> cb)
     {
         m_on_error = std::move(cb);
