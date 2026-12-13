@@ -1,6 +1,9 @@
 #ifndef HPP_GUARD_PLEXUS_IO_DETAIL_ATTACH_MATERIAL_H
 #define HPP_GUARD_PLEXUS_IO_DETAIL_ATTACH_MATERIAL_H
 
+#include "plexus/io/detail/attach_resolve.h"
+
+#include "plexus/io/security/attach_facts.h"
 #include "plexus/io/security/attach_policy.h"
 #include "plexus/io/security/cookie_secret.h"
 
@@ -9,6 +12,7 @@
 #include <array>
 #include <cstddef>
 #include <utility>
+#include <optional>
 
 namespace plexus::io::detail {
 
@@ -59,9 +63,14 @@ public:
         return m_key_id;
     }
 
-    const security::attach_prover &prover() const noexcept
+    bool prover_engaged() const noexcept
     {
-        return m_prover;
+        return m_prover.engaged();
+    }
+
+    std::optional<std::array<std::byte, wire::k_handshake_proof_len>> response_proof(const security::attach_facts &facts) const
+    {
+        return detail::response_proof(m_prover, facts);
     }
 
 private:

@@ -106,7 +106,7 @@ public:
 
     bool crypto_degraded() const noexcept
     {
-        return m_pending_attach.crypto_failed && (seam_engaged() || m_material.prover().engaged());
+        return m_pending_attach.crypto_failed && (seam_engaged() || m_material.prover_engaged());
     }
 
     // A gate refusal on a SECURED pair is a transcript-bound proof failure (a forced downgrade);
@@ -147,7 +147,7 @@ public:
     // standpoint) and MAC it under the shared PSK; a disengaged prover returns a zero proof, a failed MAC none.
     std::optional<std::array<std::byte, wire::k_handshake_proof_len>> response_proof() const
     {
-        return detail::response_proof(m_material.prover(), m_pending_attach.facts);
+        return m_material.response_proof(m_pending_attach.facts);
     }
 
     // Latch the host identity from the VERIFIED facts (never a wire claim) and install the AEAD
