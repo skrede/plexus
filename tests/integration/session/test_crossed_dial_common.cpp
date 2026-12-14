@@ -72,7 +72,7 @@ node_side::node_side(transport_t &transport, inproc_executor<manual_clock> &ex, 
 {
     e.observation().fanout().add(edges);
     e.observation().fanout().add(verdicts);
-    e.on_liveness([this](const plexus::io::liveness_event &ev) { liveness.push_back(ev); });
+    e.sweep().on_liveness([this](const plexus::io::liveness_event &ev) { liveness.push_back(ev); });
     e.sessions().on_message_route([this](std::string_view, std::span<const std::byte> data, const plexus::io::message_info &)
                                   { received.emplace_back(reinterpret_cast<const char *>(data.data()), data.size()); });
 }

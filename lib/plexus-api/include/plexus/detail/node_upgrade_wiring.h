@@ -74,7 +74,7 @@ io::selection_hook resolve_hook([[maybe_unused]] Transports &...transports)
 template<typename Engine>
 plexus::detail::move_only_function<void()> drop_lanes_on_loss(Engine &engine, std::string fqn)
 {
-    return [&engine, fqn = std::move(fqn)] { engine.coordinator().on_medium_lost(fqn); };
+    return [&engine, fqn = std::move(fqn)] { engine.upgrade().coordinator().on_medium_lost(fqn); };
 }
 
 template<typename Engine, typename Member>
@@ -127,7 +127,7 @@ io::upgrade_receive mint_receive_lane(Engine &engine, Member &member, std::strin
 template<typename Engine, typename Member>
 void count_member_fallbacks(Engine &engine, Member &member)
 {
-    member.registry().on_fallback([&engine](io::fallback_reason reason) { engine.coordinator().count_fallback(reason); });
+    member.registry().on_fallback([&engine](io::fallback_reason reason) { engine.upgrade().coordinator().count_fallback(reason); });
 }
 
 // Install the companion-ring mint and receive gates for one shm member into the engine's coordinator, capturing the
@@ -136,8 +136,8 @@ void count_member_fallbacks(Engine &engine, Member &member)
 template<typename Engine, typename Member>
 void install_same_host_upgrade(Engine &engine, Member &member)
 {
-    engine.coordinator().on_gate([&engine, &member](std::string_view fqn) { return mint_send_lane(engine, member, fqn); });
-    engine.coordinator().on_receive_gate([&engine, &member](std::string_view node_name, std::string_view fqn) { return mint_receive_lane(engine, member, node_name, fqn); });
+    engine.upgrade().coordinator().on_gate([&engine, &member](std::string_view fqn) { return mint_send_lane(engine, member, fqn); });
+    engine.upgrade().coordinator().on_receive_gate([&engine, &member](std::string_view node_name, std::string_view fqn) { return mint_receive_lane(engine, member, node_name, fqn); });
     count_member_fallbacks(engine, member);
 }
 

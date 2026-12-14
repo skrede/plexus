@@ -27,7 +27,7 @@ public:
     void note_publisher(Engine &engine, std::string_view fqn, std::string_view type_name, std::optional<std::uint64_t> type_id)
     {
         if(++m_publishers[std::string{fqn}] == 1)
-            engine.coordinator().on_local_publisher(fqn, true);
+            engine.upgrade().coordinator().on_local_publisher(fqn, true);
         engine.awareness().note_local_topic(fqn, type_name, type_id, graph::topic_role::publisher);
     }
 
@@ -40,7 +40,7 @@ public:
         {
             m_publishers.erase(it);
             engine.awareness().forget_local_topic(fqn, graph::topic_role::publisher);
-            engine.coordinator().on_local_publisher(fqn, false);
+            engine.upgrade().coordinator().on_local_publisher(fqn, false);
         }
     }
 

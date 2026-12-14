@@ -21,22 +21,23 @@ namespace plexus::io::detail {
 template<typename Policy, typename Directory>
 class upgrade_bridge
 {
-    using channel_type     = typename Policy::byte_channel_type;
-    using coordinator_type = upgrade_coordinator<Directory, channel_type>;
+    using channel_type = typename Policy::byte_channel_type;
 
 public:
+    using coordinator_type = upgrade_coordinator<Directory, channel_type>;
+
     // The relay replaces the demand edge with one that also propagates it, so it installs after the plain edge.
     template<typename Relay>
-    upgrade_bridge(typename Policy::executor_type executor, pending_ops &ops, coordinator_type &coordinator, message_forwarder<Policy> &messages, Directory &directory, Relay &relay)
+    upgrade_bridge(typename Policy::executor_type executor, pending_ops &ops, message_forwarder<Policy> &messages, Directory &directory, Relay &relay)
             : m_ops(ops)
-            , m_coordinator(coordinator)
+            , m_coordinator(directory)
             , m_timer(executor)
     {
-        messages.events().on_demand_transition([&coordinator](std::string_view node_name, std::string_view fqn, demand_transition dir, demand_role role)
-                                               { coordinator.on_edge(node_name, fqn, dir, role); });
+        messages.events().on_demand_transition([&c = m_coordinator](std::string_view node_name, std::string_view fqn, demand_transition dir, demand_role role)
+                                               { c.on_edge(node_name, fqn, dir, role); });
         install_companion(messages, directory);
-        coordinator.set_retry_scheduler([this](std::chrono::milliseconds delay) { schedule_retry(delay); });
-        relay.install(coordinator);
+        m_coordinator.set_retry_scheduler([this](std::chrono::milliseconds delay) { schedule_retry(delay); });
+        relay.install(m_coordinator);
     }
 
     upgrade_bridge(const upgrade_bridge &)            = delete;
@@ -47,9 +48,19 @@ public:
         m_timer.cancel();
     }
 
+    coordinator_type &coordinator() noexcept
+    {
+        return m_coordinator;
+    }
+
+    const coordinator_type &coordinator() const noexcept
+    {
+        return m_coordinator;
+    }
+
 private:
     pending_ops &m_ops;
-    coordinator_type &m_coordinator;
+    coordinator_type m_coordinator;
     typename Policy::timer_type m_timer;
 
     // The re-attempts share one timer whose every wait is one operation of the engine; a closing engine arms no wait, and

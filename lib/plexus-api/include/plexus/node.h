@@ -512,7 +512,7 @@ public:
     io::fallback_counts same_host_fallbacks() const noexcept
     {
         affine("same_host_fallbacks");
-        return m_engine.same_host_fallbacks();
+        return m_engine.upgrade().coordinator().fallbacks();
     }
 
     // Object-lane deliveries dropped at the demux on a type-witness mismatch.
@@ -653,11 +653,11 @@ private:
         if(first_for_fqn)
         {
             self_attach(fqn, qos, type_id);
-            m_engine.coordinator().on_local_subscriber(fqn, true);
+            m_engine.upgrade().coordinator().on_local_subscriber(fqn, true);
         }
         if(capture)
             m_engine.observation().capture().set_topic(wire::fqn_topic_hash(fqn), *capture);
-        m_engine.coordinator().set_topic_hint(fqn, qos.dispatch);
+        m_engine.upgrade().coordinator().set_topic_hint(fqn, qos.dispatch);
         provision_same_host_ring(fqn, subscriber_effective_bytes(qos), std::nullopt);
         m_engine.awareness().note_local_topic(fqn, type_name, type_id, graph::topic_role::subscriber);
         m_engine.observation().fanout().post_endpoint(fqn, {io::endpoint_edge::subscriber_registered, wire::fqn_topic_hash(fqn), type_id});
@@ -677,7 +677,7 @@ private:
     void retire_fqn_demand(std::string_view fqn)
     {
         self_detach(fqn);
-        m_engine.coordinator().on_local_subscriber(fqn, false);
+        m_engine.upgrade().coordinator().on_local_subscriber(fqn, false);
         m_engine.awareness().forget_local_topic(fqn, graph::topic_role::subscriber);
         m_engine.observation().fanout().post_endpoint(fqn, {io::endpoint_edge::subscriber_retired, wire::fqn_topic_hash(fqn), std::nullopt});
         m_discovery.for_each_demand_target([&](const plexus::node_id &peer) { m_engine.unsubscribe(peer, fqn); });
@@ -696,7 +696,7 @@ private:
         m_engine.observation().fanout().post_endpoint(fqn, {io::endpoint_edge::publisher_declared, wire::fqn_topic_hash(fqn), type_id, type_name, schema_hint});
         const std::size_t effective_bytes = io::effective_max(qos, m_max_message_bytes);
         provision_same_host_ring(fqn, effective_bytes, geometry);
-        m_engine.coordinator().set_topic_hint(fqn, qos.dispatch);
+        m_engine.upgrade().coordinator().set_topic_hint(fqn, qos.dispatch);
         m_presence.note_publisher(m_engine, fqn, type_name, type_id);
         if constexpr(k_has_shm_self_carrier)
             sync_self_carrier(fqn);
@@ -838,12 +838,12 @@ private:
     // re-drives the sync installs it.
     void install_shm_self_carrier(const std::string &fqn)
     {
-        engine_channel *lane = m_engine.coordinator().hold_self(fqn);
+        engine_channel *lane = m_engine.upgrade().coordinator().hold_self(fqn);
         if(lane == nullptr)
             return;
         std::shared_ptr<void> reader = mint_self_reader(fqn);
         if(!reader)
-            return m_engine.coordinator().release_self(fqn);
+            return m_engine.upgrade().coordinator().release_self(fqn);
         m_self_route.add_carrier(fqn, std::move(reader));
         auto replay = [this, fqn](std::span<const std::byte> framed)
         {
@@ -884,7 +884,7 @@ private:
     {
         if constexpr(k_has_shm_self_carrier)
         {
-            engine_channel *lane = m_engine.coordinator().self_channel(fqn);
+            engine_channel *lane = m_engine.upgrade().coordinator().self_channel(fqn);
             const auto hdr       = wire::decode_header(framed);
             if(lane == nullptr || !hdr)
                 return;
@@ -934,7 +934,7 @@ private:
                 [this, universe](auto &m)
                 {
                     m.bind_node(m_id, universe);
-                    m_engine.coordinator().on_policy(m.upgrade_policy());
+                    m_engine.upgrade().coordinator().on_policy(m.upgrade_policy());
                     detail::install_same_host_upgrade(m_engine, m);
                 });
     }

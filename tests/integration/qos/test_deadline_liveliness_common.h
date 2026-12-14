@@ -162,7 +162,7 @@ struct net
         a.links().listen(ep_a);
         b.links().listen(ep_b);
         a.note_peer(id_b, ep_b);
-        a.on_liveness([this](const liveness_event &ev) { events.push_back(ev); });
+        a.sweep().on_liveness([this](const liveness_event &ev) { events.push_back(ev); });
     }
 
     void drive()

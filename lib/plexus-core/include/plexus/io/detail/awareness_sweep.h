@@ -30,24 +30,25 @@ namespace plexus::io::detail {
 template<typename Policy, typename Clock, typename LivelinessStorage, typename Registry, typename Routes, typename GraphHub, typename Relay>
 class awareness_sweep
 {
-    using monitor_type = liveliness_monitor<Policy, Clock, typename LivelinessStorage::monitor>;
     using arbiter_type = peer_liveliness<typename LivelinessStorage::arbiter>;
     using session_type = typename Registry::session_type;
 
 public:
+    using monitor_type = liveliness_monitor<Policy, Clock, typename LivelinessStorage::monitor>;
+
     // The monitor starts ticking once every hook it drives is in place.
-    awareness_sweep(Registry &registry, Relay &relay, Routes &routes, arbiter_type &peer_liveliness, monitor_type &monitor, GraphHub &graph, const liveliness_options &liveliness,
-                    session_build_context<Policy> &build, observer_fanout<Policy> &fanout)
+    awareness_sweep(typename Policy::executor_type executor, Registry &registry, Relay &relay, Routes &routes, arbiter_type &peer_liveliness, GraphHub &graph,
+                    const liveliness_options &liveliness, session_build_context<Policy> &build, observer_fanout<Policy> &fanout)
             : m_relay(relay)
             , m_routes(routes)
             , m_graph(graph)
             , m_registry(registry)
-            , m_monitor(monitor)
             , m_intake(build.messages.intake())
             , m_last_emit_ns(0)
             , m_peer_liveliness(peer_liveliness)
             , m_liveliness(liveliness)
             , m_on_liveness_cb()
+            , m_monitor(executor)
     {
         build.messages.delivery().set_on_data_stamp([&monitor = m_monitor](const node_id &ep, std::uint64_t topic_hash) { monitor.stamp_data(ep, topic_hash); });
         install_heartbeat_hooks(build, fanout);
@@ -61,6 +62,11 @@ public:
     void on_liveness(plexus::detail::move_only_function<void(const liveness_event &)> cb)
     {
         m_on_liveness_cb = std::move(cb);
+    }
+
+    monitor_type &monitor() noexcept
+    {
+        return m_monitor;
     }
 
     // The single per-tick action, not a second timer. The verdicts settle last so a TTL expiry or a stale teardown
@@ -89,12 +95,13 @@ private:
     Routes &m_routes;
     GraphHub &m_graph;
     Registry &m_registry;
-    monitor_type &m_monitor;
     forward_intake &m_intake;
     std::uint64_t m_last_emit_ns;
     arbiter_type &m_peer_liveliness;
     liveliness_options m_liveliness;
     plexus::detail::move_only_function<void(const liveness_event &)> m_on_liveness_cb;
+    // Last, so its timer and the tick action that reads every member above are destroyed first.
+    monitor_type m_monitor;
 
     // A received heartbeat asserts session presence and refreshes the peer's discovery TTL, so a heartbeating peer never
     // ages out of awareness when its announces lapse; the refresh invents no awareness for a peer that is not known.

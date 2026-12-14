@@ -7,7 +7,6 @@
 #include "plexus/io/route_select.h"
 #include "plexus/io/handshake_fsm.h"
 #include "plexus/io/route_options.h"
-#include "plexus/io/liveness_event.h"
 #include "plexus/io/report_options.h"
 #include "plexus/io/message_forwarder.h"
 #include "plexus/io/reconnect_options.h"
@@ -15,7 +14,6 @@
 #include "plexus/io/liveliness_monitor.h"
 #include "plexus/io/liveliness_options.h"
 #include "plexus/io/procedure_forwarder.h"
-#include "plexus/io/upgrade_coordinator.h"
 #include "plexus/io/peer_session_registry.h"
 #include "plexus/io/reliability_requirement.h"
 #include "plexus/io/subscribe_retry_options.h"
@@ -46,6 +44,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 #include <optional>
 #include <string_view>
 
@@ -67,11 +66,15 @@ class routing_engine
 {
     using observation_type = detail::engine_observation<Policy, GraphChangeLog, typename LivelinessStorage::arbiter>;
     using sessions_type    = detail::engine_sessions<Policy, Transport, Clock>;
+    using directory_type   = typename sessions_type::directory_type;
     using awareness_type   = detail::peer_awareness<Policy, Clock, PeerStorage, TopicStorage, typename sessions_type::registry_type, observation_type, PeerReportEmitter, ForwardSplice>;
-    using graph_hub_type   = typename observation_type::graph_hub_type;
     using routes_type      = typename awareness_type::routes_type;
     using links_type       = detail::peer_links<Policy, Transport, typename sessions_type::registry_type, routes_type>;
+    using upgrade_type     = detail::upgrade_bridge<Policy, directory_type>;
+    using graph_hub_type   = typename observation_type::graph_hub_type;
     using relay_type       = typename awareness_type::relay_type;
+    using sweep_type       = detail::awareness_sweep<Policy, Clock, LivelinessStorage, typename sessions_type::registry_type, routes_type, graph_hub_type, relay_type>;
+    using edges_type       = detail::session_edge_fan<Policy, Clock, LivelinessStorage, directory_type, routes_type, graph_hub_type, relay_type>;
 
 public:
     using policy_type              = Policy;
@@ -96,13 +99,11 @@ public:
                          m_observation)
             , m_awareness(*this, routes, report, forward, m_messages, m_sessions, m_observation, m_ops)
             , m_links(transport, m_sessions.registry(), m_awareness.routes(), m_sessions.sinks(), m_messages, dial_eagerly)
-            , m_monitor(executor)
-            , m_coordinator(m_sessions.directory())
-            , m_session_edge_fan(m_monitor, m_coordinator, m_observation.arbiter(), m_observation.announcer(), m_awareness.relay(), m_awareness.routes(), m_sessions.build(),
-                                 m_sessions.directory(), m_awareness.report_intake(), m_observation.graph())
-            , m_upgrade(executor, m_ops, m_coordinator, m_messages, m_sessions.directory(), m_awareness.relay())
-            , m_awareness_sweep(m_sessions.registry(), m_awareness.relay(), m_awareness.routes(), m_observation.arbiter(), m_monitor, m_observation.graph(), live, m_sessions.build(),
-                                m_observation.fanout())
+            , m_upgrade(executor, m_ops, m_messages, m_sessions.directory(), m_awareness.relay())
+            , m_sweep(executor, m_sessions.registry(), m_awareness.relay(), m_awareness.routes(), m_observation.arbiter(), m_observation.graph(), live, m_sessions.build(),
+                      m_observation.fanout())
+            , m_edges(m_sweep.monitor(), m_upgrade.coordinator(), m_observation.arbiter(), m_observation.announcer(), m_awareness.relay(), m_awareness.routes(), m_sessions.build(),
+                      m_sessions.directory(), m_awareness.report_intake(), m_observation.graph())
     {
     }
 
@@ -111,11 +112,6 @@ public:
         // close() detached first, and the transport it closed may since carry another owner's sinks.
         if(!m_ops.closing())
             m_links.detach_transport();
-    }
-
-    void on_liveness(plexus::detail::move_only_function<void(const liveness_event &)> cb)
-    {
-        m_awareness_sweep.on_liveness(std::move(cb));
     }
 
     // Detaches from the transport, closes its timers and pending calls, then every slot and the transport without arming
@@ -131,8 +127,8 @@ public:
         m_ops.begin();
         m_ops.close();
         m_links.detach_transport();
-        detail::hold_until_settled(m_ops, m_monitor.pending());
-        m_monitor.shutdown();
+        detail::hold_until_settled(m_ops, m_sweep.monitor().pending());
+        m_sweep.monitor().shutdown();
         detail::hold_until_settled(m_ops, m_procedures.pending());
         m_procedures.close();
         m_upgrade.cancel_retry();
@@ -216,12 +212,6 @@ public:
         m_sessions.set_declines_relay(usage == route_usage::never);
     }
 
-    // How often a same-host lane was declined, demoted or lost, indexed by fallback_reason.
-    fallback_counts same_host_fallbacks() const noexcept
-    {
-        return m_coordinator.fallbacks();
-    }
-
     links_type &links() noexcept
     {
         return m_links;
@@ -257,9 +247,19 @@ public:
         return m_awareness;
     }
 
-    upgrade_coordinator<typename registry_type::directory_type, channel_type> &coordinator() noexcept
+    upgrade_type &upgrade() noexcept
     {
-        return m_coordinator;
+        return m_upgrade;
+    }
+
+    const upgrade_type &upgrade() const noexcept
+    {
+        return m_upgrade;
+    }
+
+    sweep_type &sweep() noexcept
+    {
+        return m_sweep;
     }
 
 private:
@@ -270,11 +270,9 @@ private:
     sessions_type m_sessions;
     awareness_type m_awareness;
     links_type m_links;
-    liveliness_monitor<Policy, Clock, typename LivelinessStorage::monitor> m_monitor;
-    upgrade_coordinator<typename registry_type::directory_type, channel_type> m_coordinator;
-    detail::session_edge_fan<Policy, Clock, LivelinessStorage, typename registry_type::directory_type, routes_type, graph_hub_type, relay_type> m_session_edge_fan;
-    detail::upgrade_bridge<Policy, typename registry_type::directory_type> m_upgrade;
-    detail::awareness_sweep<Policy, Clock, LivelinessStorage, registry_type, routes_type, graph_hub_type, relay_type> m_awareness_sweep;
+    upgrade_type m_upgrade;
+    sweep_type m_sweep;
+    edges_type m_edges;
 };
 
 }

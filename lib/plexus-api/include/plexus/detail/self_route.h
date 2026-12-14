@@ -89,10 +89,10 @@ public:
         auto it = m_carriers.find(fqn);
         if(it == m_carriers.end())
             return;
-        if(channel_type *lane = engine.coordinator().self_channel(fqn))
+        if(channel_type *lane = engine.upgrade().coordinator().self_channel(fqn))
             engine.messages().detach_local(fqn, *lane);
         m_carriers.erase(it);
-        engine.coordinator().release_self(fqn);
+        engine.upgrade().coordinator().release_self(fqn);
     }
 
     // The self channel counts as one operation of the node until its own notification.
