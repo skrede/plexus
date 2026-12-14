@@ -19,7 +19,7 @@ TEST_CASE("dial expiry: a dial whose first handshake request is lost is redialed
     const std::uint64_t seed    = seed_with_first_backoff(cfg, 2ms);
     const auto d                = first_backoff(cfg, seed);
     expiry_pair net(cfg, seed);
-    net.b.listen(net.ep_b);
+    net.b.links().listen(net.ep_b);
     net.reach_muted();
     REQUIRE(net.transport_a.relay_count() == 1);
     REQUIRE(net.requests_on(0) == 1);
@@ -41,7 +41,7 @@ TEST_CASE("dial expiry: each expired handshake counts a failed attempt until a b
 {
     manual_clock::reset();
     expiry_pair net(reconnect_options{100ms, 10000ms, std::uint32_t{3}, std::nullopt});
-    net.b.listen(net.ep_b);
+    net.b.links().listen(net.ep_b);
     net.reach_muted();
 
     net.advance(k_window + 1ms);
@@ -59,7 +59,7 @@ TEST_CASE("dial expiry: a dial with a handshake retry budget re-sends on its cha
 {
     manual_clock::reset();
     expiry_pair net(forever_cfg(), k_seed, dialer_cfg(2));
-    net.b.listen(net.ep_b);
+    net.b.links().listen(net.ep_b);
     net.reach_muted();
     net.advance(k_window + 1ms);
     net.advance(k_window + 1ms);

@@ -84,7 +84,7 @@ struct idle_pair : guarded_pair
     void connect()
     {
         a.note_peer(id_b, ep_b);
-        a.reach(id_b);
+        a.links().reach_peer(id_b);
         ex.drain();
     }
 
@@ -97,7 +97,7 @@ struct idle_pair : guarded_pair
     void reach_from_b()
     {
         b.note_peer(id_a, ep_a);
-        b.reach(id_a);
+        b.links().reach_peer(id_a);
         ex.drain();
     }
 };

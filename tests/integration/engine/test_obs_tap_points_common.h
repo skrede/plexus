@@ -125,14 +125,14 @@ struct fan_net
             , pub_transport(ex, bus)
             , pub(pub_transport, ex, make_cfg(k_pub_seed), k_long_timeout, forever_cfg(), k_seed, sink, false)
     {
-        pub.listen({"inproc", "pub"});
+        pub.links().listen({"inproc", "pub"});
         for(std::size_t i = 0; i < subscriber_count; ++i)
         {
             const auto seed        = static_cast<std::uint8_t>(0x10 + i);
             auto t                 = std::make_unique<transport_t>(ex, bus);
             auto e                 = std::make_unique<engine>(*t, ex, make_cfg(seed), k_long_timeout, forever_cfg(), k_seed, sink, false);
             const std::string name = "sub-" + std::to_string(i);
-            e->listen({"inproc", name});
+            e->links().listen({"inproc", name});
             e->note_peer(pub_id(), {"inproc", "pub"});
             e->subscribe(pub_id(), k_topic);
             sub_transports.push_back(std::move(t));
@@ -175,10 +175,10 @@ struct rpc_net
             , caller(caller_transport, ex, make_cfg(k_caller_seed), k_long_timeout, forever_cfg(), k_seed, sink, false)
             , provider(provider_transport, ex, make_cfg(k_provider_seed), k_long_timeout, forever_cfg(), k_seed, sink, false)
     {
-        caller.listen({"inproc", "caller"});
-        provider.listen({"inproc", "provider"});
+        caller.links().listen({"inproc", "caller"});
+        provider.links().listen({"inproc", "provider"});
         caller.note_peer(provider_id(), {"inproc", "provider"});
-        caller.reach(provider_id());
+        caller.links().reach_peer(provider_id());
     }
 
     static plexus::node_id caller_id()

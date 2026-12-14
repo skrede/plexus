@@ -55,7 +55,7 @@ TEST_CASE("inproc routing: a publish to a known-but-unconnected peer's topic ope
         net.drive();
 
         // Publish to a topic naming no connected subscriber: it must NOT dial.
-        net.a.publish("topic", as_bytes(std::string{"speculative"}));
+        net.a.messages().publisher().publish("topic", as_bytes(std::string{"speculative"}));
         net.drive();
         REQUIRE(!net.a.has_session(net.id_b)); // publish opened no connection
         ++proven;
@@ -91,14 +91,14 @@ TEST_CASE("inproc routing: a single slot's channel drop re-dials only that slot;
         plexus::node_id id_c = make_id(0xC3);
         endpoint ep_b{"inproc", "node-b"};
         endpoint ep_c{"inproc", "node-c"};
-        a.listen({"inproc", "node-a"});
-        b.listen(ep_b);
-        c.listen(ep_c);
+        a.links().listen({"inproc", "node-a"});
+        b.links().listen(ep_b);
+        c.links().listen(ep_c);
 
         a.note_peer(id_b, ep_b);
         a.note_peer(id_c, ep_c);
-        a.reach(id_b);
-        a.reach(id_c);
+        a.links().reach_peer(id_b);
+        a.links().reach_peer(id_c);
         ex.drain();
         REQUIRE(a.is_connected(id_b));
         REQUIRE(a.is_connected(id_c));

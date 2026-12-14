@@ -80,8 +80,8 @@ struct soak_net
             , a(transport_a, ex, make_cfg(0xA1), k_long_timeout, forever_cfg(), k_seed, sink, false, plexus::io::global_default_max_message_bytes, soak_liveliness())
             , b(transport_b, ex, make_cfg(0xB2), k_long_timeout, forever_cfg(), k_seed, sink, false, plexus::io::global_default_max_message_bytes, soak_liveliness())
     {
-        a.listen(ep_a);
-        b.listen(ep_b);
+        a.links().listen(ep_a);
+        b.links().listen(ep_b);
         b.add_observer(seen);
         a.messages().declare(k_topic, plexus::topic_qos{}, std::nullopt, true);
     }
@@ -105,7 +105,7 @@ struct soak_net
     void connect()
     {
         a.note_peer(id_b, ep_b);
-        a.reach(id_b);
+        a.links().reach_peer(id_b);
         ex.drain();
         REQUIRE(step_until([this] { return connected(); }));
 

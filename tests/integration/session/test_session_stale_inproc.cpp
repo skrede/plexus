@@ -99,7 +99,7 @@ TEST_CASE("session stale: every fusion policy reads the silent peer lost once it
         recording_observer rec;
         net.a.add_observer(probe);
         net.a.add_observer(rec);
-        net.a.dial(net.ep_b);
+        net.a.links().dial_endpoint(net.ep_b);
         net.ex.drain();
         REQUIRE(net.a.is_connected(key));
         net.transport_b.silence(mute::all);
@@ -127,7 +127,7 @@ TEST_CASE("session stale: a peer that keeps sending data but whose heartbeats ar
     const std::string payload = "tick";
     for(std::int32_t tick = 0; tick < 8 * miss_window() / k_tick_granularity; ++tick)
     {
-        net.b.publish(k_topic, as_bytes(payload));
+        net.b.messages().publisher().publish(k_topic, as_bytes(payload));
         net.advance(k_tick_granularity);
     }
     CHECK(net.a.is_connected(net.id_b));

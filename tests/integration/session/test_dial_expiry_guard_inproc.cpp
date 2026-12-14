@@ -19,12 +19,12 @@ TEST_CASE("dial expiry: a dialer that starts before its listener is refused, red
     manual_clock::reset();
     expiry_pair net;
     net.a.note_peer(net.id_b, net.ep_b);
-    net.a.reach(net.id_b);
+    net.a.links().reach_peer(net.id_b);
     net.ex.drain();
     REQUIRE(net.a.attempt_count(net.id_b) >= 1);
     CHECK(net.transport_a.relay_count() == 0);
 
-    net.b.listen(net.ep_b);
+    net.b.links().listen(net.ep_b);
     CHECK(net.advance_until([&] { return net.a.is_connected(net.id_b); }, 15s));
     CHECK(net.rec.for_peer(net.id_b).rejected == 0);
 }
@@ -33,9 +33,9 @@ TEST_CASE("dial expiry: a handshake refused for its version is not redialed", "[
 {
     manual_clock::reset();
     expiry_pair net(forever_cfg(), k_seed, dialer_cfg(0, 2));
-    net.b.listen(net.ep_b);
+    net.b.links().listen(net.ep_b);
     net.a.note_peer(net.id_b, net.ep_b);
-    net.a.reach(net.id_b);
+    net.a.links().reach_peer(net.id_b);
     net.ex.drain();
     REQUIRE(net.rec.for_peer(net.id_b).rejected == 1);
     REQUIRE(net.rec.for_peer(net.id_b).last_reason == plexus::io::handshake_outcome::reject_version);
@@ -51,7 +51,7 @@ TEST_CASE("dial expiry: a drop and an expiry of one handshake count one failed a
     manual_clock::reset();
     const reconnect_options cfg{1000ms, 10000ms, std::nullopt, std::nullopt};
     expiry_pair net(cfg, seed_with_first_backoff(cfg, 3ms));
-    net.b.listen(net.ep_b);
+    net.b.links().listen(net.ep_b);
     net.reach_muted();
     net.advance(k_window - 1ms);
     auto *accepted = net.b.session_for(plexus::io::detail::inbound_slot_id(1));
@@ -70,16 +70,16 @@ TEST_CASE("dial expiry: a dial whose handshake expires while its peer's dial to 
 {
     manual_clock::reset();
     expiry_pair net;
-    net.a.listen(net.ep_a);
-    net.b.listen(net.ep_b);
+    net.a.links().listen(net.ep_a);
+    net.b.links().listen(net.ep_b);
     net.b.note_peer(net.id_a, net.ep_a);
-    net.b.reach(net.id_a);
+    net.b.links().reach_peer(net.id_a);
     net.ex.drain();
     REQUIRE(net.a.is_connected(net.id_b));
     REQUIRE(net.b.is_connected(net.id_a));
 
     net.transport_a.silence(mute::all);
-    net.a.dial(net.ep_b);
+    net.a.links().dial_endpoint(net.ep_b);
     net.ex.drain();
     net.transport_a.silence(mute::none);
     net.advance_until([] { return false; }, 5s);

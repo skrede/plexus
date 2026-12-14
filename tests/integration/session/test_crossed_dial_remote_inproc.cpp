@@ -34,7 +34,7 @@ bool closed(engine &e, const node_id &slot)
 
 void publish(crossed_net &net, node_side &side, const std::string &payload)
 {
-    side.e.publish(k_rv, std::as_bytes(std::span{payload}));
+    side.e.messages().publisher().publish(k_rv, std::as_bytes(std::span{payload}));
     net.drive();
 }
 
@@ -81,10 +81,10 @@ TEST_CASE("crossed dial: a later reach for the peer does not dial again", "[inte
     crossed_net net;
     net.cross(crossing::incumbent_loses);
 
-    net.b.e.reach(net.id_a);
+    net.b.e.links().reach_peer(net.id_a);
     net.drive();
     net.advance_by(k_past_ceiling);
-    net.b.e.reach(net.id_a);
+    net.b.e.links().reach_peer(net.id_a);
     net.drive();
     CHECK(net.a.e.registry().slot_count() == 1);
     CHECK(resolution_lines(net.b.log).size() == 1);

@@ -48,7 +48,7 @@ TEST_CASE("graph change reentrancy: dropping a peer mid-redial with a graph obse
         net.a.add_observer(rec);
 
         net.a.note_peer(net.id_b, net.ep_b);
-        net.a.reach(net.id_b);
+        net.a.links().reach_peer(net.id_b);
         net.drive();
         REQUIRE(net.a.is_connected(net.id_b));
 

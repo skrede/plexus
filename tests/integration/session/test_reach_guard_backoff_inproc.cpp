@@ -18,11 +18,11 @@ TEST_CASE("reach guard: a completed session resets the backoff attempt count", "
     guarded_pair net;
     net.transport_b.close();
     net.a.note_peer(net.id_b, net.ep_b);
-    net.a.reach(net.id_b);
+    net.a.links().reach_peer(net.id_b);
     net.advance_until([&] { return net.a.attempt_count(net.id_b) >= 3; });
     REQUIRE(net.a.attempt_count(net.id_b) >= 3);
 
-    net.b.listen(net.ep_b);
+    net.b.links().listen(net.ep_b);
     net.advance_until([&] { return net.a.is_connected(net.id_b); });
     REQUIRE(net.a.is_connected(net.id_b));
     REQUIRE(net.a.attempt_count(net.id_b) == 0);
@@ -33,7 +33,7 @@ TEST_CASE("reach guard: the surrender bound measures the outage, not the session
     manual_clock::reset();
     guarded_pair net(bounded_cfg(std::nullopt, std::chrono::seconds(2)));
     net.a.note_peer(net.id_b, net.ep_b);
-    net.a.reach(net.id_b);
+    net.a.links().reach_peer(net.id_b);
     net.ex.drain();
     REQUIRE(net.a.is_connected(net.id_b));
     const auto epoch = net.a.session_for(net.id_b)->status().session_id();
@@ -58,13 +58,13 @@ TEST_CASE("reach guard: a peer that died and later connects is no longer reporte
     guarded_pair net(bounded_cfg(std::uint32_t{3}, std::nullopt));
     net.transport_b.close();
     net.a.note_peer(net.id_b, net.ep_b);
-    net.a.reach(net.id_b);
+    net.a.links().reach_peer(net.id_b);
     net.advance_until([&] { return net.a.is_dead(net.id_b); });
     REQUIRE(net.a.is_dead(net.id_b));
 
-    net.b.listen(net.ep_b);
+    net.b.links().listen(net.ep_b);
     net.a.note_peer(net.id_b, net.ep_b);
-    net.a.reach(net.id_b);
+    net.a.links().reach_peer(net.id_b);
     net.ex.drain();
     REQUIRE(net.a.is_connected(net.id_b));
     REQUIRE_FALSE(net.a.is_dead(net.id_b));
@@ -76,12 +76,12 @@ TEST_CASE("reach guard: a session a reach completes during a backoff wait outliv
     guarded_pair net;
     net.transport_b.close();
     net.a.note_peer(net.id_b, net.ep_b);
-    net.a.reach(net.id_b);
+    net.a.links().reach_peer(net.id_b);
     net.ex.drain();
     REQUIRE(net.a.attempt_count(net.id_b) == 1);
 
-    net.b.listen(net.ep_b);
-    net.a.reach(net.id_b);
+    net.b.links().listen(net.ep_b);
+    net.a.links().reach_peer(net.id_b);
     net.ex.drain();
     REQUIRE(net.a.is_connected(net.id_b));
     const auto epoch = net.a.session_for(net.id_b)->status().session_id();

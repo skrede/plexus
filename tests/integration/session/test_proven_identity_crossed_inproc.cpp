@@ -46,7 +46,7 @@ bool last_alive(const recording_liveliness_observer &obs, const node_id &id)
 void reach_again(crossed_net &net, node_side &side, const node_id &peer, const endpoint &ep)
 {
     side.e.note_peer(peer, ep);
-    side.e.reach(peer);
+    side.e.links().reach_peer(peer);
     net.drive();
 }
 
@@ -60,8 +60,8 @@ TEST_CASE("proven identity: an accepted session completing while the crossed dia
     crossed_net net;
     net.a.e.note_peer(net.id_b, net.ep_b);
     net.b.e.note_peer(net.id_a, net.ep_a);
-    net.a.e.reach(net.id_b);
-    net.b.e.reach(net.id_a);
+    net.a.e.links().reach_peer(net.id_b);
+    net.b.e.links().reach_peer(net.id_a);
     while(complete_sessions_for(net.b.e, net.id_a) == 0 && net.ex.step())
     {
     }

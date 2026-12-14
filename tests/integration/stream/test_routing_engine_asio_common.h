@@ -105,12 +105,12 @@ struct asio_node
             , eng(transport, shared, make_cfg(id_seed), k_long_timeout, forever_cfg(), k_seed, sink, eager)
     {
         if(listen_now)
-            eng.listen({"tcp", "127.0.0.1:0"});
+            eng.links().listen({"tcp", "127.0.0.1:0"});
     }
 
     void listen_on(std::uint16_t port)
     {
-        eng.listen({"tcp", "127.0.0.1:" + std::to_string(port)});
+        eng.links().listen({"tcp", "127.0.0.1:" + std::to_string(port)});
     }
     endpoint listen_ep() const
     {

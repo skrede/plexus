@@ -123,7 +123,7 @@ struct rendezvous
             , peer{make_id(0xB2)}
             , peer_ep{scheme, "responder"}
     {
-        responder.listen(peer_ep);
+        responder.links().listen(peer_ep);
         dialer.note_peer(peer, peer_ep);
     }
 

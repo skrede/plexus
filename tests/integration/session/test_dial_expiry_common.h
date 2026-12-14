@@ -119,7 +119,7 @@ struct expiry_pair
     {
         transport_a.silence(mute::all);
         a.note_peer(id_b, ep_b);
-        a.reach(id_b);
+        a.links().reach_peer(id_b);
         ex.drain();
     }
 

@@ -113,12 +113,12 @@ struct relay_downstream
             , id_b{make_id(0xB2)}
             , origin{make_id(0xC3)}
     {
-        d.listen(ep_for("node-d"));
-        b.listen(ep_for("node-b"));
+        d.links().listen(ep_for("node-d"));
+        b.links().listen(ep_for("node-b"));
         obs.graph_opt_in = true;
         d.add_observer(obs);
         d.note_peer(id_b, ep_for("node-b"));
-        d.reach(id_b);
+        d.links().reach_peer(id_b);
         ex.drain();
     }
 

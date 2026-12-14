@@ -9,7 +9,7 @@ TEST_CASE("known_peers_aging: aging removes AWARENESS only - an active session s
     const endpoint ep{"inproc", "svc"};
     const auto slot_id = endpoint_id(ep);
 
-    p.a.dial(ep);
+    p.a.links().dial_endpoint(ep);
     p.ex.drain();
     REQUIRE(p.a.is_connected(slot_id));
 
@@ -36,7 +36,7 @@ TEST_CASE("known_peers_aging: a heartbeating peer never ages out even with no re
     const endpoint ep{"inproc", "svc"};
     const auto slot_id = endpoint_id(ep);
 
-    p.a.dial(ep);
+    p.a.links().dial_endpoint(ep);
     p.ex.drain();
     REQUIRE(p.a.is_connected(slot_id));
 

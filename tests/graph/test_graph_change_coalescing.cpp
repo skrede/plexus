@@ -54,7 +54,7 @@ TEST_CASE("graph change coalescing: a burst of distinct mutations before one dra
     recording_graph_observer rec;
     net.eng.add_observer(rec);
 
-    const auto before = net.eng.graph_generation();
+    const auto before = net.eng.observation().graph().generation();
     net.eng.note_peer(make_id(0xB2), ep_for("node-b"));
     net.eng.note_peer(make_id(0xC3), ep_for("node-c"));
     net.eng.note_local_topic("topic/a", "", std::nullopt, topic_role::publisher);
@@ -62,8 +62,8 @@ TEST_CASE("graph change coalescing: a burst of distinct mutations before one dra
     net.drain();
 
     REQUIRE(rec.changed_fires == 1);
-    REQUIRE(rec.last_generation == net.eng.graph_generation());
-    REQUIRE(net.eng.graph_generation() > before);
+    REQUIRE(rec.last_generation == net.eng.observation().graph().generation());
+    REQUIRE(net.eng.observation().graph().generation() > before);
 }
 
 TEST_CASE("graph change coalescing: two rapid changes before one drain collapse to a single wakeup at "
@@ -82,7 +82,7 @@ TEST_CASE("graph change coalescing: two rapid changes before one drain collapse 
     net.drain();
 
     REQUIRE(rec.changed_fires == 1);
-    REQUIRE(rec.last_generation == net.eng.graph_generation());
+    REQUIRE(rec.last_generation == net.eng.observation().graph().generation());
 }
 
 TEST_CASE("graph change coalescing: an idempotent re-announce and duplicate declare neither fire nor "
@@ -97,7 +97,7 @@ TEST_CASE("graph change coalescing: an idempotent re-announce and duplicate decl
     net.eng.note_local_topic("topic/a", "pkg/T", 1u, topic_role::publisher);
     net.drain();
     REQUIRE(rec.changed_fires == 1);
-    const auto settled = net.eng.graph_generation();
+    const auto settled = net.eng.observation().graph().generation();
 
     // Re-announce the SAME (id, endpoint) and re-declare the SAME (topic, role, type): nothing
     // changes, so no coarse edge fires and the generation does not move (the idempotent no-fire case).
@@ -105,7 +105,7 @@ TEST_CASE("graph change coalescing: an idempotent re-announce and duplicate decl
     net.eng.note_local_topic("topic/a", "pkg/T", 1u, topic_role::publisher);
     net.drain();
     REQUIRE(rec.changed_fires == 1);
-    REQUIRE(net.eng.graph_generation() == settled);
+    REQUIRE(net.eng.observation().graph().generation() == settled);
 }
 
 TEST_CASE("graph change coalescing: each coalescing edge class fires the coarse signal once and bumps the "
@@ -119,11 +119,11 @@ TEST_CASE("graph change coalescing: each coalescing edge class fires the coarse 
     int expected = 0;
     auto step    = [&](auto mutate)
     {
-        const auto before = net.eng.graph_generation();
+        const auto before = net.eng.observation().graph().generation();
         mutate();
         net.drain();
         REQUIRE(rec.changed_fires == ++expected);
-        REQUIRE(net.eng.graph_generation() > before);
+        REQUIRE(net.eng.observation().graph().generation() > before);
     };
 
     step([&] { net.eng.note_peer(make_id(0xB2), ep_for("node-b")); });                            // participant add

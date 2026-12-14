@@ -100,7 +100,7 @@ struct asio_node
             , transport(shared)
             , eng(transport, shared, make_cfg(id_seed, 1, compatible), k_long_timeout, redial, k_seed, sink, eager)
     {
-        eng.listen({"tcp", "127.0.0.1:0"});
+        eng.links().listen({"tcp", "127.0.0.1:0"});
     }
 
     endpoint listen_ep() const

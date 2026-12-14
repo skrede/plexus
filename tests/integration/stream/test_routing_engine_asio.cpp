@@ -26,7 +26,7 @@ TEST_CASE("routing over asio: LAZY opens no connection until a demand call, then
 
         // Demand: reach the known-but-unconnected peer. NOW it dials over real TCP,
         // the inbound bootstrap accepts, and the handshake completes both ends.
-        a.eng.reach(id_b);
+        a.eng.links().reach_peer(id_b);
         plexus::testing::pump_until(io, [&] { return a.eng.is_connected(id_b); }, k_pump_bound);
         REQUIRE(a.eng.is_connected(id_b));
         REQUIRE(a.eng.session_for(id_b)->status().session_id() != 0);

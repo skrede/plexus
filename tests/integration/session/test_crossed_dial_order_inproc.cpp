@@ -25,7 +25,7 @@ void dial_incumbent_loses(crossed_net &net)
     net.b.e.note_peer(net.id_a, net.ep_a);
     net.b.e.subscribe(net.id_a, k_topic);
     net.advance_by(k_step);
-    net.a.e.dial(net.ep_b);
+    net.a.e.links().dial_endpoint(net.ep_b);
 }
 
 struct step_marks

@@ -70,16 +70,16 @@ struct dual_relay_line
             , ep_r2{"inproc", "rr-relay2"}
             , ep_server{"inproc", "rr-server"}
     {
-        caller.listen(ep_caller);
-        relay1.listen(ep_r1);
-        relay2.listen(ep_r2);
-        server.listen(ep_server);
+        caller.links().listen(ep_caller);
+        relay1.links().listen(ep_r1);
+        relay2.links().listen(ep_r2);
+        server.links().listen(ep_server);
         for(engine *r : {&relay1, &relay2})
         {
             r->note_peer(id_caller, ep_caller);
             r->note_peer(id_server, ep_server);
-            r->reach(id_caller);
-            r->reach(id_server);
+            r->links().reach_peer(id_caller);
+            r->links().reach_peer(id_server);
         }
         ex.drain();
     }

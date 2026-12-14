@@ -249,8 +249,8 @@ struct two_node
             , ep_a{"inproc", "node-a"}
             , ep_b{"inproc", "node-b"}
     {
-        a.listen(ep_a);
-        b.listen(ep_b);
+        a.links().listen(ep_a);
+        b.links().listen(ep_b);
     }
 
     void drive()
@@ -410,7 +410,7 @@ TEST_CASE("inproc drop seam: a REAL partner-end close drives an automatic re-dia
         two_node net;
 
         net.discovery.announce(net.a, net.id_b, net.ep_b);
-        net.a.reach(net.id_b);
+        net.a.links().reach_peer(net.id_b);
         net.drive();
         REQUIRE(net.a.is_connected(net.id_b));
         const auto pre_epoch = net.a.session_for(net.id_b)->status().session_id();
@@ -444,7 +444,7 @@ TEST_CASE("inproc drop seam: a clean tear_down on the dialer's OWN session drive
         two_node net;
 
         net.discovery.announce(net.a, net.id_b, net.ep_b);
-        net.a.reach(net.id_b);
+        net.a.links().reach_peer(net.id_b);
         net.drive();
         REQUIRE(net.a.is_connected(net.id_b));
         const auto before = net.a.attempt_count(net.id_b);
@@ -489,14 +489,14 @@ TEST_CASE("inproc drop seam: crossing a surrender bound marks is_dead and re-dia
         plexus::node_id id_c = make_id(0xC3);
         endpoint ep_b{"inproc", "node-b"};
         endpoint ep_c{"inproc", "node-c"};
-        a.listen({"inproc", "node-a"});
-        b.listen(ep_b);
-        c.listen(ep_c);
+        a.links().listen({"inproc", "node-a"});
+        b.links().listen(ep_b);
+        c.links().listen(ep_c);
 
         a.note_peer(id_b, ep_b);
         a.note_peer(id_c, ep_c);
-        a.reach(id_b);
-        a.reach(id_c);
+        a.links().reach_peer(id_b);
+        a.links().reach_peer(id_c);
         ex.drain();
         REQUIRE(a.is_connected(id_b));
         REQUIRE(a.is_connected(id_c));
@@ -544,7 +544,7 @@ TEST_CASE("inproc drop seam: a SEMANTIC protocol-error close (an FSM abort from 
         two_node net;
 
         net.discovery.announce(net.a, net.id_b, net.ep_b);
-        net.a.reach(net.id_b);
+        net.a.links().reach_peer(net.id_b);
         net.drive();
         REQUIRE(net.a.is_connected(net.id_b));
         const auto before      = net.a.attempt_count(net.id_b);
@@ -586,7 +586,7 @@ TEST_CASE("inproc drop seam: a header-undecodable complete frame closes via the 
         two_node net;
 
         net.discovery.announce(net.a, net.id_b, net.ep_b);
-        net.a.reach(net.id_b);
+        net.a.links().reach_peer(net.id_b);
         net.drive();
         REQUIRE(net.a.is_connected(net.id_b));
         const auto before      = net.a.attempt_count(net.id_b);
@@ -623,7 +623,7 @@ TEST_CASE("inproc drop seam: a benign unknown-topic data frame reaches the forwa
         two_node net;
 
         net.discovery.announce(net.a, net.id_b, net.ep_b);
-        net.a.reach(net.id_b);
+        net.a.links().reach_peer(net.id_b);
         net.drive();
         REQUIRE(net.a.is_connected(net.id_b));
         const auto before = net.a.attempt_count(net.id_b);
@@ -702,8 +702,8 @@ TEST_CASE("inproc drop seam: an engine-installed observer sees an unroutable inp
 
         plexus::node_id id_b = make_id(0xB2);
         endpoint ep_b{"inproc", "node-b"};
-        a.listen({"inproc", "node-a"});
-        b->listen(ep_b);
+        a.links().listen({"inproc", "node-a"});
+        b->links().listen(ep_b);
 
         // The observer is installed ONLY through the engine's public add_observer — the
         // test never touches the channel's on_drop. The drop must reach it solely via the
@@ -712,7 +712,7 @@ TEST_CASE("inproc drop seam: an engine-installed observer sees an unroutable inp
         a.add_observer(observer);
 
         a.note_peer(id_b, ep_b);
-        a.reach(id_b);
+        a.links().reach_peer(id_b);
         ex.drain();
         REQUIRE(a.is_connected(id_b));
 

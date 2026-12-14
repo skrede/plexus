@@ -65,8 +65,8 @@ TEST_CASE("locality confinement: a local-confined subscribe toward a tcp peer es
         plexus::log::null_logger sink;
         demand_engine a(transport_a, ex, make_cfg(0xA1), std::chrono::hours(1), forever_cfg(), k_seed, sink, /*eager=*/false);
         demand_engine b(transport_b, ex, make_cfg(0xB2), std::chrono::hours(1), forever_cfg(), k_seed, sink, /*eager=*/false);
-        a.listen({"inproc", "node-a"});
-        b.listen({"inproc", "node-b"});
+        a.links().listen({"inproc", "node-a"});
+        b.links().listen({"inproc", "node-b"});
 
         // Peer R: AWARE at a "tcp" endpoint (a REMOTE tier) — but unreachable here; the
         // gate must refuse a confined demand toward it WITHOUT ever building a path.

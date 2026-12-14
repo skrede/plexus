@@ -23,7 +23,7 @@ struct misdirected_card
     {
         net.a.add_observer(rec);
         net.a.note_peer(advertised, net.ep_b);
-        net.a.reach(advertised);
+        net.a.links().reach_peer(advertised);
         net.drive();
     }
 

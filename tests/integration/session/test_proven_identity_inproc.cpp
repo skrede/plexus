@@ -55,13 +55,13 @@ TEST_CASE("proven identity: a refused inbound handshake reports no identity", "[
     transport_t transport_c{net.ex, net.bus};
     engine c(transport_c, net.ex, older_cfg(0xC3), k_long_timeout, forever_cfg(), k_seed, net.sink, false);
 
-    c.dial(net.ep_b);
+    c.links().dial_endpoint(net.ep_b);
     net.ex.drain();
     REQUIRE(net.seen.rejected.size() == 1);
     CHECK(net.seen.rejected.front() == node_id{});
     CHECK(net.seen.rejected_names.front().empty());
     CHECK(std::ranges::none_of(net.seen.verdicts, provisional));
-    c.hang_up(net.ep_b);
+    c.links().hang_up_endpoint(net.ep_b);
     net.ex.drain();
 }
 
@@ -76,7 +76,7 @@ TEST_CASE("proven identity: a reach for a dialer whose accepted slot is still dr
 
     accepted->tear_down();
     net.b.note_peer(net.id_a, net.ep_a);
-    net.b.reach(net.id_a);
+    net.b.links().reach_peer(net.id_a);
     net.ex.drain();
     CHECK(net.b.is_connected(net.id_a));
     CHECK(net.b.registry().slot_count() == 1);

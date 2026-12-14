@@ -90,13 +90,13 @@ struct relay_line
             , ep_relay{"inproc", "reqres-relay"}
             , ep_server{"inproc", "reqres-server"}
     {
-        caller.listen(ep_caller);
-        relay.listen(ep_relay);
-        server.listen(ep_server);
+        caller.links().listen(ep_caller);
+        relay.links().listen(ep_relay);
+        server.links().listen(ep_server);
         relay.note_peer(id_caller, ep_caller);
         relay.note_peer(id_server, ep_server);
-        relay.reach(id_caller);
-        relay.reach(id_server);
+        relay.links().reach_peer(id_caller);
+        relay.links().reach_peer(id_server);
         drive();
     }
 

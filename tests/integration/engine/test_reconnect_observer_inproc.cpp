@@ -127,8 +127,8 @@ struct two_node
             , ep_a{"inproc", "node-a"}
             , ep_b{"inproc", "node-b"}
     {
-        a.listen(ep_a);
-        b.listen(ep_b);
+        a.links().listen(ep_a);
+        b.links().listen(ep_b);
     }
 
     void drive()
@@ -158,7 +158,7 @@ TEST_CASE("reconnect_observer inproc: an observer installed once survives a reco
         net.a.add_observer(rec);
 
         net.a.note_peer(net.id_b, net.ep_b);
-        net.a.reach(net.id_b);
+        net.a.links().reach_peer(net.id_b);
         net.drive();
         REQUIRE(net.a.is_connected(net.id_b));
         REQUIRE(rec.for_peer(net.id_b).connected == 1);

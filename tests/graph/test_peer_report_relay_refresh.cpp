@@ -62,9 +62,9 @@ struct relay_net
             , id_d{make_id(0xD4)}
             , id_r{make_id(0xA1)}
     {
-        r.listen(ep_for("node-r"));
-        o.listen(ep_for("node-o"));
-        d.listen(ep_for("node-d"));
+        r.links().listen(ep_for("node-r"));
+        o.links().listen(ep_for("node-o"));
+        d.links().listen(ep_for("node-d"));
     }
 
     void drive()
@@ -81,9 +81,9 @@ struct relay_net
     void establish()
     {
         r.note_peer(id_o, ep_for("node-o"));
-        r.reach(id_o);
+        r.links().reach_peer(id_o);
         r.note_peer(id_d, ep_for("node-d"));
-        r.reach(id_d);
+        r.links().reach_peer(id_d);
         drive();
     }
 

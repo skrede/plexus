@@ -175,8 +175,8 @@ struct two_node
             , ep_a{"inproc", "node-a"}
             , ep_b{"inproc", "node-b"}
     {
-        a.listen(ep_a);
-        b.listen(ep_b);
+        a.links().listen(ep_a);
+        b.links().listen(ep_b);
     }
 
     void drive()
@@ -206,7 +206,7 @@ TEST_CASE("inproc observer: connected fires once and ready fires immediately for
         net.a.add_observer(rec);
 
         net.a.note_peer(net.id_b, net.ep_b);
-        net.a.reach(net.id_b);
+        net.a.links().reach_peer(net.id_b);
         net.drive();
 
         const auto &c = rec.for_peer(net.id_b);
@@ -235,7 +235,7 @@ TEST_CASE("inproc observer: a drop+redial fires reconnected (NOT a second connec
         net.a.add_observer(rec);
 
         net.a.note_peer(net.id_b, net.ep_b);
-        net.a.reach(net.id_b);
+        net.a.links().reach_peer(net.id_b);
         net.drive();
         REQUIRE(rec.for_peer(net.id_b).connected == 1);
         REQUIRE(rec.for_peer(net.id_b).disconnected == 0);
@@ -286,14 +286,14 @@ TEST_CASE("inproc observer: dead fires once when the driver surrenders, and the 
 
         const auto id_b = make_id(0xB2);
         const auto id_c = make_id(0xC3);
-        a.listen({"inproc", "node-a"});
-        b.listen({"inproc", "node-b"});
-        c.listen({"inproc", "node-c"});
+        a.links().listen({"inproc", "node-a"});
+        b.links().listen({"inproc", "node-b"});
+        c.links().listen({"inproc", "node-c"});
 
         a.note_peer(id_b, {"inproc", "node-b"});
         a.note_peer(id_c, {"inproc", "node-c"});
-        a.reach(id_b);
-        a.reach(id_c);
+        a.links().reach_peer(id_b);
+        a.links().reach_peer(id_c);
         ex.drain();
         REQUIRE(a.is_connected(id_b));
         REQUIRE(a.is_connected(id_c));
@@ -335,7 +335,7 @@ TEST_CASE("inproc observer: rejected fires once carrying the real refusal reason
         net.a.add_observer(rec);
 
         net.a.note_peer(net.id_b, net.ep_b);
-        net.a.reach(net.id_b);
+        net.a.links().reach_peer(net.id_b);
         net.drive();
 
         const auto &c = rec.for_peer(net.id_b);
@@ -441,7 +441,7 @@ TEST_CASE("inproc observer: premature-ready window - ready stays 1 while the res
         // after ready bumps the counter without re-arming the latch). The remembered
         // demand is what the reconnect resurrection replays.
         net.a.note_peer(net.id_b, net.ep_b);
-        net.a.reach(net.id_b);
+        net.a.links().reach_peer(net.id_b);
         net.drive();
         REQUIRE(net.a.is_connected(net.id_b));
         REQUIRE(rec.for_peer(net.id_b).ready == 1); // cycle 1: zero-subscribe ready
@@ -486,7 +486,7 @@ TEST_CASE("inproc observer: an accepted (inbound) peer fires connected/disconnec
         net.b.add_observer(rec); // observe the ACCEPTING node's inbound slot
 
         net.a.note_peer(net.id_b, net.ep_b);
-        net.a.reach(net.id_b);
+        net.a.links().reach_peer(net.id_b);
         net.drive();
         const auto inbound = net.id_a;
         {
@@ -547,7 +547,7 @@ TEST_CASE("inproc observer: calling engine.subscribe from inside an observer cal
         net.a.add_observer(obs);
 
         net.a.note_peer(net.id_b, net.ep_b);
-        net.a.reach(net.id_b);
+        net.a.links().reach_peer(net.id_b);
         net.drive(); // the nested subscribe runs on a later turn — no crash
 
         REQUIRE(obs.connected == 1);
@@ -596,7 +596,7 @@ TEST_CASE("inproc observer: (un)registering an observer from inside a lifecycle 
         net.a.add_observer(second); // the co-observer must still receive its edge
 
         net.a.note_peer(net.id_b, net.ep_b);
-        net.a.reach(net.id_b);
+        net.a.links().reach_peer(net.id_b);
         net.drive();
 
         REQUIRE(first.connected == 1); // fired once, then unregistered
@@ -622,7 +622,7 @@ TEST_CASE("inproc observer: a forged subscribe_response with no outstanding matc
         net.a.add_observer(rec);
 
         net.a.note_peer(net.id_b, net.ep_b);
-        net.a.reach(net.id_b);
+        net.a.links().reach_peer(net.id_b);
         net.drive();
         REQUIRE(net.a.is_connected(net.id_b));
         REQUIRE(rec.for_peer(net.id_b).ready == 1); // zero-subscribe ready fired

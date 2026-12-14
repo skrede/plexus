@@ -56,7 +56,7 @@ struct arb_net
             , slot_b{endpoint_id(ep_b)}
     {
         b.emplace(transport_b, ex, cfg_for(0xB2, 1), k_long_timeout, forever_cfg(), k_seed + 1, sink, false);
-        b->listen(ep_b);
+        b->links().listen(ep_b);
         a.add_observer(obs);
     }
 
@@ -89,7 +89,7 @@ TEST_CASE("liveliness.arbitration: a transport drop while heartbeating reads los
 
     // Dialed with NO awareness note: the peer is alive by session + heartbeat only, so a drop clears
     // every live signal (awareness would deliberately outlive a drop until the TTL under this policy).
-    net.a.dial(net.ep_b);
+    net.a.links().dial_endpoint(net.ep_b);
     net.drive();
     REQUIRE(net.a.is_connected(net.slot_b));
 
@@ -112,7 +112,7 @@ TEST_CASE("liveliness.arbitration: an awareness loss while a session heartbeats 
     const auto id_b = make_id(0xB2);
 
     net.a.note_peer(id_b, net.ep_b, clock_now_ns());
-    net.a.reach(id_b);
+    net.a.links().reach_peer(id_b);
     net.drive();
     REQUIRE(net.a.is_connected(id_b));
 
@@ -132,7 +132,7 @@ TEST_CASE("liveliness.arbitration: post-drop silence stays lost and a stale pre-
     manual_clock::reset();
     arb_net net{combine::any_signal_alive};
 
-    net.a.dial(net.ep_b);
+    net.a.links().dial_endpoint(net.ep_b);
     net.drive();
     REQUIRE(net.a.is_connected(net.slot_b));
     net.advance(k_tick_granularity);
@@ -162,7 +162,7 @@ TEST_CASE("liveliness.arbitration: a rejected handshake settles the peer lost un
     const auto id_b = make_id(0xB2);
 
     net.a.note_peer(id_b, net.ep_b, clock_now_ns());
-    net.a.reach(id_b);
+    net.a.links().reach_peer(id_b);
     net.drive();
 
     REQUIRE_FALSE(net.a.is_connected(id_b));

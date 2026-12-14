@@ -58,7 +58,7 @@ struct bounded_report_node
             , eng(transport, ex, make_cfg(0xA1), k_long_timeout, forever_cfg(), k_seed, sink, false, plexus::io::global_default_max_message_bytes, {}, {}, caps())
             , reporter{make_id(0xB2)}
     {
-        eng.listen(ep_for("node-a"));
+        eng.links().listen(ep_for("node-a"));
     }
 
     void ingest(const node_id &rep, const wire::peer_report &pr)

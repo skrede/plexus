@@ -92,7 +92,7 @@ struct unsolicited_pair
     {
         for(std::int32_t i = 0; i < times; ++i)
         {
-            net.a.publish(k_topic, as_bytes(payload));
+            net.a.messages().publisher().publish(k_topic, as_bytes(payload));
             net.advance(spacing);
         }
     }

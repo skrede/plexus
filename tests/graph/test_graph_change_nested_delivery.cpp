@@ -69,7 +69,7 @@ struct feeding_graph_observer final : public plexus::io::observer
         else
             eng.note_local_topic("topic/loop", "", std::nullopt, topic_role::publisher);
         declared = !declared;
-        appended.push_back(eng.graph_generation());
+        appended.push_back(eng.observation().graph().generation());
     }
 
     std::vector<change_kind> delta_kinds() const
@@ -125,7 +125,7 @@ TEST_CASE("graph change nested delivery: a self-feeding delta observer lets othe
     feeding_graph_observer obs{net.eng, net.ex, k_rounds, 0};
     net.eng.add_observer(obs);
 
-    const std::uint64_t before = net.eng.graph_generation();
+    const std::uint64_t before = net.eng.observation().graph().generation();
     obs.toggle();
     net.drain();
 
@@ -133,7 +133,7 @@ TEST_CASE("graph change nested delivery: a self-feeding delta observer lets othe
     REQUIRE(obs.marker_at < k_rounds + 1);
     REQUIRE(obs.deltas_seen == k_rounds + 1);
     REQUIRE(obs.appended.size() == static_cast<std::size_t>(k_rounds + 1));
-    REQUIRE(net.eng.graph_generation() - before == obs.appended.size());
+    REQUIRE(net.eng.observation().graph().generation() - before == obs.appended.size());
     REQUIRE(obs.delta_kinds() == alternating_kinds(obs.appended.size()));
     REQUIRE(obs.deltas_ahead_of_their_edge() == 0);
 

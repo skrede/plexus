@@ -134,8 +134,8 @@ struct rig
             , received(0)
             , a_to_b(nullptr)
     {
-        a.listen(ep_a);
-        b.listen(ep_b);
+        a.links().listen(ep_a);
+        b.links().listen(ep_b);
         a.note_peer(id_b, ep_b);
         ex.drain();
         a_to_b = a.session_for(id_b);

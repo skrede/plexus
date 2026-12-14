@@ -75,9 +75,9 @@ struct relay_link
     {
         for(std::string_view t : topics)
             origin.messages().declare(t, plexus::topic_qos{});
-        origin.listen(ep_origin);
+        origin.links().listen(ep_origin);
         relay.note_peer(origin_id, ep_origin);
-        relay.reach(origin_id);
+        relay.links().reach_peer(origin_id);
         drive();
     }
 
@@ -98,7 +98,7 @@ struct relay_link
 
     void origin_publish(std::string_view fqn, std::string_view body)
     {
-        origin.publish(fqn, as_bytes(std::string{body}));
+        origin.messages().publisher().publish(fqn, as_bytes(std::string{body}));
         drive();
     }
 

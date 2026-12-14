@@ -42,7 +42,7 @@ TEST_CASE("inproc routing: LAZY (default) opens no session until a demand call, 
 
         // Demand: reach the known-but-unconnected peer. NOW it dials, the inbound
         // bootstrap accepts, and the handshake completes on both ends.
-        net.a.reach(net.id_b);
+        net.a.links().reach_peer(net.id_b);
         net.drive();
         REQUIRE(net.a.is_connected(net.id_b));
         REQUIRE(net.a.session_for(net.id_b)->status().session_id() != 0);
@@ -109,11 +109,11 @@ TEST_CASE("inproc routing: an engine destroyed without close leaves its still-li
     const endpoint ep_b{"inproc", "node-b"};
     engine a(transport_a, ex, make_cfg(0xA1), k_long_timeout, forever_cfg(), k_seed, sink);
     auto b = std::make_unique<engine>(transport_b, ex, make_cfg(0xB2), k_long_timeout, forever_cfg(), k_seed, sink);
-    b->listen(ep_b);
+    b->links().listen(ep_b);
     ex.drain();
     b.reset();
 
-    a.dial(ep_b);
+    a.links().dial_endpoint(ep_b);
     REQUIRE(transport_b.retiring_size() == 1);
     ex.drain();
     REQUIRE(transport_b.retiring_size() == 0);

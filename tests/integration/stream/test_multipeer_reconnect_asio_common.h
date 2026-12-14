@@ -147,13 +147,13 @@ struct multipeer_net
             : transport(io)
             , a(transport, io, make_cfg(0xA1), k_long_timeout, a_redial, k_seed, sink, false)
     {
-        a.listen({"tcp", "127.0.0.1:0"});
+        a.links().listen({"tcp", "127.0.0.1:0"});
         for(std::size_t i = 0; i < n; ++i)
         {
             auto seed = static_cast<std::uint8_t>(0xB0 + i);
             peers.push_back(std::make_unique<peer_node>(io, seed));
             a.note_peer(peers.back()->id, peers.back()->ep);
-            a.reach(peers.back()->id);
+            a.links().reach_peer(peers.back()->id);
         }
     }
 

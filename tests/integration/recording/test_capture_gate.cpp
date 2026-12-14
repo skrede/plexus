@@ -183,8 +183,8 @@ struct capture_net
             , ep_b{"inproc", "node-b"}
             , encode_calls(0)
     {
-        a.listen(ep_a);
-        b.listen(ep_b);
+        a.links().listen(ep_a);
+        b.links().listen(ep_b);
         a.note_peer(id_b, ep_b);
         ex.drain();
         REQUIRE(a.is_connected(id_b));

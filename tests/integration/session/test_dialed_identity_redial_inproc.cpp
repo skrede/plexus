@@ -24,7 +24,7 @@ TEST_CASE("dialed identity redial: a fresh card for the endpoint dials it again 
     misdirected_card t;
     REQUIRE(t.rec.for_peer(t.advertised).rejected == 1);
     t.net.a.note_peer(t.advertised, t.net.ep_b);
-    t.net.a.reach(t.advertised);
+    t.net.a.links().reach_peer(t.advertised);
     t.net.drive();
     const auto &c = t.rec.for_peer(t.advertised);
     CHECK(c.rejected == 2);
@@ -40,7 +40,7 @@ TEST_CASE("dialed identity redial: a demand after a rejection does not dial unti
     t.net.a.subscribe(t.advertised, k_topic);
     CHECK(t.net.a.registry().slot_count() == 0);
     t.net.drive();
-    t.net.a.reach(t.advertised);
+    t.net.a.links().reach_peer(t.advertised);
     t.net.drive();
     t.net.a.call(t.advertised, "/dialed/rpc", std::span<const std::byte>{}, [](auto, auto) {});
     t.net.drive();
@@ -99,12 +99,12 @@ TEST_CASE("dialed identity redial: a peer whose card moves to a new endpoint is 
     two_node net;
     const plexus::io::endpoint nowhere{"inproc", "node-nowhere"};
     net.a.note_peer(net.id_b, nowhere);
-    net.a.reach(net.id_b);
+    net.a.links().reach_peer(net.id_b);
     net.drive();
     REQUIRE(!net.a.is_connected(net.id_b));
     REQUIRE(net.a.attempt_count(net.id_b) == 1);
     net.a.note_peer(net.id_b, net.ep_b);
-    net.a.reach(net.id_b);
+    net.a.links().reach_peer(net.id_b);
     net.advance(k_ceiling);
     CHECK(net.a.is_connected(net.id_b));
 }

@@ -20,7 +20,7 @@ TEST_CASE("observer over asio: connected fires once and ready fires immediately 
         a.eng.add_observer(rec);
 
         a.eng.note_peer(id_b, b.listen_ep());
-        a.eng.reach(id_b);
+        a.eng.links().reach_peer(id_b);
         plexus::testing::pump_until(io, [&] { return a.eng.is_connected(id_b) && rec.for_peer(id_b).ready == 1; }, k_pump_bound);
 
         const auto &c = rec.for_peer(id_b);
@@ -50,7 +50,7 @@ TEST_CASE("observer over asio: a real socket drop+redial fires reconnected (NOT 
         a.eng.add_observer(rec);
 
         a.eng.note_peer(id_b, b.listen_ep());
-        a.eng.reach(id_b);
+        a.eng.links().reach_peer(id_b);
         plexus::testing::pump_until(io, [&] { return a.eng.is_connected(id_b); }, k_pump_bound);
         REQUIRE(rec.for_peer(id_b).connected == 1);
 
@@ -88,7 +88,7 @@ TEST_CASE("observer over asio: dead fires once when the driver surrenders agains
 
         const auto dead_port = reserve_closed_port();
         a.eng.note_peer(id_b, {"tcp", "127.0.0.1:" + std::to_string(dead_port)});
-        a.eng.reach(id_b);
+        a.eng.links().reach_peer(id_b);
         plexus::testing::pump_until(io, [&] { return rec.for_peer(id_b).dead == 1; }, k_pump_bound);
 
         REQUIRE(a.eng.is_dead(id_b));
@@ -119,7 +119,7 @@ TEST_CASE("observer over asio: rejected fires once carrying the real refusal rea
         a.eng.add_observer(rec);
 
         a.eng.note_peer(id_b, b.listen_ep());
-        a.eng.reach(id_b);
+        a.eng.links().reach_peer(id_b);
         plexus::testing::pump_until(io, [&] { return rec.for_peer(id_b).rejected >= 1; }, k_pump_bound);
 
         const auto &c = rec.for_peer(id_b);

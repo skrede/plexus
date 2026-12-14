@@ -20,7 +20,7 @@ TEST_CASE("observer over asio: an accepted (inbound) peer fires connected/discon
         b.eng.add_observer(rec); // observe the ACCEPTING node's inbound slot
 
         a.eng.note_peer(id_b, b.listen_ep());
-        a.eng.reach(id_b);
+        a.eng.links().reach_peer(id_b);
         const auto inbound = make_id(0xA1);
         plexus::testing::pump_until(io, [&] { return rec.for_peer(inbound).connected == 1 && rec.for_peer(inbound).ready == 1; }, k_pump_bound);
         {
@@ -81,7 +81,7 @@ TEST_CASE("observer over asio: calling engine.subscribe from inside an observer 
         a.eng.add_observer(obs);
 
         a.eng.note_peer(id_b, b.listen_ep());
-        a.eng.reach(id_b);
+        a.eng.links().reach_peer(id_b);
         plexus::testing::pump_until(io, [&] { return obs.connected == 1; }, k_pump_bound);
         settle(io); // the nested subscribe runs on a later turn — no crash
 

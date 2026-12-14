@@ -262,7 +262,7 @@ public:
         install_upgrade_coordinator(opts.report.universe);
         install_self_loopback();
         m_engine.capture().set_default(opts.capture.to_rule());
-        m_engine.post_participant({io::participant_edge::created, m_id});
+        m_engine.observation().fanout().post_participant({io::participant_edge::created, m_id});
     }
 
     basic_node(executor_type executor, discovery::discovery &disc, std::string_view name, Transports &...transports, const node_options &opts)
@@ -282,14 +282,14 @@ public:
 #if defined(__cpp_exceptions)
         try
         {
-            if(!m_engine.closing())
+            if(!m_engine.pending().closing())
                 post_destroyed_edge();
         }
         catch(...)
         {
         }
 #else
-        if(!m_engine.closing())
+        if(!m_engine.pending().closing())
             post_destroyed_edge();
 #endif
         withdraw_fallback_counting();
@@ -317,7 +317,7 @@ public:
     void listen(const io::endpoint &ep)
     {
         affine("listen");
-        m_engine.listen(ep);
+        m_engine.links().listen(ep);
         m_discovery.note_listen(ep);
     }
 
@@ -326,7 +326,7 @@ public:
     void dial(const io::endpoint &ep)
     {
         affine("dial");
-        m_engine.dial(ep);
+        m_engine.links().dial_endpoint(ep);
     }
 
     // Withdraws a dial made with dial(): the endpoint is never redialed and its session is retired. dial() again
@@ -334,7 +334,7 @@ public:
     void hang_up(const io::endpoint &ep)
     {
         affine("hang_up");
-        m_engine.hang_up(ep);
+        m_engine.links().hang_up_endpoint(ep);
     }
 
     const plexus::node_id &id() const noexcept
@@ -660,7 +660,7 @@ private:
         m_engine.coordinator().set_topic_hint(fqn, qos.dispatch);
         provision_same_host_ring(fqn, subscriber_effective_bytes(qos), std::nullopt);
         m_engine.note_local_topic(fqn, type_name, type_id, graph::topic_role::subscriber);
-        m_engine.post_endpoint(fqn, {io::endpoint_edge::subscriber_registered, wire::fqn_topic_hash(fqn), type_id});
+        m_engine.observation().fanout().post_endpoint(fqn, {io::endpoint_edge::subscriber_registered, wire::fqn_topic_hash(fqn), type_id});
         m_discovery.for_each_demand_target([&](const plexus::node_id &peer)
                                            { m_engine.subscribe(peer, fqn, qos, io::locality::any, io::reliability_requirement::any, type_id, type_name); });
         return rid;
@@ -679,7 +679,7 @@ private:
         self_detach(fqn);
         m_engine.coordinator().on_local_subscriber(fqn, false);
         m_engine.forget_local_topic(fqn, graph::topic_role::subscriber);
-        m_engine.post_endpoint(fqn, {io::endpoint_edge::subscriber_retired, wire::fqn_topic_hash(fqn), std::nullopt});
+        m_engine.observation().fanout().post_endpoint(fqn, {io::endpoint_edge::subscriber_retired, wire::fqn_topic_hash(fqn), std::nullopt});
         m_discovery.for_each_demand_target([&](const plexus::node_id &peer) { m_engine.unsubscribe(peer, fqn); });
         // A peer whose session is down is no target, and its remembered demand would replay on its reconnect.
         m_engine.messages().demand().forget_everywhere(fqn);
@@ -693,7 +693,7 @@ private:
     {
         m_engine.messages().declare(fqn, qos, type_id, emit_source_identity, type_name, schema_hint);
         m_engine.capture().declare_topic(wire::fqn_topic_hash(fqn), capture);
-        m_engine.post_endpoint(fqn, {io::endpoint_edge::publisher_declared, wire::fqn_topic_hash(fqn), type_id, type_name, schema_hint});
+        m_engine.observation().fanout().post_endpoint(fqn, {io::endpoint_edge::publisher_declared, wire::fqn_topic_hash(fqn), type_id, type_name, schema_hint});
         const std::size_t effective_bytes = io::effective_max(qos, m_max_message_bytes);
         provision_same_host_ring(fqn, effective_bytes, geometry);
         m_engine.coordinator().set_topic_hint(fqn, qos.dispatch);
@@ -707,7 +707,7 @@ private:
         m_presence.forget_publisher(m_engine, fqn);
         if constexpr(k_has_shm_self_carrier)
             sync_self_carrier(fqn);
-        m_engine.post_endpoint(fqn, {io::endpoint_edge::publisher_dropped, wire::fqn_topic_hash(fqn), std::nullopt});
+        m_engine.observation().fanout().post_endpoint(fqn, {io::endpoint_edge::publisher_dropped, wire::fqn_topic_hash(fqn), std::nullopt});
     }
 
     void call_seam(std::string_view fqn, std::span<const std::byte> param, io::on_reply_fn on_reply, std::optional<std::chrono::nanoseconds> deadline)
@@ -1001,7 +1001,7 @@ private:
     void post_destroyed_edge()
     {
         m_engine.remove_observer(m_peer_watch);
-        m_engine.post_participant_teardown({io::participant_edge::destroyed, m_id});
+        m_engine.observation().fanout().post_participant_teardown({io::participant_edge::destroyed, m_id});
     }
 
     void notify_node_closed()

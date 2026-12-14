@@ -57,14 +57,14 @@ struct stale_pair
             , ep_a("inproc", "node-a")
             , ep_b("inproc", "node-b")
     {
-        a.listen(ep_a);
-        b.listen(ep_b);
+        a.links().listen(ep_a);
+        b.links().listen(ep_b);
     }
 
     void connect()
     {
         a.note_peer(id_b, ep_b);
-        a.reach(id_b);
+        a.links().reach_peer(id_b);
         ex.drain();
     }
 

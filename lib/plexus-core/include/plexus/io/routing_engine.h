@@ -11,7 +11,6 @@
 #include "plexus/io/capture_policy.h"
 #include "plexus/io/liveness_event.h"
 #include "plexus/io/report_options.h"
-#include "plexus/io/peer_liveliness.h"
 #include "plexus/io/message_forwarder.h"
 #include "plexus/io/reconnect_options.h"
 #include "plexus/io/transport_backend.h"
@@ -45,12 +44,10 @@
 #include "plexus/io/detail/upgrade_bridge.h"
 #include "plexus/io/detail/awareness_sweep.h"
 #include "plexus/io/detail/null_relay_role.h"
-#include "plexus/io/detail/observer_fanout.h"
-#include "plexus/io/detail/graph_change_hub.h"
 #include "plexus/io/detail/session_edge_fan.h"
 #include "plexus/io/detail/forward_sequencer.h"
 #include "plexus/io/detail/observation_sinks.h"
-#include "plexus/io/detail/lifecycle_announcer.h"
+#include "plexus/io/detail/engine_observation.h"
 
 #include "plexus/log/logger.h"
 
@@ -81,9 +78,10 @@ template<typename Policy, typename Transport, typename Clock = std::chrono::stea
     requires plexus::Policy<Policy> && transport_backend<Transport, Policy>
 class routing_engine
 {
-    using fanout_type    = detail::observer_fanout<Policy>;
-    using graph_hub_type = detail::graph_change_hub<GraphChangeLog, fanout_type>;
-    using relay_type     = std::conditional_t<
+    using observation_type = detail::engine_observation<Policy, GraphChangeLog, typename LivelinessStorage::arbiter>;
+    using graph_hub_type   = typename observation_type::graph_hub_type;
+    using links_type       = detail::peer_links<Policy, Transport, peer_session_registry<Policy, Transport, Clock>, detail::route_table<PeerStorage, TopicStorage>>;
+    using relay_type       = std::conditional_t<
             std::is_same_v<PeerReportEmitter, null_peer_report_emitter> && std::is_same_v<ForwardSplice, null_forward_splice>, detail::null_relay_role,
             detail::relay_role<Policy, peer_session_registry<Policy, Transport, Clock>, detail::route_table<PeerStorage, TopicStorage>, PeerReportEmitter, ForwardSplice>>;
 
@@ -104,30 +102,26 @@ public:
                    const io::subscribe_retry_options &subscribe_retry = {})
             : m_route_options(routes)
             , m_report(io::make_report_ctx(report))
-            , m_capture()
             , m_ops()
-            , m_fanout(executor, m_ops)
-            , m_announcer(m_fanout)
+            , m_observation(executor, m_ops, live)
             , m_messages(logger, global_default)
             , m_procedures(executor, handshake_timeout, logger)
             , m_build(make_session_build_context(executor, fsm_cfg, handshake_timeout, m_messages, m_procedures, redial, redial_seed, logger, routes.usage == route_usage::never,
-                                                 m_fanout.security_observer(), subscribe_retry))
-            , m_sinks(m_fanout, m_capture, m_build)
+                                                 m_observation.fanout().security_observer(), subscribe_retry))
+            , m_sinks(m_observation.fanout(), m_observation.capture(), m_build)
             , m_registry(transport, m_build)
             , m_routes(m_report)
             , m_links(transport, m_registry, m_routes, m_sinks, m_messages, dial_eagerly)
             , m_sequencer(*this, m_build)
-            , m_graph(m_fanout)
-            , m_report_intake(m_routes, m_messages, m_registry.directory(), m_graph, m_report, m_route_options, m_build.fsm_cfg.self_id)
+            , m_report_intake(m_routes, m_messages, m_registry.directory(), m_observation.graph(), m_report, m_route_options, m_build.fsm_cfg.self_id)
             , m_relay(m_messages, m_registry, m_routes, m_report, m_ops, m_build.fsm_cfg.self_id, io::make_forward_ctx(forward))
             , m_monitor(executor)
-            , m_peer_liveliness(live)
             , m_coordinator(m_registry.directory())
-            , m_session_edge_fan(m_monitor, m_coordinator, m_peer_liveliness, m_announcer, m_relay, m_routes, m_build, m_registry.directory(), m_report_intake, m_graph)
+            , m_session_edge_fan(m_monitor, m_coordinator, m_observation.arbiter(), m_observation.announcer(), m_relay, m_routes, m_build, m_registry.directory(), m_report_intake,
+                                 m_observation.graph())
             , m_upgrade(executor, m_ops, m_coordinator, m_messages, m_registry.directory(), m_relay)
-            , m_awareness_sweep(m_registry, m_relay, m_routes, m_peer_liveliness, m_monitor, m_graph, live, m_build, m_fanout)
+            , m_awareness_sweep(m_registry, m_relay, m_routes, m_observation.arbiter(), m_monitor, m_observation.graph(), live, m_build, m_observation.fanout())
     {
-        m_fanout.on_interest_changed([this](const observer &o, bool added) { note_interest(o, added); });
         m_messages.intake().set_options(forward);
         m_messages.intake().set_consume(routes.usage != route_usage::never);
     }
@@ -141,12 +135,12 @@ public:
 
     void add_observer(observer &o)
     {
-        m_fanout.add(o);
+        m_observation.fanout().add(o);
     }
 
     void remove_observer(observer &o)
     {
-        m_fanout.remove(o);
+        m_observation.fanout().remove(o);
     }
 
     auto drop_sink()
@@ -178,23 +172,6 @@ public:
         detail::install_session_security(m_build, creds);
     }
 
-    void listen(const endpoint &ep)
-    {
-        m_links.listen(ep);
-    }
-
-    // For an endpoint discovery cannot advertise (a serial port, a pre-known socket): the slot runs under a stable id
-    // minted from the endpoint and stays under it after the handshake names the real peer.
-    void dial(const endpoint &ep)
-    {
-        m_links.dial_endpoint(ep);
-    }
-
-    void hang_up(const endpoint &ep)
-    {
-        m_links.hang_up_endpoint(ep);
-    }
-
     // Detaches from the transport, closes its timers and pending calls, then every slot and the transport without arming
     // a redial. pending() settles once the last of them, and every observation posted meanwhile, has completed.
     void close()
@@ -218,14 +195,19 @@ public:
         m_ops.end();
     }
 
-    bool closing() const noexcept
-    {
-        return m_ops.closing();
-    }
-
     io::detail::pending_ops &pending() noexcept
     {
         return m_ops;
+    }
+
+    observation_type &observation() noexcept
+    {
+        return m_observation;
+    }
+
+    const observation_type &observation() const noexcept
+    {
+        return m_observation;
     }
 
     void note_peer(const node_id &id, const endpoint &ep)
@@ -238,12 +220,12 @@ public:
         const bool changed = m_routes.peers().note_peer(id, ep, now);
         // A refused card leaves no arbiter row: the table's expiry never sees it, so nothing would clear it.
         if(m_routes.peers().contains(id))
-            m_peer_liveliness.note_awareness(id, now);
-        m_graph.bump(changed, id, graph::change_kind::appeared);
+            m_observation.arbiter().note_awareness(id, now);
+        m_observation.graph().bump(changed, id, graph::change_kind::appeared);
         m_links.reach_if_eager(id);
     }
 
-    // A goodbye withdraws the suggestion reach() gates on, so a reconnect the peer's teardown armed is canceled rather
+    // A goodbye withdraws the suggestion a reach gates on, so a reconnect the peer's teardown armed is canceled rather
     // than left to resurrect it. An established session ends on its own teardown; one awaiting its redial ends here.
     void forget(const node_id &id)
     {
@@ -254,19 +236,14 @@ public:
         m_relay.withdraw(id);
         m_relay.clear_decline(id);
         m_routes.forget_reported(id);
-        m_graph.bump(changed, id, graph::change_kind::disappeared);
+        m_observation.graph().bump(changed, id, graph::change_kind::disappeared);
         // After the bump, so observers see the disappearance before the lost edge, as an expiry orders them.
-        m_peer_liveliness.withdraw_awareness(id, detail::aging_now<Clock>());
+        m_observation.arbiter().withdraw_awareness(id, detail::aging_now<Clock>());
     }
 
     void ingest_peer_report(const node_id &reporter, const wire::peer_report &pr)
     {
         m_report_intake.ingest(m_build.fsm_cfg.self_id, reporter, pr);
-    }
-
-    void reach(const node_id &id)
-    {
-        m_links.reach_peer(id);
     }
 
     void subscribe(const node_id &id, std::string_view fqn, locality reach_mask = locality::any, reliability_requirement require = reliability_requirement::any)
@@ -281,7 +258,7 @@ public:
             return;
         if(!reliability_in_scope(id, require))
             return;
-        reach(id);
+        m_links.reach_peer(id);
 
         m_messages.demand().record(node_name_of(id), fqn, qos, type_id, type_name);
         auto *session = m_registry.directory().live_session_for(id);
@@ -292,7 +269,7 @@ public:
     void call(const node_id &id, std::string_view fqn, std::span<const std::byte> param, typename procedure_forwarder<Policy>::on_response_fn on_response,
               std::optional<std::chrono::nanoseconds> deadline = std::nullopt)
     {
-        reach(id);
+        m_links.reach_peer(id);
         auto *session = m_registry.directory().live_session_for(id);
         if(session != nullptr)
             m_procedures.call(session->status().rpc_peer(), fqn, param, std::move(on_response), deadline, session->status().session_id());
@@ -308,23 +285,18 @@ public:
             session->unsubscribe(fqn);
     }
 
-    void publish(std::string_view fqn, std::span<const std::byte> payload)
-    {
-        m_messages.publisher().publish(fqn, payload);
-    }
-
     // Under the identity the handshake asserts, so every count, enumeration and by-participant view, a polytype
     // disagreement included, answers for the whole graph. No wire verb rides this: peers learn it from declare/subscribe.
     void note_local_topic(std::string_view fqn, std::string_view type_name, std::optional<std::uint64_t> type_id, graph::topic_role role)
     {
         const bool changed = m_routes.topics().upsert(graph::topic_edge{m_build.fsm_cfg.self_id, fqn, type_name, type_id, role}).changed;
-        m_graph.bump(changed, m_build.fsm_cfg.self_id, graph::change_kind::appeared);
+        m_observation.graph().bump(changed, m_build.fsm_cfg.self_id, graph::change_kind::appeared);
     }
 
     void forget_local_topic(std::string_view fqn, graph::topic_role role)
     {
         const bool changed = m_routes.topics().remove_edge(m_build.fsm_cfg.self_id, fqn, role);
-        m_graph.bump(changed, m_build.fsm_cfg.self_id, graph::change_kind::disappeared);
+        m_observation.graph().bump(changed, m_build.fsm_cfg.self_id, graph::change_kind::disappeared);
     }
 
     bool is_connected(const node_id &id) const
@@ -379,11 +351,6 @@ public:
         m_registry.for_each_connected([declines](const node_id &, session_type &s) { s.sender().set_declines_relay(declines); });
     }
 
-    std::uint64_t graph_generation() const noexcept
-    {
-        return m_graph.generation();
-    }
-
     std::size_t reported_origin_count() const noexcept
     {
         return m_relay.reported_count();
@@ -422,6 +389,11 @@ public:
         return m_build.fsm_cfg.local_fingerprint;
     }
 
+    links_type &links() noexcept
+    {
+        return m_links;
+    }
+
     message_forwarder<Policy> &messages() noexcept
     {
         return m_messages;
@@ -450,7 +422,7 @@ public:
 
     capture_policy &capture() noexcept
     {
-        return m_capture;
+        return m_observation.capture();
     }
 
     relay_type &relay(plexus::detail::inspection_key) noexcept
@@ -463,41 +435,22 @@ public:
         return m_relay;
     }
 
-    void post_participant(const participant_event &ev)
-    {
-        m_fanout.post_participant(ev);
-    }
-
-    void post_endpoint(std::string_view fqn, const endpoint_event &ev)
-    {
-        m_fanout.post_endpoint(fqn, ev);
-    }
-
-    void post_participant_teardown(const participant_event &ev)
-    {
-        m_fanout.post_participant_teardown(ev);
-    }
-
 private:
     io::route_options m_route_options;
     io::report_universe_ctx m_report;
-    capture_policy m_capture;
     io::detail::pending_ops m_ops;
-    fanout_type m_fanout;
-    detail::lifecycle_announcer<Policy> m_announcer;
+    observation_type m_observation;
     message_forwarder<Policy> m_messages;
     procedure_forwarder<Policy> m_procedures;
     session_build_context<Policy> m_build;
     detail::observation_sinks<Policy> m_sinks;
     registry_type m_registry;
     detail::route_table<PeerStorage, TopicStorage> m_routes;
-    detail::peer_links<Policy, Transport, registry_type, detail::route_table<PeerStorage, TopicStorage>> m_links;
+    links_type m_links;
     detail::forward_sequencer m_sequencer;
-    graph_hub_type m_graph;
     detail::report_intake<Clock, detail::route_table<PeerStorage, TopicStorage>, typename registry_type::directory_type, graph_hub_type> m_report_intake;
     PLEXUS_NO_UNIQUE_ADDRESS relay_type m_relay;
     liveliness_monitor<Policy, Clock, typename LivelinessStorage::monitor> m_monitor;
-    peer_liveliness<typename LivelinessStorage::arbiter> m_peer_liveliness;
     upgrade_coordinator<typename registry_type::directory_type, channel_type> m_coordinator;
     detail::session_edge_fan<Policy, Clock, LivelinessStorage, typename registry_type::directory_type, detail::route_table<PeerStorage, TopicStorage>, graph_hub_type, relay_type>
             m_session_edge_fan;
@@ -522,16 +475,6 @@ private:
         if(!ep)
             return false;
         return scheme_is_reliable(ep->scheme);
-    }
-
-    void note_interest(const observer &o, bool added)
-    {
-        if(o.observes_data_path())
-            added ? m_capture.add_observer() : m_capture.remove_observer();
-        if(o.observes_liveliness())
-            added ? m_peer_liveliness.add_subscriber() : m_peer_liveliness.remove_subscriber();
-        if(o.observes_graph())
-            added ? m_graph.add_subscriber() : m_graph.remove_subscriber();
     }
 };
 

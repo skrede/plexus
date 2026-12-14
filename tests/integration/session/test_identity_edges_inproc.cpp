@@ -64,10 +64,10 @@ TEST_CASE("identity edges: a restarted peer's second accepted session replaces t
     net.b.e.add_observer(log_b);
     const node_id restarted = make_id(k_restarted);
     incarnation first{net};
-    first.e.dial(net.ep_b);
+    first.e.links().dial_endpoint(net.ep_b);
     net.drive();
     incarnation second{net};
-    second.e.dial(net.ep_b);
+    second.e.links().dial_endpoint(net.ep_b);
     net.drive();
 
     net.advance_by(k_past_window);
@@ -86,13 +86,13 @@ TEST_CASE("identity edges: a dial to a second endpoint that replaces a card's se
     net.a.e.add_observer(log_a);
     net.b.e.add_observer(log_b);
     const endpoint ep_b2{"inproc", "crossed-b-second"};
-    net.b.e.listen(ep_b2);
+    net.b.e.links().listen(ep_b2);
     net.a.e.note_peer(net.id_b, net.ep_b);
     net.a.e.subscribe(net.id_b, k_topic);
     net.drive();
     REQUIRE(net.a.e.is_connected(net.id_b));
 
-    net.a.e.dial(ep_b2);
+    net.a.e.links().dial_endpoint(ep_b2);
     net.drive();
     net.advance_by(k_past_window);
     CHECK(ups(log_a.of(net.id_b)) == 1);
@@ -128,7 +128,7 @@ TEST_CASE("identity edges: repeated connect and disconnect cycles keep every ide
     net.a.e.add_observer(log_a);
     net.b.e.add_observer(log_b);
     net.a.e.note_peer(net.id_b, net.ep_b);
-    net.a.e.reach(net.id_b);
+    net.a.e.links().reach_peer(net.id_b);
     net.drive();
 
     for(std::int32_t i = 0; i < k_cycles; ++i)

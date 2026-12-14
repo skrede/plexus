@@ -47,9 +47,9 @@ struct pubsub_line
                              { sub_got.push_back({std::string{fqn}, to_string(b), info}); });
         pub.on_message_route([this](std::string_view fqn, std::span<const std::byte> b, const plexus::io::message_info &info)
                              { pub_got.push_back({std::string{fqn}, to_string(b), info}); });
-        pub.listen(ep_pub);
-        relay.listen(ep_relay);
-        sub.listen(ep_sub);
+        pub.links().listen(ep_pub);
+        relay.links().listen(ep_relay);
+        sub.links().listen(ep_sub);
     }
 
     void drive()
@@ -66,12 +66,12 @@ struct pubsub_line
         if(publisher_dials)
         {
             pub.note_peer(id_relay, ep_relay);
-            pub.reach(id_relay);
+            pub.links().reach_peer(id_relay);
         }
         else
         {
             relay.note_peer(id_pub, ep_pub);
-            relay.reach(id_pub);
+            relay.links().reach_peer(id_pub);
         }
         drive();
     }
@@ -87,7 +87,7 @@ struct pubsub_line
 
     void publish(std::string_view fqn, std::string_view body)
     {
-        pub.publish(fqn, as_bytes(std::string{body}));
+        pub.messages().publisher().publish(fqn, as_bytes(std::string{body}));
         drive();
     }
 

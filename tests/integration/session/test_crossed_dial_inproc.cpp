@@ -110,8 +110,8 @@ TEST_CASE("crossed dial: sessions of two different peers are never merged", "[in
     manual_clock::reset();
     crossed_net net;
     net.a.e.note_peer(net.id_b, net.ep_b);
-    net.a.e.reach(net.id_b);
-    net.c.e.dial(net.ep_a);
+    net.a.e.links().reach_peer(net.id_b);
+    net.c.e.links().dial_endpoint(net.ep_a);
     net.drive();
 
     CHECK(complete_sessions_for(net.a.e, net.id_b) == 1);

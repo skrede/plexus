@@ -93,8 +93,8 @@ proven_net::proven_net()
         , a(transport_a, ex, make_cfg(0xA1), k_long_timeout, forever_cfg(), k_seed, sink, false)
         , b(transport_b, ex, make_cfg(0xB2), k_long_timeout, forever_cfg(), k_seed, sink, false)
 {
-    a.listen(ep_a);
-    b.listen(ep_b);
+    a.links().listen(ep_a);
+    b.links().listen(ep_b);
     b.add_observer(seen);
     b.on_message_route([this](std::string_view, std::span<const std::byte>, const plexus::io::message_info &mi)
                        { sources.push_back(mi.source_identity ? mi.source_identity->node_id() : node_id{}); });
@@ -113,14 +113,14 @@ void proven_net::advance_by(std::chrono::nanoseconds total)
 void proven_net::connect()
 {
     a.note_peer(id_b, ep_b);
-    a.reach(id_b);
+    a.links().reach_peer(id_b);
     ex.drain();
 }
 
 void proven_net::publish()
 {
     const std::string payload{"one"};
-    a.publish(k_topic, std::as_bytes(std::span{payload}));
+    a.messages().publisher().publish(k_topic, std::as_bytes(std::span{payload}));
     ex.drain();
 }
 

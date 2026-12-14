@@ -17,7 +17,7 @@ TEST_CASE("obs tap: one publish to N subscribers fires published once and delive
     net.pub.add_observer(rec);
     net.drive(); // settle the N subscribe round-trips
 
-    net.pub.publish(fan_net::k_topic, as_bytes(payload));
+    net.pub.messages().publisher().publish(fan_net::k_topic, as_bytes(payload));
 
     // Posted-not-inline: the taps fan out on the executor, so the counters are still
     // zero synchronously at the publish call return.
@@ -41,7 +41,7 @@ TEST_CASE("obs tap: the delivered view borrows the surfaced owner (a shared addr
     net.pub.add_observer(rec);
     net.drive();
 
-    net.pub.publish(fan_net::k_topic, as_bytes(payload));
+    net.pub.messages().publisher().publish(fan_net::k_topic, as_bytes(payload));
     net.drive();
 
     const auto &t = rec.for_topic(fan_net::k_topic);

@@ -120,7 +120,7 @@ struct basic_one_node
             , eng(transport, ex, make_cfg(0xA1), k_long_timeout, forever_cfg(), k_seed, sink, false, plexus::io::global_default_max_message_bytes, live)
             , self{make_id(0xA1)}
     {
-        eng.listen(ep_for("node-a"));
+        eng.links().listen(ep_for("node-a"));
     }
 
     void drain()
@@ -160,8 +160,8 @@ struct two_node
             , ep_a{ep_for("node-a")}
             , ep_b{ep_for("node-b")}
     {
-        a.listen(ep_a);
-        b.listen(ep_b);
+        a.links().listen(ep_a);
+        b.links().listen(ep_b);
     }
 
     void drive()

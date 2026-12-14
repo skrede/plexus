@@ -82,7 +82,7 @@ TEST_CASE("idle dialed slot: a dialed slot with a backoff armed keeps the identi
     manual_clock::reset();
     idle_pair net;
     net.a.note_peer(net.id_b, plexus::io::endpoint{"inproc", "nobody"});
-    net.a.reach(net.id_b);
+    net.a.links().reach_peer(net.id_b);
     net.ex.drain();
     REQUIRE(net.a.attempt_count(net.id_b) == 1);
 

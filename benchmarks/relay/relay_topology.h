@@ -83,7 +83,7 @@ sample time_publishes(Line &line, const std::string &fqn, std::size_t payload, s
     const auto t0 = bench_clock::now();
     for(std::uint64_t i = 0; i < messages; ++i)
     {
-        line.pub.publish(fqn, as_bytes(body));
+        line.pub.messages().publisher().publish(fqn, as_bytes(body));
         line.ex.drain();
     }
     const auto t1 = bench_clock::now();
@@ -109,8 +109,8 @@ struct direct_line
             , sub(t_sub, ex, make_cfg(0x5B), k_timeout, forever_cfg(), k_seed, sink)
     {
         sub.on_message_route([this](std::string_view, std::span<const std::byte>, const plexus::io::message_info &) { ++got; });
-        pub.listen(ep_pub);
-        sub.listen(ep_sub);
+        pub.links().listen(ep_pub);
+        sub.links().listen(ep_sub);
     }
 
     void connect(std::string_view fqn)
@@ -148,16 +148,16 @@ struct relay_line
             , sub(t_sub, ex, make_cfg(0x5B), k_timeout, forever_cfg(), k_seed, sink)
     {
         sub.on_message_route([this](std::string_view, std::span<const std::byte>, const plexus::io::message_info &) { ++got; });
-        pub.listen(ep_pub);
-        relay.listen(ep_relay);
-        sub.listen(ep_sub);
+        pub.links().listen(ep_pub);
+        relay.links().listen(ep_relay);
+        sub.links().listen(ep_sub);
     }
 
     void connect(std::string_view fqn)
     {
         pub.messages().declare(fqn, plexus::topic_qos{});
         relay.note_peer(id_pub, ep_pub);
-        relay.reach(id_pub);
+        relay.links().reach_peer(id_pub);
         sub.note_peer(id_relay, ep_relay);
         sub.subscribe(id_relay, fqn);
         for(int i = 0; i < 1000 && !sub.is_connected(id_relay); ++i)

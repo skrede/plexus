@@ -51,7 +51,7 @@ struct verdict_net
             , slot_b{endpoint_id(ep_b)}
     {
         obs.observes = observe;
-        b.listen(ep_b);
+        b.links().listen(ep_b);
         a.add_observer(obs);
     }
 
@@ -91,7 +91,7 @@ TEST_CASE("liveliness.verdict: a connected heartbeating peer settles alive throu
     manual_clock::reset();
     verdict_net net;
 
-    net.a.dial(net.ep_b);
+    net.a.links().dial_endpoint(net.ep_b);
     net.drive();
     REQUIRE(net.a.is_connected(net.slot_b));
 

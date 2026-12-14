@@ -23,7 +23,7 @@ TEST_CASE("leaf engine: connects, ticks and forgets a declining peer while holdi
     two_node net;
     net.discovery.announce(net.a, net.id_b, net.ep_b);
     net.discovery.announce(net.b, net.id_a, net.ep_a);
-    net.a.reach(net.id_b);
+    net.a.links().reach_peer(net.id_b);
     net.drive();
     REQUIRE(net.a.is_connected(net.id_b));
 

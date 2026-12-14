@@ -53,11 +53,11 @@ TEST_CASE("dialed identity binding: a rejection keeps the peer's awareness and t
     net.a.add_observer(rec);
     const auto stale = make_id(0xC3);
     net.a.note_peer(stale, net.ep_b);
-    const auto generation = net.a.graph_generation();
-    net.a.reach(stale);
+    const auto generation = net.a.observation().graph().generation();
+    net.a.links().reach_peer(stale);
     net.drive();
     REQUIRE(rec.for_peer(stale).rejected == 1);
-    CHECK(net.a.graph_generation() == generation);
+    CHECK(net.a.observation().graph().generation() == generation);
     CHECK(net.a.known().contains(stale));
     CHECK(net.a.known().lookup(stale) == net.ep_b);
     CHECK(net.a.known().candidates(stale).size() == 1);
@@ -81,7 +81,7 @@ TEST_CASE("dialed identity binding: a card for the identity now at the endpoint 
     manual_clock::reset();
     misdirected_card t;
     t.net.a.note_peer(t.net.id_b, t.net.ep_b);
-    t.net.a.reach(t.net.id_b);
+    t.net.a.links().reach_peer(t.net.id_b);
     t.net.drive();
     REQUIRE(t.net.a.is_connected(t.net.id_b));
     t.net.a.subscribe(t.advertised, k_topic);
@@ -98,13 +98,13 @@ TEST_CASE("dialed identity binding: a session proving the id serves demand and i
     REQUIRE(t.rec.for_peer(t.advertised).rejected == 1);
     transport_t transport_c{t.net.ex, t.net.bus};
     engine c(transport_c, t.net.ex, make_cfg(0xC3), k_long_timeout, forever_cfg(), k_seed, t.net.sink, false);
-    c.dial(t.net.ep_a);
+    c.links().dial_endpoint(t.net.ep_a);
     t.net.drive();
     t.net.a.subscribe(t.advertised, k_topic);
     t.net.drive();
     CHECK(t.rec.for_peer(t.advertised).rejected == 1);
     CHECK(t.net.a.registry().directory().live_session_for(t.advertised) != nullptr);
-    c.hang_up(t.net.ep_a);
+    c.links().hang_up_endpoint(t.net.ep_a);
     t.net.drive();
     t.net.a.subscribe(t.advertised, k_topic);
     t.net.drive();
@@ -120,7 +120,7 @@ TEST_CASE("dialed identity binding: a slot rejected for its identity is erased o
     const auto stale        = make_id(0xC3);
     const std::size_t slots = net.a.registry().slot_count();
     net.a.note_peer(stale, net.ep_b);
-    net.a.reach(stale);
+    net.a.links().reach_peer(stale);
     net.drive();
     REQUIRE(rec.for_peer(stale).rejected == 1);
     CHECK(net.a.registry().slot_count() == slots);
@@ -131,7 +131,7 @@ TEST_CASE("dialed identity binding: a slot rejected for its identity is erased o
     CHECK(net.a.registry().slot_count() == slots);
 
     net.a.note_peer(stale, net.ep_b);
-    net.a.reach(stale);
+    net.a.links().reach_peer(stale);
     net.drive();
     CHECK(rec.for_peer(stale).rejected == 2);
     CHECK(net.a.registry().slot_count() == slots);

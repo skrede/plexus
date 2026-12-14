@@ -77,6 +77,8 @@ public:
             reach_peer(id);
     }
 
+    // For an endpoint discovery cannot advertise (a serial port, a pre-known socket): the slot runs under a stable id
+    // minted from the endpoint and stays under it after the handshake names the real peer.
     void dial_endpoint(const endpoint &ep)
     {
         const auto id = endpoint_id(ep);

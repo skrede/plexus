@@ -101,7 +101,7 @@ TEST_CASE("observer over asio: premature-ready window - ready stays 1 across the
         // Connect first (zero-subscribe ready fires once), then subscribe N>1 topics on
         // the live session so each is remembered. The reconnect resurrects all N.
         a.eng.note_peer(id_b, b.listen_ep());
-        a.eng.reach(id_b);
+        a.eng.links().reach_peer(id_b);
         plexus::testing::pump_until(io, [&] { return a.eng.is_connected(id_b) && rec.for_peer(id_b).ready == 1; }, k_pump_bound);
         REQUIRE(rec.for_peer(id_b).ready == 1); // cycle 1: zero-subscribe ready
         a.eng.subscribe(id_b, "topic-1");

@@ -153,7 +153,7 @@ struct net
 
     void reconnect()
     {
-        plexus::testing::inspect(a).engine().reach(id_b);
+        plexus::testing::inspect(a).engine().links().reach_peer(id_b);
         drive();
         REQUIRE(plexus::testing::inspect(a).engine().is_connected(id_b));
     }

@@ -93,9 +93,9 @@ crossed_net::crossed_net(const liveliness_options &live)
         , b(transport_b, ex, 0x5A, live)
         , c(transport_c, ex, 0x77, live)
 {
-    a.e.listen(ep_a);
-    b.e.listen(ep_b);
-    c.e.listen(ep_c);
+    a.e.links().listen(ep_a);
+    b.e.links().listen(ep_b);
+    c.e.links().listen(ep_c);
 }
 
 incarnation::incarnation(crossed_net &net)
@@ -129,22 +129,22 @@ void crossed_net::cross(crossing order, const plexus::io::subscriber_qos &qos)
         b.e.note_peer(id_a, ep_a);
     if(order == crossing::at_once)
     {
-        a.e.reach(id_b);
-        b.e.reach(id_a);
+        a.e.links().reach_peer(id_b);
+        b.e.links().reach_peer(id_a);
         return drive();
     }
     node_side &first  = order == crossing::newcomer_loses ? a : b;
     node_side &second = order == crossing::newcomer_loses ? b : a;
     first.e.subscribe(order == crossing::newcomer_loses ? id_b : id_a, k_topic, qos);
     advance_by(k_step);
-    second.e.dial(order == crossing::newcomer_loses ? ep_a : ep_b);
+    second.e.links().dial_endpoint(order == crossing::newcomer_loses ? ep_a : ep_b);
     drive();
 }
 
 void crossed_net::publish_from(node_side &side)
 {
     const std::string payload{"one"};
-    side.e.publish(k_topic, std::as_bytes(std::span{payload}));
+    side.e.messages().publisher().publish(k_topic, std::as_bytes(std::span{payload}));
     drive();
 }
 

@@ -44,7 +44,7 @@ TEST_CASE("reach guard: a card arriving while a dial's handshake is in flight le
     const auto attempts = net.a.attempt_count(net.id_b);
 
     net.a.note_peer(net.id_b, net.ep_b);
-    net.a.reach(net.id_b);
+    net.a.links().reach_peer(net.id_b);
     require_handshake_intact(net, net.id_b, s, accepted, attempts);
 }
 
@@ -53,14 +53,14 @@ TEST_CASE("reach guard: a repeated dial of an endpoint mid-handshake leaves the 
     manual_clock::reset();
     guarded_pair net;
     const auto key = plexus::io::endpoint_id(net.ep_b);
-    net.a.dial(net.ep_b);
+    net.a.links().dial_endpoint(net.ep_b);
     auto *s = net.step_into_handshake(key);
     REQUIRE(s != nullptr);
     REQUIRE_FALSE(s->status().is_complete());
     const auto accepted = net.b.registry().slot_count();
     const auto attempts = net.a.attempt_count(key);
 
-    net.a.dial(net.ep_b);
+    net.a.links().dial_endpoint(net.ep_b);
     require_handshake_intact(net, key, s, accepted, attempts);
 }
 
@@ -69,7 +69,7 @@ TEST_CASE("reach guard: a slot that surrendered on a handshake's drop dials agai
     manual_clock::reset();
     guarded_pair net(bounded_cfg(std::uint32_t{1}, std::nullopt));
     net.a.note_peer(net.id_b, net.ep_b);
-    net.a.reach(net.id_b);
+    net.a.links().reach_peer(net.id_b);
     auto *s = net.step_into_handshake(net.id_b);
     REQUIRE(s != nullptr);
     REQUIRE_FALSE(s->status().is_complete());
@@ -82,7 +82,7 @@ TEST_CASE("reach guard: a slot that surrendered on a handshake's drop dials agai
     REQUIRE((left == nullptr || left->pending().closing()));
 
     net.a.note_peer(net.id_b, net.ep_b);
-    net.a.reach(net.id_b);
+    net.a.links().reach_peer(net.id_b);
     net.ex.drain();
     REQUIRE(net.a.is_connected(net.id_b));
     REQUIRE_FALSE(net.a.is_dead(net.id_b));
@@ -93,7 +93,7 @@ TEST_CASE("reach guard: a forgotten slot whose handshake is in flight dials agai
     manual_clock::reset();
     guarded_pair net;
     net.a.note_peer(net.id_b, net.ep_b);
-    net.a.reach(net.id_b);
+    net.a.links().reach_peer(net.id_b);
     auto *s = net.step_into_handshake(net.id_b);
     REQUIRE(s != nullptr);
     net.a.forget(net.id_b);
@@ -102,7 +102,7 @@ TEST_CASE("reach guard: a forgotten slot whose handshake is in flight dials agai
     const auto accepted = net.b.registry().slot_count();
 
     net.a.note_peer(net.id_b, net.ep_b);
-    net.a.reach(net.id_b);
+    net.a.links().reach_peer(net.id_b);
     REQUIRE(net.b.registry().slot_count() == accepted + 1);
     net.advance_until([&] { return net.a.is_connected(net.id_b); });
     REQUIRE(net.a.is_connected(net.id_b));
@@ -123,7 +123,7 @@ TEST_CASE("reach guard: a slot forgotten while its dropped session waits out a b
     manual_clock::reset();
     guarded_pair net;
     net.a.note_peer(net.id_b, net.ep_b);
-    net.a.reach(net.id_b);
+    net.a.links().reach_peer(net.id_b);
     net.ex.drain();
     REQUIRE(net.a.is_connected(net.id_b));
     const auto epoch = net.a.session_for(net.id_b)->status().session_id();
@@ -135,7 +135,7 @@ TEST_CASE("reach guard: a slot forgotten while its dropped session waits out a b
     net.a.forget(net.id_b);
 
     net.a.note_peer(net.id_b, net.ep_b);
-    net.a.reach(net.id_b);
+    net.a.links().reach_peer(net.id_b);
     net.advance_until([&] { return net.b.is_connected(net.id_a); });
     REQUIRE(net.b.is_connected(net.id_a));
     REQUIRE(net.a.is_connected(net.id_b));

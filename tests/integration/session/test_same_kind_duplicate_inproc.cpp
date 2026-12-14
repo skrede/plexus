@@ -84,12 +84,12 @@ TEST_CASE("same-kind duplicate: a second accepted session for one identity repla
     const node_id restarted   = make_id(k_restarted);
     const std::size_t slots_b = net.b.e.registry().slot_count();
     incarnation first{net};
-    first.e.dial(net.ep_b);
+    first.e.links().dial_endpoint(net.ep_b);
     net.drive();
     REQUIRE(complete_sessions_for(net.b.e, restarted) == 1);
 
     incarnation second{net};
-    second.e.dial(net.ep_b);
+    second.e.links().dial_endpoint(net.ep_b);
     net.drive();
     CHECK(complete_sessions_for(net.b.e, restarted) == 1);
     CHECK(duplicate_lines(net.b.log) == 1);
@@ -109,7 +109,7 @@ TEST_CASE("same-kind duplicate: a dial to a second endpoint of a host reached by
     manual_clock::reset();
     crossed_net net;
     const endpoint ep_b2{"inproc", "crossed-b-second"};
-    net.b.e.listen(ep_b2);
+    net.b.e.links().listen(ep_b2);
     const std::size_t slots_a = net.a.e.registry().slot_count();
     const std::size_t slots_b = net.b.e.registry().slot_count();
     net.a.e.note_peer(net.id_b, net.ep_b);
@@ -117,7 +117,7 @@ TEST_CASE("same-kind duplicate: a dial to a second endpoint of a host reached by
     net.drive();
     REQUIRE(net.a.e.is_connected(net.id_b));
 
-    net.a.e.dial(ep_b2);
+    net.a.e.links().dial_endpoint(ep_b2);
     net.drive();
     CHECK(kept_slot(net.a.e, net.id_b) == std::optional<node_id>{endpoint_id(ep_b2)});
     CHECK(kept_kind_of(net.b.e, net.id_a) == peer_kind::accepted);
@@ -142,22 +142,22 @@ TEST_CASE("same-kind duplicate: the loser's liveliness and monitor entries are r
     qos.requested_deadline_ns = static_cast<std::uint64_t>(std::chrono::nanoseconds(k_deadline).count());
     net.b.e.subscribe(restarted, k_topic, qos);
     incarnation first{net};
-    first.e.dial(net.ep_b);
+    first.e.links().dial_endpoint(net.ep_b);
     net.drive();
     incarnation second{net};
-    second.e.dial(net.ep_b);
+    second.e.links().dial_endpoint(net.ep_b);
     net.drive();
     REQUIRE(complete_sessions_for(net.b.e, restarted) == 1);
 
     net.advance_by(k_past_window);
     const std::size_t missed = missed_deadlines(net.b, restarted);
     CHECK(lost_for(net.b.verdicts, restarted) == 0);
-    second.e.publish(k_topic, std::as_bytes(std::span{std::string_view{"one"}}));
+    second.e.messages().publisher().publish(k_topic, std::as_bytes(std::span{std::string_view{"one"}}));
     net.advance_by(k_deadline + 2 * k_step);
     CHECK(net.b.received.size() == 1);
     CHECK(missed_deadlines(net.b, restarted) == missed + 1);
 
-    second.e.hang_up(net.ep_b);
+    second.e.links().hang_up_endpoint(net.ep_b);
     net.advance_by(k_deadline + 2 * k_step);
     CHECK(lost_for(net.b.verdicts, restarted) == 1);
     CHECK(missed_deadlines(net.b, restarted) == missed + 1);

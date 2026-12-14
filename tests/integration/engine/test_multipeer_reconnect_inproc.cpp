@@ -178,7 +178,7 @@ struct peer_node
             , id(make_id(seed))
             , ep{"inproc", "node-" + std::to_string(static_cast<unsigned>(seed))}
     {
-        eng.listen(ep);
+        eng.links().listen(ep);
     }
 };
 
@@ -202,7 +202,7 @@ struct multipeer_net
             , transport_a{ex, bus}
             , a(transport_a, ex, make_cfg(0xA1), k_long_timeout, a_redial, k_seed, sink, false)
     {
-        a.listen({"inproc", "node-a"});
+        a.links().listen({"inproc", "node-a"});
         for(std::size_t i = 0; i < n; ++i)
         {
             // Peer seeds start at 0xB0 so they are distinct from A (0xA1) and from
@@ -210,7 +210,7 @@ struct multipeer_net
             auto seed = static_cast<std::uint8_t>(0xB0 + i);
             peers.push_back(std::make_unique<peer_node>(ex, bus, seed));
             discovery.announce(a, peers.back()->id, peers.back()->ep);
-            a.reach(peers.back()->id);
+            a.links().reach_peer(peers.back()->id);
         }
         ex.drain();
     }

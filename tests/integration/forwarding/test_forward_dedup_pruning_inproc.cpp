@@ -71,7 +71,7 @@ struct dedup_line
     void start_relay()
     {
         relay.emplace(ex, bus, 0x2A);
-        relay->e.listen(ep_relay);
+        relay->e.links().listen(ep_relay);
     }
 
     void start_pub()
@@ -79,7 +79,7 @@ struct dedup_line
         pub.emplace(ex, bus, 0xB0);
         pub->e.messages().declare(k_topic, plexus::topic_qos{});
         pub->e.note_peer(id_relay, ep_relay);
-        pub->e.reach(id_relay);
+        pub->e.links().reach_peer(id_relay);
         ex.drain();
     }
 
@@ -96,7 +96,7 @@ struct dedup_line
     {
         for(std::size_t i = 0; i < n; ++i)
         {
-            pub->e.publish(k_topic, as_bytes(std::string{"sample"}));
+            pub->e.messages().publisher().publish(k_topic, as_bytes(std::string{"sample"}));
             ex.drain();
         }
     }

@@ -67,7 +67,7 @@ struct aging_node
             , origin{make_id(0xC3)}
             , reporter{make_id(0xB2)}
     {
-        eng.listen(ep_for("node-a"));
+        eng.links().listen(ep_for("node-a"));
         obs.graph_opt_in = true;
         eng.add_observer(obs);
     }

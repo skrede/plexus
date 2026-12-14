@@ -159,8 +159,8 @@ struct net
             , ep_a{"inproc", "node-a"}
             , ep_b{"inproc", "node-b"}
     {
-        a.listen(ep_a);
-        b.listen(ep_b);
+        a.links().listen(ep_a);
+        b.links().listen(ep_b);
         a.note_peer(id_b, ep_b);
         a.on_liveness([this](const liveness_event &ev) { events.push_back(ev); });
     }

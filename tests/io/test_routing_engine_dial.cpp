@@ -67,7 +67,7 @@ struct dial_pair
             , a{a_transport, ex, make_cfg(0xA1), k_long_timeout, forever_cfg(), k_seed, sink}
             , b{b_transport, ex, make_cfg(0xB2), k_long_timeout, forever_cfg(), k_seed + 1, sink}
     {
-        b.listen({"inproc", "svc"});
+        b.links().listen({"inproc", "svc"});
     }
 
     int connected_count()
@@ -108,7 +108,7 @@ TEST_CASE("routing_engine_dial: dialing an endpoint builds exactly one completed
     dial_pair p;
     const endpoint ep{"inproc", "svc"};
 
-    p.a.dial(ep);
+    p.a.links().dial_endpoint(ep);
     p.ex.drain();
 
     REQUIRE(p.a.is_connected(endpoint_id(ep)));
@@ -122,7 +122,7 @@ TEST_CASE("routing_engine_dial: reaching a peer whose endpoint another slot alre
     const endpoint ep{"inproc", "svc"};
 
     // A provisional dial slot claims the endpoint.
-    p.a.dial(ep);
+    p.a.links().dial_endpoint(ep);
     p.ex.drain();
     REQUIRE(p.a.is_connected(endpoint_id(ep)));
 
@@ -135,7 +135,7 @@ TEST_CASE("routing_engine_dial: reaching a peer whose endpoint another slot alre
             [&]
             {
                 p.a.note_peer(other, ep);
-                p.a.reach(other);
+                p.a.links().reach_peer(other);
             }());
     p.ex.drain();
 
@@ -148,14 +148,14 @@ TEST_CASE("routing_engine_dial: redialing the same endpoint mints no second slot
     dial_pair p;
     const endpoint ep{"inproc", "svc"};
 
-    p.a.dial(ep);
+    p.a.links().dial_endpoint(ep);
     p.ex.drain();
     REQUIRE(p.a.is_connected(endpoint_id(ep)));
     const auto epoch = p.a.session_for(endpoint_id(ep))->status().session_id();
 
     // The same endpoint hashes to the same provisional id, so ensure_slot's find early-returns and
     // endpoint_claimed never trips: the persistent slot and its epoch survive the redial.
-    p.a.dial(ep);
+    p.a.links().dial_endpoint(ep);
     p.ex.drain();
 
     REQUIRE(p.connected_count() == 1);

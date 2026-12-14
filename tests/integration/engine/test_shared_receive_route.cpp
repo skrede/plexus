@@ -151,8 +151,8 @@ struct route_net
             , ep_a{"inproc", "node-a"}
             , ep_b{"inproc", "node-b"}
     {
-        a.listen(ep_a);
-        b.listen(ep_b);
+        a.links().listen(ep_a);
+        b.links().listen(ep_b);
     }
 
     void drive()
