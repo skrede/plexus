@@ -56,7 +56,7 @@ TEST_CASE("awareness withdrawal order: a goodbye posts the disappearance before 
     manual_clock::reset();
     order_recorder recorder;
     basic_one_node<fixed_arbiter_engine> node(aging_options());
-    node.eng.add_observer(recorder);
+    node.eng.observation().fanout().add(recorder);
     node.eng.note_peer(make_id(1), ep_for("peer"));
     tick(node);
     recorder.order.clear();
@@ -65,7 +65,7 @@ TEST_CASE("awareness withdrawal order: a goodbye posts the disappearance before 
     node.drain();
 
     REQUIRE(recorder.order == std::vector<seen>{seen::graph_changed, seen::lost_edge});
-    node.eng.remove_observer(recorder);
+    node.eng.observation().fanout().remove(recorder);
 }
 
 TEST_CASE("awareness withdrawal order: an awareness expiry posts the disappearance before the lost liveliness edge", "[graph][liveliness]")
@@ -73,7 +73,7 @@ TEST_CASE("awareness withdrawal order: an awareness expiry posts the disappearan
     manual_clock::reset();
     order_recorder recorder;
     basic_one_node<fixed_arbiter_engine> node(aging_options());
-    node.eng.add_observer(recorder);
+    node.eng.observation().fanout().add(recorder);
     node.eng.note_peer(make_id(1), ep_for("peer"));
     tick(node);
     recorder.order.clear();
@@ -83,5 +83,5 @@ TEST_CASE("awareness withdrawal order: an awareness expiry posts the disappearan
 
     REQUIRE_FALSE(node.eng.awareness().routes().peers().contains(make_id(1)));
     REQUIRE(recorder.order == std::vector<seen>{seen::graph_changed, seen::lost_edge});
-    node.eng.remove_observer(recorder);
+    node.eng.observation().fanout().remove(recorder);
 }

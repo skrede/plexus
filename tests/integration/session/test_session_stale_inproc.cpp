@@ -55,7 +55,7 @@ TEST_CASE("session stale: a dialed peer that falls silent is torn down within th
     manual_clock::reset();
     stale_pair net(teardown_at_miss_window());
     recording_observer rec;
-    net.a.add_observer(rec);
+    net.a.observation().fanout().add(rec);
     net.connect();
     REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
     const auto attempts = net.a.sessions().directory().attempt_count(net.id_b);
@@ -74,7 +74,7 @@ TEST_CASE("session stale: an accepted peer that falls silent is torn down and it
     manual_clock::reset();
     stale_pair net(teardown_at_miss_window());
     recording_observer rec;
-    net.b.add_observer(rec);
+    net.b.observation().fanout().add(rec);
     const auto baseline = net.b.sessions().registry().slot_count();
     net.connect();
     REQUIRE(net.b.sessions().directory().is_connected(net.id_a));
@@ -97,8 +97,8 @@ TEST_CASE("session stale: every fusion policy reads the silent peer lost once it
         const plexus::node_id key = plexus::io::endpoint_id(net.ep_b);
         lost_count probe(key);
         recording_observer rec;
-        net.a.add_observer(probe);
-        net.a.add_observer(rec);
+        net.a.observation().fanout().add(probe);
+        net.a.observation().fanout().add(rec);
         net.a.links().dial_endpoint(net.ep_b);
         net.ex.drain();
         REQUIRE(net.a.sessions().directory().is_connected(key));
@@ -106,8 +106,8 @@ TEST_CASE("session stale: every fusion policy reads the silent peer lost once it
         net.tick_until([&] { return probe.lost > 0 && rec.for_peer(key).disconnected > 0; }, 4 * miss_window());
         CHECK(rec.for_peer(key).disconnected == 1);
         CHECK(probe.lost == 1);
-        net.a.remove_observer(rec);
-        net.a.remove_observer(probe);
+        net.a.observation().fanout().remove(rec);
+        net.a.observation().fanout().remove(probe);
     }
 }
 
@@ -117,7 +117,7 @@ TEST_CASE("session stale: a peer that keeps sending data but whose heartbeats ar
     stale_pair net(teardown_at_miss_window());
     recording_observer rec;
     std::int32_t received = 0;
-    net.a.add_observer(rec);
+    net.a.observation().fanout().add(rec);
     net.a.sessions().on_message_route([&received](std::string_view, std::span<const std::byte>, const plexus::io::message_info &) { ++received; });
     net.a.note_peer(net.id_b, net.ep_b);
     net.a.subscribe(net.id_b, k_topic);

@@ -142,7 +142,7 @@ TEST_CASE("session malformed: an engine's observer and logger see an undecodable
     engine_clock::reset();
     drop_recorder recorder;
     engine_with_raw_peer link;
-    link.node.add_observer(recorder);
+    link.node.observation().fanout().add(recorder);
     REQUIRE(link.channel);
     link.channel->send(handshake_naming(0x02));
     link.ex.drain();

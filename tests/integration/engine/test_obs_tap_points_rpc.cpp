@@ -14,8 +14,8 @@ TEST_CASE("obs tap: an rpc round-trip fires call once (caller), serve once (prov
     rpc_net net;
     recording_observer caller_rec;
     recording_observer provider_rec;
-    net.caller.add_observer(caller_rec);
-    net.provider.add_observer(provider_rec);
+    net.caller.observation().fanout().add(caller_rec);
+    net.provider.observation().fanout().add(provider_rec);
     net.drive(); // settle the dial + handshake
     REQUIRE(net.caller.sessions().directory().is_connected(rpc_net::provider_id()));
 

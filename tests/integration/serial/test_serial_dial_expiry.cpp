@@ -81,8 +81,8 @@ TEST_CASE("serial dial expiry: a serial dialer that opens its port before its pe
     edge_count seen_b;
     serial_node a{io, disc, make_cfg(0x0A).self_id, transport_a, dialer_options()};
     serial_node b{io, disc, make_cfg(0x0B).self_id, transport_b, plexus::node_options{}};
-    plexus::testing::inspect(a).engine().add_observer(seen_a);
-    plexus::testing::inspect(b).engine().add_observer(seen_b);
+    plexus::testing::inspect(a).engine().observation().fanout().add(seen_a);
+    plexus::testing::inspect(b).engine().observation().fanout().add(seen_b);
 
     a.dial({"serial", std::string{::ttyname(pty.slave)} + "@115200"});
     REQUIRE(plexus::testing::pump_until(io, [&] { return seen_a.rejected >= 1; }, 2s));
@@ -90,8 +90,8 @@ TEST_CASE("serial dial expiry: a serial dialer that opens its port before its pe
     plexus::testing::inspect(b).engine().sessions().registry().accept_session(adopt_channel(io, pty.take_master()));
     CHECK(plexus::testing::pump_until(io, [&] { return seen_a.connected >= 1 && seen_b.connected >= 1; }, 3s));
 
-    plexus::testing::inspect(a).engine().remove_observer(seen_a);
-    plexus::testing::inspect(b).engine().remove_observer(seen_b);
+    plexus::testing::inspect(a).engine().observation().fanout().remove(seen_a);
+    plexus::testing::inspect(b).engine().observation().fanout().remove(seen_b);
     a.close();
     b.close();
     settle(io, 50ms);

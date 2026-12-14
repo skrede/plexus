@@ -55,8 +55,8 @@ TEST_CASE("observer registration: an observer registered twice receives each gra
     one_node net;
     recording_graph_observer rec;
     rec.graph_opt_in = true;
-    net.eng.add_observer(rec);
-    net.eng.add_observer(rec);
+    net.eng.observation().fanout().add(rec);
+    net.eng.observation().fanout().add(rec);
 
     net.eng.note_peer(make_id(0xB2), ep_for("node-b"));
     net.drain();
@@ -69,18 +69,18 @@ TEST_CASE("observer registration: two adds and one remove leave no capture or gr
 {
     one_node net;
     interested_observer twice;
-    net.eng.add_observer(twice);
-    net.eng.add_observer(twice);
-    net.eng.remove_observer(twice);
+    net.eng.observation().fanout().add(twice);
+    net.eng.observation().fanout().add(twice);
+    net.eng.observation().fanout().remove(twice);
 
-    REQUIRE(net.eng.capture().observers_present() == 0);
+    REQUIRE(net.eng.observation().capture().observers_present() == 0);
 
     // The hub appends to its delta log only while it counts a graph subscriber, so a change made with none counted
     // never reaches an observer that registers before the wakeup runs.
     net.eng.note_peer(make_id(0xB2), ep_for("node-b"));
     recording_graph_observer late;
     late.graph_opt_in = true;
-    net.eng.add_observer(late);
+    net.eng.observation().fanout().add(late);
     net.drain();
 
     REQUIRE(late.changed_fires == 1);

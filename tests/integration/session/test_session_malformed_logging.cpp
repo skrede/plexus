@@ -91,7 +91,7 @@ TEST_CASE("session malformed: an engine's logger receives the warning", "[integr
 {
     drop_recorder recorder;
     engine_with_raw_peer link;
-    link.node.add_observer(recorder);
+    link.node.observation().fanout().add(recorder);
     REQUIRE(link.channel);
     link.channel->send(handshake_naming(0x02));
     link.ex.drain();

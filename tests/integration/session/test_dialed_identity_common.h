@@ -21,7 +21,7 @@ struct misdirected_card
             , rec()
             , advertised(make_id(0xC3))
     {
-        net.a.add_observer(rec);
+        net.a.observation().fanout().add(rec);
         net.a.note_peer(advertised, net.ep_b);
         net.a.links().reach_peer(advertised);
         net.drive();

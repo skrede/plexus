@@ -20,7 +20,7 @@ TEST_CASE("observer over asio: on_peer_ready over the REAL loop, then the awaite
         asio_node b{io, 0xB2, /*eager=*/false};
         const auto id_b = make_id(0xB2);
         recording_observer rec;
-        a.eng.add_observer(rec);
+        a.eng.observation().fanout().add(rec);
 
         // Subscribe through the engine (the REAL counted loop, NO faked attach): the
         // lazy subscribe triggers the dial, is remembered until complete, then flushed
@@ -63,7 +63,7 @@ TEST_CASE("observer over asio: ready fires EXACTLY once per cycle across a real 
         asio_node b{io, 0xB2, /*eager=*/false};
         const auto id_b = make_id(0xB2);
         recording_observer rec;
-        a.eng.add_observer(rec);
+        a.eng.observation().fanout().add(rec);
 
         a.eng.note_peer(id_b, b.listen_ep());
         a.eng.subscribe(id_b, "topic");
@@ -96,7 +96,7 @@ TEST_CASE("observer over asio: premature-ready window - ready stays 1 across the
         asio_node b{io, 0xB2, /*eager=*/false};
         const auto id_b = make_id(0xB2);
         recording_observer rec;
-        a.eng.add_observer(rec);
+        a.eng.observation().fanout().add(rec);
 
         // Connect first (zero-subscribe ready fires once), then subscribe N>1 topics on
         // the live session so each is remembered. The reconnect resurrects all N.

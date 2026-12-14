@@ -14,7 +14,7 @@ TEST_CASE("obs tap: one publish to N subscribers fires published once and delive
     manual_clock::reset();
     fan_net net{k_subscribers};
     recording_observer rec;
-    net.pub.add_observer(rec);
+    net.pub.observation().fanout().add(rec);
     net.drive(); // settle the N subscribe round-trips
 
     net.pub.messages().publisher().publish(fan_net::k_topic, as_bytes(payload));
@@ -38,7 +38,7 @@ TEST_CASE("obs tap: the delivered view borrows the surfaced owner (a shared addr
     manual_clock::reset();
     fan_net net{1};
     recording_observer rec;
-    net.pub.add_observer(rec);
+    net.pub.observation().fanout().add(rec);
     net.drive();
 
     net.pub.messages().publisher().publish(fan_net::k_topic, as_bytes(payload));

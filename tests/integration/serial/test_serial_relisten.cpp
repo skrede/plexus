@@ -48,7 +48,7 @@ TEST_CASE("serial relisten: a second dialer attaches to a serial listener after 
     opts.liveliness.session_teardown_timeout = std::chrono::milliseconds(600);
     edge_log edges;
     plexus::node<pasio::serial_policy, pasio::serial_transport> listener{io, disc, make_cfg(0x01).self_id, transport, opts};
-    plexus::testing::inspect(listener).engine().add_observer(edges);
+    plexus::testing::inspect(listener).engine().observation().fanout().add(edges);
     listener.listen(serial_endpoint(::ttyname(pty.slave)));
 
     const int second_fd = ::dup(pty.master);

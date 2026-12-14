@@ -35,8 +35,8 @@ struct unsubscribe_pair
     unsubscribe_pair()
             : pub(fx.a, k_topic)
     {
-        plexus::testing::inspect(fx.a).engine().add_observer(at_a);
-        plexus::testing::inspect(fx.b).engine().add_observer(at_b);
+        plexus::testing::inspect(fx.a).engine().observation().fanout().add(at_a);
+        plexus::testing::inspect(fx.b).engine().observation().fanout().add(at_b);
         fx.connect();
     }
 

@@ -116,8 +116,8 @@ struct emptied_pair
             , a(ex, disc, make_id(0x0a), sa, secured_opts(creds, true, nullptr))
             , b(ex, disc, make_id(0x0b), sb, secured_opts(creds, false, nullptr))
     {
-        plexus::testing::inspect(a).engine().add_observer(failures);
-        plexus::testing::inspect(b).engine().add_observer(failures);
+        plexus::testing::inspect(a).engine().observation().fanout().add(failures);
+        plexus::testing::inspect(b).engine().observation().fanout().add(failures);
         a.listen({"inproc", "host-a:5000"});
         b.listen({"inproc", "host-b:6000"});
     }

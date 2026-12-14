@@ -256,12 +256,12 @@ public:
         // any session is built (the set-before-listen contract).
         m_engine.sessions().on_message_route([this](std::string_view fqn, std::span<const std::byte> bytes, const io::message_info &info) { dispatch_message(fqn, bytes, info); });
         m_engine.sessions().on_object_route([this](std::string_view fqn, const io::object_carrier &carrier) { dispatch_object(fqn, carrier); });
-        m_engine.add_observer(m_peer_watch);
+        m_engine.observation().fanout().add(m_peer_watch);
         m_security.install(m_engine, opts);
         m_discovery.start();
         install_upgrade_coordinator(opts.report.universe);
         install_self_loopback();
-        m_engine.capture().set_default(opts.capture.to_rule());
+        m_engine.observation().capture().set_default(opts.capture.to_rule());
         m_engine.observation().fanout().post_participant({io::participant_edge::created, m_id});
     }
 
@@ -448,7 +448,7 @@ public:
         return detail::sweep_topics(m_engine.awareness().routes().topics(), out, [&](const graph::topic_record &rec) { return detail::topic_in(rec.fqn, filter); });
     }
 
-    // Registers a graph-change observer over the engine's add_observer seam and returns a move-only
+    // Registers a graph-change observer through the engine's observer fan-out and returns a move-only
     // RAII handle whose dtor deregisters: the teardown ordering is off the consumer, closing the
     // re-entry footgun. A callback taking a graph::graph_change subscribes to the host {who, kind}
     // delta — present on the heap profile, structurally absent on bounded<> (its null log twin holds
@@ -656,7 +656,7 @@ private:
             m_engine.coordinator().on_local_subscriber(fqn, true);
         }
         if(capture)
-            m_engine.capture().set_topic(wire::fqn_topic_hash(fqn), *capture);
+            m_engine.observation().capture().set_topic(wire::fqn_topic_hash(fqn), *capture);
         m_engine.coordinator().set_topic_hint(fqn, qos.dispatch);
         provision_same_host_ring(fqn, subscriber_effective_bytes(qos), std::nullopt);
         m_engine.awareness().note_local_topic(fqn, type_name, type_id, graph::topic_role::subscriber);
@@ -692,7 +692,7 @@ private:
                                 std::optional<io::topic_capture_rule> capture = std::nullopt)
     {
         m_engine.messages().declare(fqn, qos, type_id, emit_source_identity, type_name, schema_hint);
-        m_engine.capture().declare_topic(wire::fqn_topic_hash(fqn), capture);
+        m_engine.observation().capture().declare_topic(wire::fqn_topic_hash(fqn), capture);
         m_engine.observation().fanout().post_endpoint(fqn, {io::endpoint_edge::publisher_declared, wire::fqn_topic_hash(fqn), type_id, type_name, schema_hint});
         const std::size_t effective_bytes = io::effective_max(qos, m_max_message_bytes);
         provision_same_host_ring(fqn, effective_bytes, geometry);
@@ -878,7 +878,7 @@ private:
     }
 
     // A frame of the node's own ring re-enters the node's own dispatch through the forwarder's decode, bypassing the
-    // session-keyed inject_upgrade_receive (a node has no session to itself). The topic's lane is the deliver peer's
+    // session-keyed intake receive (a node has no session to itself). The topic's lane is the deliver peer's
     // channel, never dereferenced; a frame that arrives with no live lane is dropped.
     void self_carrier_bytes(std::string_view fqn, std::span<const std::byte> framed)
     {
@@ -1000,7 +1000,7 @@ private:
     // which may be destroyed before the executor runs the closure) holds only externally-owned observers.
     void post_destroyed_edge()
     {
-        m_engine.remove_observer(m_peer_watch);
+        m_engine.observation().fanout().remove(m_peer_watch);
         m_engine.observation().fanout().post_participant_teardown({io::participant_edge::destroyed, m_id});
     }
 

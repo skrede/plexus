@@ -85,14 +85,14 @@ struct expiry_pair
             , rec()
             , order()
     {
-        a.add_observer(rec);
-        a.add_observer(order);
+        a.observation().fanout().add(rec);
+        a.observation().fanout().add(order);
     }
 
     ~expiry_pair()
     {
-        a.remove_observer(order);
-        a.remove_observer(rec);
+        a.observation().fanout().remove(order);
+        a.observation().fanout().remove(rec);
     }
 
     void advance(std::chrono::nanoseconds d)

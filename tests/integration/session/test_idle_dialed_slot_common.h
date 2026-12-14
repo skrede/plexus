@@ -78,7 +78,7 @@ struct idle_pair : guarded_pair
             : guarded_pair(redial)
             , log(id_b)
     {
-        a.add_observer(log);
+        a.observation().fanout().add(log);
     }
 
     void connect()

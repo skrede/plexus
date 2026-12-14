@@ -653,7 +653,7 @@ void run_kill_relay_unreachable()
 {
     probe_observer obs; // declared before the cluster so it outlives every posted fan-out into it
     cold_cluster cluster;
-    plexus::testing::inspect(cluster.consumer).engine().add_observer(obs);
+    plexus::testing::inspect(cluster.consumer).engine().observation().fanout().add(obs);
 
     std::string served;
     plexus::procedure<> echo = serve_echo(*cluster.origin, served);
@@ -683,7 +683,7 @@ void run_kill_origin_disappeared()
 {
     probe_observer obs;
     cold_cluster cluster;
-    plexus::testing::inspect(cluster.consumer).engine().add_observer(obs);
+    plexus::testing::inspect(cluster.consumer).engine().observation().fanout().add(obs);
 
     cluster.bring_up_serial();
     REQUIRE(connected(*cluster.relay, cluster.origin_id));
@@ -776,7 +776,7 @@ void run_revive_relay_recovers()
 {
     probe_observer obs; // declared before the cluster so it outlives every posted fan-out into it
     cold_cluster cluster;
-    plexus::testing::inspect(cluster.consumer).engine().add_observer(obs);
+    plexus::testing::inspect(cluster.consumer).engine().observation().fanout().add(obs);
     std::optional<plexus::publisher<>> pub;
     delivery got;
     bring_up_relayed_stream(cluster, pub);

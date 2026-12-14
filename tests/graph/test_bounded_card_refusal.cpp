@@ -47,7 +47,7 @@ TEST_CASE("bounded engine: a refused card raises no liveliness verdict, and the 
     manual_clock::reset();
     liveliness_recorder recorder;
     basic_one_node<tallied_engine> node;
-    node.eng.add_observer(recorder);
+    node.eng.observation().fanout().add(recorder);
     announce_eight(node);
 
     node.eng.note_peer(make_id(9), ep_for("ninth"));
@@ -64,7 +64,7 @@ TEST_CASE("bounded engine: a refused card raises no liveliness verdict, and the 
 
     REQUIRE(recorder.count(make_id(1), lost) == 1);
     REQUIRE(recorder.count(make_id(9), alive) == 1);
-    node.eng.remove_observer(recorder);
+    node.eng.observation().fanout().remove(recorder);
 }
 
 TEST_CASE("bounded engine with a fixed liveliness arbiter of 8: a goodbye frees the arbiter row for a card admitted the same turn", "[graph][bounded]")
@@ -72,7 +72,7 @@ TEST_CASE("bounded engine with a fixed liveliness arbiter of 8: a goodbye frees 
     manual_clock::reset();
     liveliness_recorder recorder;
     basic_one_node<fixed_arbiter_engine> node;
-    node.eng.add_observer(recorder);
+    node.eng.observation().fanout().add(recorder);
     announce_eight(node);
 
     node.eng.forget(make_id(1));
@@ -86,7 +86,7 @@ TEST_CASE("bounded engine with a fixed liveliness arbiter of 8: a goodbye frees 
     REQUIRE(node.eng.awareness().routes().peers().contains(make_id(9)));
     REQUIRE(recorder.count(make_id(1), lost) == 1);
     REQUIRE(recorder.count(make_id(9), alive) == 1);
-    node.eng.remove_observer(recorder);
+    node.eng.observation().fanout().remove(recorder);
 }
 
 TEST_CASE("bounded engine with a fixed liveliness arbiter of 8 under all_required: a goodbye leaves no arbiter row behind", "[graph][bounded]")
@@ -96,7 +96,7 @@ TEST_CASE("bounded engine with a fixed liveliness arbiter of 8 under all_require
     live.policy = plexus::io::combine::all_required;
     liveliness_recorder recorder;
     basic_one_node<fixed_arbiter_engine> node(live);
-    node.eng.add_observer(recorder);
+    node.eng.observation().fanout().add(recorder);
     announce_eight(node);
     tick(node);
 
@@ -107,5 +107,5 @@ TEST_CASE("bounded engine with a fixed liveliness arbiter of 8 under all_require
 
     REQUIRE(node.eng.awareness().routes().peers().contains(make_id(9)));
     REQUIRE(recorder.count(make_id(9), alive) == 1);
-    node.eng.remove_observer(recorder);
+    node.eng.observation().fanout().remove(recorder);
 }

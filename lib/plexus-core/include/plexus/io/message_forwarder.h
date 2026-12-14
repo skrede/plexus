@@ -88,11 +88,6 @@ public:
         detail::send_companion(m_endpoint, p.channel, fqn, event, reader);
     }
 
-    std::optional<std::uint64_t> producer_type_id(std::uint64_t topic_hash) const
-    {
-        return m_endpoint.registry().producer_type_id(topic_hash);
-    }
-
     detail::demand_book<Policy> &demand() noexcept
     {
         return m_demand;

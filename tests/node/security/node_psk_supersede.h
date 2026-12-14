@@ -53,8 +53,8 @@ struct attached_rig
             , lm(tm)
             , dm({})
     {
-        plexus::testing::inspect(rig.link.a).engine().add_observer(log_a);
-        plexus::testing::inspect(rig.link.b).engine().add_observer(log_b);
+        plexus::testing::inspect(rig.link.a).engine().observation().fanout().add(log_a);
+        plexus::testing::inspect(rig.link.b).engine().observation().fanout().add(log_b);
     }
 
     bool attached()

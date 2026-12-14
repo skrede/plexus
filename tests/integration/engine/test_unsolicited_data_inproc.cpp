@@ -68,7 +68,7 @@ struct unsolicited_pair
             , received(0)
             , payload("data")
     {
-        net.b.add_observer(at_b);
+        net.b.observation().fanout().add(at_b);
         net.b.sessions().on_message_route([this](std::string_view, std::span<const std::byte>, const plexus::io::message_info &) { ++received; });
     }
 

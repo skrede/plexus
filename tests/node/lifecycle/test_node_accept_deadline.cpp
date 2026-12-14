@@ -127,7 +127,7 @@ TEST_CASE("accept deadline: an accepted connection that sends no attach request 
     const endpoint ep_a{"inproc", "host-a:5000"};
     edge_log edges;
     listener_node a{ex, disc_a, make_id(0x0A), ta, make_opts()};
-    plexus::testing::inspect(a).engine().add_observer(edges);
+    plexus::testing::inspect(a).engine().observation().fanout().add(edges);
     a.listen(ep_a);
 
     silent_dialer silent{ex, bus};

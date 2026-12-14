@@ -14,7 +14,7 @@ TEST_CASE("integration.spine a custom observer reconstructs the ordered node/end
 
     {
         inproc_node n{fx.ex, fx.disc, id, fx.ta, make_opts()};
-        plexus::testing::inspect(n).engine().add_observer(rec);
+        plexus::testing::inspect(n).engine().observation().fanout().add(rec);
 
         // The create edge is posted from the ctor — but the observer registered after the
         // ctor returned, so this run witnesses create via the same pump as the rest.
@@ -49,7 +49,7 @@ TEST_CASE("integration.spine a moved-from publisher handle fires no drop edge", 
     const plexus::node_id id = make_id(0x0B);
 
     inproc_node n{fx.ex, fx.disc, id, fx.ta, make_opts()};
-    plexus::testing::inspect(n).engine().add_observer(rec);
+    plexus::testing::inspect(n).engine().observation().fanout().add(rec);
 
     {
         plexus::publisher<> live{n, "moved"};

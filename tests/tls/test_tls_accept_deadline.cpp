@@ -108,8 +108,8 @@ struct tls_pair
             , a(io, disc_a, make_id(0x0A), ta, opts_a)
             , b(io, disc_b, make_id(0x0B), tb, plexus::node_options{})
     {
-        plexus::testing::inspect(a).engine().add_observer(edges_a);
-        plexus::testing::inspect(b).engine().add_observer(edges_b);
+        plexus::testing::inspect(a).engine().observation().fanout().add(edges_a);
+        plexus::testing::inspect(b).engine().observation().fanout().add(edges_b);
         a.listen({"tls", "127.0.0.1:0"});
     }
 

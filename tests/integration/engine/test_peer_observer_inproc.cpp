@@ -203,7 +203,7 @@ TEST_CASE("inproc observer: connected fires once and ready fires immediately for
         manual_clock::reset();
         two_node net;
         recording_observer rec;
-        net.a.add_observer(rec);
+        net.a.observation().fanout().add(rec);
 
         net.a.note_peer(net.id_b, net.ep_b);
         net.a.links().reach_peer(net.id_b);
@@ -232,7 +232,7 @@ TEST_CASE("inproc observer: a drop+redial fires reconnected (NOT a second connec
         manual_clock::reset();
         two_node net;
         recording_observer rec;
-        net.a.add_observer(rec);
+        net.a.observation().fanout().add(rec);
 
         net.a.note_peer(net.id_b, net.ep_b);
         net.a.links().reach_peer(net.id_b);
@@ -282,7 +282,7 @@ TEST_CASE("inproc observer: dead fires once when the driver surrenders, and the 
         engine b(transport_b, ex, make_cfg(0xB2), k_long_timeout, forever_cfg(), k_seed, sink, false);
         engine c(transport_c, ex, make_cfg(0xC3), k_long_timeout, forever_cfg(), k_seed, sink, false);
         recording_observer rec;
-        a.add_observer(rec);
+        a.observation().fanout().add(rec);
 
         const auto id_b = make_id(0xB2);
         const auto id_c = make_id(0xC3);
@@ -332,7 +332,7 @@ TEST_CASE("inproc observer: rejected fires once carrying the real refusal reason
         // response (B's accept carries version 1) -> A fires rejected(reject_version).
         two_node net(forever_cfg(), /*a_compatible=*/2);
         recording_observer rec;
-        net.a.add_observer(rec);
+        net.a.observation().fanout().add(rec);
 
         net.a.note_peer(net.id_b, net.ep_b);
         net.a.links().reach_peer(net.id_b);
@@ -361,7 +361,7 @@ TEST_CASE("inproc observer: on_peer_ready over the REAL loop, then the awaited p
         manual_clock::reset();
         two_node net;
         recording_observer rec;
-        net.a.add_observer(rec);
+        net.a.observation().fanout().add(rec);
 
         // Subscribe through the engine (the REAL counted loop) — NO faked attach.
         net.a.note_peer(net.id_b, net.ep_b);
@@ -401,7 +401,7 @@ TEST_CASE("inproc observer: ready fires EXACTLY once per cycle across a reconnec
         manual_clock::reset();
         two_node net;
         recording_observer rec;
-        net.a.add_observer(rec);
+        net.a.observation().fanout().add(rec);
 
         net.a.note_peer(net.id_b, net.ep_b);
         net.a.subscribe(net.id_b, "topic");
@@ -434,7 +434,7 @@ TEST_CASE("inproc observer: premature-ready window - ready stays 1 while the res
         manual_clock::reset();
         two_node net;
         recording_observer rec;
-        net.a.add_observer(rec);
+        net.a.observation().fanout().add(rec);
 
         // Connect first (zero-subscribe ready fires once), THEN subscribe N>1 topics
         // on the live session so each is attached and remembered (a late subscribe
@@ -483,7 +483,7 @@ TEST_CASE("inproc observer: an accepted (inbound) peer fires connected/disconnec
         manual_clock::reset();
         two_node net;
         recording_observer rec;
-        net.b.add_observer(rec); // observe the ACCEPTING node's inbound slot
+        net.b.observation().fanout().add(rec); // observe the ACCEPTING node's inbound slot
 
         net.a.note_peer(net.id_b, net.ep_b);
         net.a.links().reach_peer(net.id_b);
@@ -544,7 +544,7 @@ TEST_CASE("inproc observer: calling engine.subscribe from inside an observer cal
         manual_clock::reset();
         two_node net;
         reentrant_observer obs{net.a, net.id_b};
-        net.a.add_observer(obs);
+        net.a.observation().fanout().add(obs);
 
         net.a.note_peer(net.id_b, net.ep_b);
         net.a.links().reach_peer(net.id_b);
@@ -580,7 +580,7 @@ TEST_CASE("inproc observer: (un)registering an observer from inside a lifecycle 
         void on_peer_connected(const plexus::node_id &, std::string_view, peer_kind) override
         {
             ++connected;
-            eng.remove_observer(*this); // mutate m_observers mid-turn
+            eng.observation().fanout().remove(*this); // mutate m_observers mid-turn
         }
     };
 
@@ -592,8 +592,8 @@ TEST_CASE("inproc observer: (un)registering an observer from inside a lifecycle 
         two_node net;
         self_removing_observer first{net.a};
         recording_observer second;
-        net.a.add_observer(first);  // unregisters itself on connected
-        net.a.add_observer(second); // the co-observer must still receive its edge
+        net.a.observation().fanout().add(first);  // unregisters itself on connected
+        net.a.observation().fanout().add(second); // the co-observer must still receive its edge
 
         net.a.note_peer(net.id_b, net.ep_b);
         net.a.links().reach_peer(net.id_b);
@@ -619,7 +619,7 @@ TEST_CASE("inproc observer: a forged subscribe_response with no outstanding matc
         manual_clock::reset();
         two_node net;
         recording_observer rec;
-        net.a.add_observer(rec);
+        net.a.observation().fanout().add(rec);
 
         net.a.note_peer(net.id_b, net.ep_b);
         net.a.links().reach_peer(net.id_b);

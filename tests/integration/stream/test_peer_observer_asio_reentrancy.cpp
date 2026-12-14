@@ -17,7 +17,7 @@ TEST_CASE("observer over asio: an accepted (inbound) peer fires connected/discon
         asio_node b{io, 0xB2, /*eager=*/false};
         const auto id_b = make_id(0xB2);
         recording_observer rec;
-        b.eng.add_observer(rec); // observe the ACCEPTING node's inbound slot
+        b.eng.observation().fanout().add(rec); // observe the ACCEPTING node's inbound slot
 
         a.eng.note_peer(id_b, b.listen_ep());
         a.eng.links().reach_peer(id_b);
@@ -78,7 +78,7 @@ TEST_CASE("observer over asio: calling engine.subscribe from inside an observer 
         asio_node b{io, 0xB2, /*eager=*/false};
         const auto id_b = make_id(0xB2);
         reentrant_observer obs{a.eng, id_b};
-        a.eng.add_observer(obs);
+        a.eng.observation().fanout().add(obs);
 
         a.eng.note_peer(id_b, b.listen_ep());
         a.eng.links().reach_peer(id_b);

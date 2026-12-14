@@ -123,7 +123,7 @@ TEST_CASE("graph change nested delivery: a self-feeding delta observer lets othe
     constexpr std::int32_t k_rounds = 1000;
     one_node net;
     feeding_graph_observer obs{net.eng, net.ex, k_rounds, 0};
-    net.eng.add_observer(obs);
+    net.eng.observation().fanout().add(obs);
 
     const std::uint64_t before = net.eng.observation().graph().generation();
     obs.toggle();
@@ -147,7 +147,7 @@ TEST_CASE("graph change nested delivery: a delta emitted from inside on_graph_de
 {
     one_node net;
     feeding_graph_observer obs{net.eng, net.ex, 1, 0};
-    net.eng.add_observer(obs);
+    net.eng.observation().fanout().add(obs);
 
     obs.toggle();
     net.drain();
@@ -164,7 +164,7 @@ TEST_CASE("graph change nested delivery: a delta emitted from inside on_graph_ch
 {
     one_node net;
     feeding_graph_observer obs{net.eng, net.ex, 0, 1};
-    net.eng.add_observer(obs);
+    net.eng.observation().fanout().add(obs);
 
     obs.toggle();
     net.drain();

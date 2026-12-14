@@ -81,7 +81,7 @@ struct injected_frames
         return *this;
     }
 
-    void inject_upgrade_receive(std::string_view, std::span<const std::byte> frame)
+    void receive(std::span<const std::byte> frame)
     {
         sequences.push_back(plexus::wire::framed_sequence(frame).value_or(0));
     }

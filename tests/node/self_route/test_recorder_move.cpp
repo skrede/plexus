@@ -174,10 +174,10 @@ struct value_engine
     {
         return m_messages;
     }
-    void add_observer(plexus::io::observer &) noexcept
+    void add(plexus::io::observer &) noexcept
     {
     }
-    void remove_observer(plexus::io::observer &) noexcept
+    void remove(plexus::io::observer &) noexcept
     {
     }
 };

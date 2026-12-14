@@ -102,7 +102,7 @@ TEST_CASE("session stale: with the default options and the all_required policy a
     manual_clock::reset();
     stale_pair net(with_policy(combine::all_required));
     peer_log log(net.id_b);
-    net.a.add_observer(log);
+    net.a.observation().fanout().add(log);
     net.connect();
     REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
     const auto *session = net.a.sessions().directory().session_for(net.id_b);
@@ -125,7 +125,7 @@ TEST_CASE("session stale: with the default options a silent peer is torn down on
     manual_clock::reset();
     stale_pair net;
     peer_log log(net.id_b);
-    net.a.add_observer(log);
+    net.a.observation().fanout().add(log);
     net.connect();
     REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
     const auto attempts = net.a.sessions().directory().attempt_count(net.id_b);
@@ -141,7 +141,7 @@ TEST_CASE("session stale: a configured teardown timeout tears a silent peer down
     manual_clock::reset();
     stale_pair net(with_teardown(k_short_teardown));
     peer_log log(net.id_b);
-    net.a.add_observer(log);
+    net.a.observation().fanout().add(log);
     net.connect();
     REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
 
@@ -154,8 +154,8 @@ TEST_CASE("session stale: a clock jump longer than the teardown timeout tears no
     stale_pair net(with_teardown(k_short_teardown));
     peer_log log_a(net.id_b);
     peer_log log_b(net.id_a);
-    net.a.add_observer(log_a);
-    net.b.add_observer(log_b);
+    net.a.observation().fanout().add(log_a);
+    net.b.observation().fanout().add(log_b);
     net.connect();
     REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
     const auto *session = net.a.sessions().directory().session_for(net.id_b);
@@ -173,7 +173,7 @@ TEST_CASE("session stale: a tick late by less than the teardown timeout still sw
     manual_clock::reset();
     stale_pair net(with_teardown(k_short_teardown));
     peer_log log(net.id_b);
-    net.a.add_observer(log);
+    net.a.observation().fanout().add(log);
     net.connect();
     REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
 

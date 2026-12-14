@@ -68,7 +68,7 @@ public:
             , m_procedures()
             , m_publishers()
     {
-        plexus::testing::inspect(*m_node).engine().add_observer(m_observer);
+        plexus::testing::inspect(*m_node).engine().observation().fanout().add(m_observer);
         m_node->listen(m_endpoint);
     }
 

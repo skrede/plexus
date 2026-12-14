@@ -74,7 +74,7 @@ struct events_pair
             , a(ex, disc, make_id(0x0a), sa, secured_opts(creds_a, true, nullptr))
             , b(ex, disc, make_id(0x0b), sb, secured_opts(creds_b, false, nullptr))
     {
-        plexus::testing::inspect(a).engine().add_observer(seen);
+        plexus::testing::inspect(a).engine().observation().fanout().add(seen);
         a.listen({"inproc", "host-a:5000"});
         b.listen({"inproc", "host-b:6000"});
     }

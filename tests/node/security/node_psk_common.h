@@ -126,8 +126,8 @@ struct psk_link
             , b(ex, disc_b, make_id(0x0b), tb, opts_b)
     {
         tapped().clear();
-        plexus::testing::inspect(a).engine().add_observer(log_a);
-        plexus::testing::inspect(b).engine().add_observer(log_b);
+        plexus::testing::inspect(a).engine().observation().fanout().add(log_a);
+        plexus::testing::inspect(b).engine().observation().fanout().add(log_b);
     }
 
     bool connected() const noexcept

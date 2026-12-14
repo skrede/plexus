@@ -37,7 +37,7 @@ TEST_CASE("dialed identity: a dialed peer that proves the advertised identity co
     manual_clock::reset();
     two_node net;
     recording_observer rec;
-    net.a.add_observer(rec);
+    net.a.observation().fanout().add(rec);
     net.a.note_peer(net.id_b, net.ep_b);
     net.a.links().reach_peer(net.id_b);
     net.drive();
@@ -86,7 +86,7 @@ TEST_CASE("dialed identity: a dial that fails at a released endpoint is reported
     manual_clock::reset();
     two_node net;
     recording_observer rec;
-    net.a.add_observer(rec);
+    net.a.observation().fanout().add(rec);
     const auto stale = make_id(0x10);
     net.a.note_peer(stale, net.ep_b);
     net.a.links().reach_peer(stale);
@@ -107,7 +107,7 @@ TEST_CASE("dialed identity: an endpoint dialed after a rejection hangs up the sl
     manual_clock::reset();
     two_node net;
     recording_observer rec;
-    net.a.add_observer(rec);
+    net.a.observation().fanout().add(rec);
     const auto stale = make_id(0x01);
     const auto slot  = plexus::io::endpoint_id(net.ep_b);
     REQUIRE(stale < slot);

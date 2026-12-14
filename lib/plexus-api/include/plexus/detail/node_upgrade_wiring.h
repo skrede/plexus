@@ -96,8 +96,10 @@ plexus::detail::move_only_function<void(std::span<const std::byte>)> deliver_fro
     return [&engine, peer = std::move(peer), first_sequence](std::span<const std::byte> frame)
     {
         const std::optional<std::uint64_t> sequence = wire::framed_sequence(frame);
-        if(sequence && *sequence >= first_sequence)
-            engine.inject_upgrade_receive(peer, frame);
+        if(!sequence || *sequence < first_sequence)
+            return;
+        if(auto *session = engine.sessions().directory().session_for_name(peer))
+            session->intake().receive(frame);
     };
 }
 

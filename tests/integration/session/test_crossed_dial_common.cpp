@@ -70,8 +70,8 @@ node_side::node_side(transport_t &transport, inproc_executor<manual_clock> &ex, 
         , liveness()
         , e(transport, ex, make_cfg(seed), k_window, forever_cfg(), k_seed + seed, log, false, plexus::io::global_default_max_message_bytes, live)
 {
-    e.add_observer(edges);
-    e.add_observer(verdicts);
+    e.observation().fanout().add(edges);
+    e.observation().fanout().add(verdicts);
     e.on_liveness([this](const plexus::io::liveness_event &ev) { liveness.push_back(ev); });
     e.sessions().on_message_route([this](std::string_view, std::span<const std::byte> data, const plexus::io::message_info &)
                                   { received.emplace_back(reinterpret_cast<const char *>(data.data()), data.size()); });

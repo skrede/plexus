@@ -33,7 +33,7 @@ TEST_CASE("bounded engine with a fixed liveliness arbiter of 8 under all_require
     manual_clock::reset();
     liveliness_recorder recorder;
     basic_one_node<fixed_arbiter_engine> node(aging_options(plexus::io::combine::all_required));
-    node.eng.add_observer(recorder);
+    node.eng.observation().fanout().add(recorder);
     announce_eight(node);
     tick(node);
     REQUIRE(recorder.count(make_id(1), alive) == 1);
@@ -45,7 +45,7 @@ TEST_CASE("bounded engine with a fixed liveliness arbiter of 8 under all_require
 
     REQUIRE(node.eng.awareness().routes().peers().contains(make_id(9)));
     REQUIRE(recorder.count(make_id(9), alive) == 1);
-    node.eng.remove_observer(recorder);
+    node.eng.observation().fanout().remove(recorder);
 }
 
 TEST_CASE("bounded engine with a fixed liveliness arbiter of 8 under any_signal_alive: an awareness expiry posts the lost edge and frees the row", "[graph][bounded]")
@@ -53,7 +53,7 @@ TEST_CASE("bounded engine with a fixed liveliness arbiter of 8 under any_signal_
     manual_clock::reset();
     liveliness_recorder recorder;
     basic_one_node<fixed_arbiter_engine> node(aging_options(plexus::io::combine::any_signal_alive));
-    node.eng.add_observer(recorder);
+    node.eng.observation().fanout().add(recorder);
     announce_eight(node);
     tick(node);
 
@@ -66,5 +66,5 @@ TEST_CASE("bounded engine with a fixed liveliness arbiter of 8 under any_signal_
     REQUIRE(node.eng.awareness().routes().peers().contains(make_id(9)));
     REQUIRE(recorder.count(make_id(1), lost) == 1);
     REQUIRE(recorder.count(make_id(9), alive) == 1);
-    node.eng.remove_observer(recorder);
+    node.eng.observation().fanout().remove(recorder);
 }

@@ -58,7 +58,7 @@ TEST_CASE("dialed identity redial: under eager dialing each card dials once and 
     manual_clock::reset();
     two_node net(true);
     recording_observer rec;
-    net.a.add_observer(rec);
+    net.a.observation().fanout().add(rec);
     const auto stale = make_id(0xC3);
     net.a.note_peer(stale, net.ep_b);
     net.drive();

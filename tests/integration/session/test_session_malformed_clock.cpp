@@ -53,7 +53,7 @@ TEST_CASE("session malformed: the warning interval follows the session's clock",
     engine_clock::reset();
     drop_recorder recorder;
     engine_with_raw_peer link;
-    link.node.add_observer(recorder);
+    link.node.observation().fanout().add(recorder);
     REQUIRE(link.channel);
     link.channel->send(handshake_naming(0x02));
     link.ex.drain();

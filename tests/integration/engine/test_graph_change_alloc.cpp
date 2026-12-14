@@ -24,7 +24,7 @@ void assert_coarse_path_allocates_nothing()
 {
     Node net;
     recording_graph_observer rec; // coarse-only: no observes_graph opt-in, so no edge-log
-    net.eng.add_observer(rec);
+    net.eng.observation().fanout().add(rec);
 
     const auto id_b = make_id(0xB2);
     net.eng.note_peer(id_b, ep_for("node-b"));

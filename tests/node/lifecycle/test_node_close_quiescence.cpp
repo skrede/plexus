@@ -26,7 +26,7 @@ TEST_CASE("node_close a closed node fires on_closed once, after every edge it po
 {
     edge_log log;
     close_net net;
-    plexus::testing::inspect(net.a).engine().add_observer(log);
+    plexus::testing::inspect(net.a).engine().observation().fanout().add(log);
     net.connect();
     std::optional<plexus::subscriber<>> sub;
     sub.emplace(net.a, "topic", [](std::span<const std::byte>) {});

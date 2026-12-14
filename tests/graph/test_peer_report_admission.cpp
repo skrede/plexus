@@ -62,7 +62,7 @@ struct fixture
     {
         manual_clock::reset();
         obs.graph_opt_in = true;
-        node.eng.add_observer(obs);
+        node.eng.observation().fanout().add(obs);
     }
 
     void ingest(const wire::peer_report &pr)

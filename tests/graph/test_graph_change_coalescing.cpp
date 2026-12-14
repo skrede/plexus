@@ -52,7 +52,7 @@ TEST_CASE("graph change coalescing: a burst of distinct mutations before one dra
 {
     one_node net;
     recording_graph_observer rec;
-    net.eng.add_observer(rec);
+    net.eng.observation().fanout().add(rec);
 
     const auto before = net.eng.observation().graph().generation();
     net.eng.note_peer(make_id(0xB2), ep_for("node-b"));
@@ -72,7 +72,7 @@ TEST_CASE("graph change coalescing: two rapid changes before one drain collapse 
 {
     one_node net;
     recording_graph_observer rec;
-    net.eng.add_observer(rec);
+    net.eng.observation().fanout().add(rec);
 
     // Appear B, appear C, then disappear B — three transitions before one drain. The consumer must
     // see ONE wakeup carrying the final generation and re-snapshot to truth, never a lost edge.
@@ -91,7 +91,7 @@ TEST_CASE("graph change coalescing: an idempotent re-announce and duplicate decl
 {
     one_node net;
     recording_graph_observer rec;
-    net.eng.add_observer(rec);
+    net.eng.observation().fanout().add(rec);
 
     net.eng.note_peer(make_id(0xB2), ep_for("node-b"));
     net.eng.awareness().note_local_topic("topic/a", "pkg/T", 1u, topic_role::publisher);
@@ -114,7 +114,7 @@ TEST_CASE("graph change coalescing: each coalescing edge class fires the coarse 
 {
     one_node net;
     recording_graph_observer rec;
-    net.eng.add_observer(rec);
+    net.eng.observation().fanout().add(rec);
 
     int expected = 0;
     auto step    = [&](auto mutate)
@@ -141,7 +141,7 @@ TEST_CASE("graph change coalescing: a delta emitted from inside on_graph_delta i
 {
     one_node net;
     nesting_graph_observer rec{net.eng};
-    net.eng.add_observer(rec);
+    net.eng.observation().fanout().add(rec);
 
     net.eng.awareness().note_local_topic("topic/a", "", std::nullopt, topic_role::publisher);
     net.drain();

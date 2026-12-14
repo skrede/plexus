@@ -27,7 +27,7 @@ TEST_CASE("graph change payload: an observes_graph observer drains the exact {wh
     one_node net;
     recording_graph_observer rec;
     rec.graph_opt_in = true; // observes_graph() == true — the edge-log is maintained for this observer
-    net.eng.add_observer(rec);
+    net.eng.observation().fanout().add(rec);
 
     const auto id_b = make_id(0xB2);
     const auto id_c = make_id(0xC3);
@@ -51,7 +51,7 @@ TEST_CASE("graph change payload: without observes_graph the edge-log stays empty
 {
     one_node net;
     recording_graph_observer rec; // graph_opt_in defaults false — no edge-log maintained
-    net.eng.add_observer(rec);
+    net.eng.observation().fanout().add(rec);
 
     net.eng.note_peer(make_id(0xB2), ep_for("node-b"));
     net.eng.note_peer(make_id(0xC3), ep_for("node-c"));
@@ -116,7 +116,7 @@ struct relay_downstream
         d.links().listen(ep_for("node-d"));
         b.links().listen(ep_for("node-b"));
         obs.graph_opt_in = true;
-        d.add_observer(obs);
+        d.observation().fanout().add(obs);
         d.note_peer(id_b, ep_for("node-b"));
         d.links().reach_peer(id_b);
         ex.drain();

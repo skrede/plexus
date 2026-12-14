@@ -69,7 +69,7 @@ struct aging_node
     {
         eng.links().listen(ep_for("node-a"));
         obs.graph_opt_in = true;
-        eng.add_observer(obs);
+        eng.observation().fanout().add(obs);
     }
 
     static plexus::io::liveliness_options live_opts()

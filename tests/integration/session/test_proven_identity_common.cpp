@@ -95,7 +95,7 @@ proven_net::proven_net()
 {
     a.links().listen(ep_a);
     b.links().listen(ep_b);
-    b.add_observer(seen);
+    b.observation().fanout().add(seen);
     b.sessions().on_message_route([this](std::string_view, std::span<const std::byte>, const plexus::io::message_info &mi)
                                   { sources.push_back(mi.source_identity ? mi.source_identity->node_id() : node_id{}); });
     a.messages().declare(k_topic, plexus::topic_qos{}, std::nullopt, true);

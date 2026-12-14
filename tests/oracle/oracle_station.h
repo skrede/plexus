@@ -71,7 +71,7 @@ public:
             , m_observer(out, label)
             , m_node(env.ex, disc, node_id_of(seed), m_outer, oracle_options(seed, eager))
     {
-        plexus::testing::inspect(m_node).engine().add_observer(m_observer);
+        plexus::testing::inspect(m_node).engine().observation().fanout().add(m_observer);
     }
 
     station(const station &)            = delete;

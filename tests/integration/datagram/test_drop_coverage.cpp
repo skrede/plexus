@@ -166,7 +166,7 @@ struct drop_fixture
                      false}
     {
         manual_clock::reset();
-        engine.add_observer(observer);
+        engine.observation().fanout().add(observer);
     }
 
     auto sink()

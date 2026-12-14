@@ -36,7 +36,7 @@ TEST_CASE("psk node supersede: a dialer without the key claiming an attached pee
 
     security_log log_m;
     sealed_inproc::node_type m(r.rig.ex, r.dm, make_id(0x0b), r.lm.outer, psk_opts(&attacker));
-    plexus::testing::inspect(m).engine().add_observer(log_m);
+    plexus::testing::inspect(m).engine().observation().fanout().add(log_m);
     m.dial(k_host_a);
     REQUIRE(poll_until(r.rig.ex, [&] { return log_m.saw(security_kind::downgrade_refused); }));
     poll_until(r.rig.ex, [] { return false; }, 300ms);
@@ -56,7 +56,7 @@ TEST_CASE("psk node supersede: a restarted peer holding the key replaces its sta
 
     edge_log log_c;
     sealed_inproc::node_type c(r.rig.ex, r.dm, make_id(0x0b), r.lm.outer, psk_opts(&good));
-    plexus::testing::inspect(c).engine().add_observer(log_c);
+    plexus::testing::inspect(c).engine().observation().fanout().add(log_c);
     c.dial(k_host_a);
     REQUIRE(poll_until(r.rig.ex, [&] { return log_c.connected > 0; }));
     REQUIRE(delivers_marker(r.rig.link.a, c, r.rig.ex));

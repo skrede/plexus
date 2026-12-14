@@ -50,7 +50,7 @@ TEST_CASE("dialed identity binding: a rejection keeps the peer's awareness and t
     manual_clock::reset();
     two_node net;
     recording_observer rec;
-    net.a.add_observer(rec);
+    net.a.observation().fanout().add(rec);
     const auto stale = make_id(0xC3);
     net.a.note_peer(stale, net.ep_b);
     const auto generation = net.a.observation().graph().generation();
@@ -69,11 +69,11 @@ TEST_CASE("dialed identity binding: a rejection does not turn the peer's livelin
     misdirected_card t;
     REQUIRE(t.rec.for_peer(t.advertised).rejected == 1);
     lost_verdicts probe(t.advertised);
-    t.net.a.add_observer(probe);
+    t.net.a.observation().fanout().add(probe);
     for(std::int32_t tick = 0; tick < 5; ++tick)
         t.net.advance(std::chrono::milliseconds(100));
     CHECK(probe.lost == 0);
-    t.net.a.remove_observer(probe);
+    t.net.a.observation().fanout().remove(probe);
 }
 
 TEST_CASE("dialed identity binding: a card for the identity now at the endpoint does not re-authorize the stale card", "[integration][dialed_identity]")
@@ -116,7 +116,7 @@ TEST_CASE("dialed identity binding: a slot rejected for its identity is erased o
     manual_clock::reset();
     two_node net;
     recording_observer rec;
-    net.a.add_observer(rec);
+    net.a.observation().fanout().add(rec);
     const auto stale        = make_id(0xC3);
     const std::size_t slots = net.a.sessions().registry().slot_count();
     net.a.note_peer(stale, net.ep_b);

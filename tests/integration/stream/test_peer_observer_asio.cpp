@@ -17,7 +17,7 @@ TEST_CASE("observer over asio: connected fires once and ready fires immediately 
         asio_node b{io, 0xB2, /*eager=*/false};
         const auto id_b = make_id(0xB2);
         recording_observer rec;
-        a.eng.add_observer(rec);
+        a.eng.observation().fanout().add(rec);
 
         a.eng.note_peer(id_b, b.listen_ep());
         a.eng.links().reach_peer(id_b);
@@ -47,7 +47,7 @@ TEST_CASE("observer over asio: a real socket drop+redial fires reconnected (NOT 
         asio_node b{io, 0xB2, /*eager=*/false};
         const auto id_b = make_id(0xB2);
         recording_observer rec;
-        a.eng.add_observer(rec);
+        a.eng.observation().fanout().add(rec);
 
         a.eng.note_peer(id_b, b.listen_ep());
         a.eng.links().reach_peer(id_b);
@@ -84,7 +84,7 @@ TEST_CASE("observer over asio: dead fires once when the driver surrenders agains
         asio_node a{io, 0xA1, /*eager=*/false, bounded_cfg(/*max_attempts=*/3)};
         const auto id_b = make_id(0xB2);
         recording_observer rec;
-        a.eng.add_observer(rec);
+        a.eng.observation().fanout().add(rec);
 
         const auto dead_port = reserve_closed_port();
         a.eng.note_peer(id_b, {"tcp", "127.0.0.1:" + std::to_string(dead_port)});
@@ -116,7 +116,7 @@ TEST_CASE("observer over asio: rejected fires once carrying the real refusal rea
         asio_node b{io, 0xB2, /*eager=*/false};
         const auto id_b = make_id(0xB2);
         recording_observer rec;
-        a.eng.add_observer(rec);
+        a.eng.observation().fanout().add(rec);
 
         a.eng.note_peer(id_b, b.listen_ep());
         a.eng.links().reach_peer(id_b);

@@ -709,7 +709,7 @@ TEST_CASE("inproc drop seam: an engine-installed observer sees an unroutable inp
         // test never touches the channel's on_drop. The drop must reach it solely via the
         // engine's wire_channel_drop binding the dialer channel's on_drop to drop_sink().
         recording_drop_observer observer;
-        a.add_observer(observer);
+        a.observation().fanout().add(observer);
 
         a.note_peer(id_b, ep_b);
         a.links().reach_peer(id_b);
@@ -789,7 +789,7 @@ TEST_CASE("inproc drop seam: a congested shm send reaches an engine-installed ob
         plexus::log::null_logger sink;
         engine eng(transport, ex, make_cfg(0xA1), k_long_timeout, forever_cfg(), k_seed, sink, false);
         recording_drop_observer observer;
-        eng.add_observer(observer);
+        eng.observation().fanout().add(observer);
 
         pinned_ring pinned;
         null_notifier notify;

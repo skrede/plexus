@@ -52,7 +52,7 @@ struct verdict_net
     {
         obs.observes = observe;
         b.links().listen(ep_b);
-        a.add_observer(obs);
+        a.observation().fanout().add(obs);
     }
 
     void drive()

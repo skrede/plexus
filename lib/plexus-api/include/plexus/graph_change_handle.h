@@ -16,14 +16,14 @@ namespace plexus {
 
 // A move-only RAII registration over the engine's observer seam: it owns a small observer sink
 // carrying the consumer's coarse on_graph_changed(uint64) callback (and, on a host profile, the
-// {who, kind} delta callback), added via add_observer at construction and removed in the dtor. The
+// {who, kind} delta callback), added to the engine's observer fan-out at construction and removed in the dtor. The
 // handle takes the teardown ordering off the consumer: the sink leaves the live observer list
 // before its owner is gone, so a coalesced wakeup never fires into freed state. No drain block is
 // needed — the engine owns the coalescer, so this side has nothing to flush and the dtor only
 // deregisters.
 class graph_change_handle
 {
-    // add_observer stores a reference_wrapper<observer>, so the sink must keep a stable address across
+    // The fan-out stores a reference_wrapper<observer>, so the sink must keep a stable address across
     // a handle move: it lives in a heap block owned by unique_ptr, and a move transfers the pointer,
     // not the object.
     struct sink : io::observer
@@ -63,11 +63,11 @@ public:
                         plexus::detail::move_only_function<void(const graph::graph_change &)> on_delta = {})
             : m_sink(std::make_unique<sink>(std::move(on_changed), std::move(on_delta)))
     {
-        engine.add_observer(*m_sink);
+        engine.observation().fanout().add(*m_sink);
         m_retire = [engine_ptr = &engine, sink_ptr = m_sink.get(), ex = detail::held_executor<typename Engine::executor_type>(executor)]
         {
             detail::check_affinity<typename Engine::policy_type>(ex, "~graph_change_handle");
-            engine_ptr->remove_observer(*sink_ptr);
+            engine_ptr->observation().fanout().remove(*sink_ptr);
         };
     }
 

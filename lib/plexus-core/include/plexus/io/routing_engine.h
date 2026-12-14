@@ -2,13 +2,11 @@
 #define HPP_GUARD_PLEXUS_IO_ROUTING_ENGINE_H
 
 #include "plexus/io/locality.h"
-#include "plexus/io/observer.h"
 #include "plexus/io/node_name.h"
 #include "plexus/io/known_peers.h"
 #include "plexus/io/route_select.h"
 #include "plexus/io/handshake_fsm.h"
 #include "plexus/io/route_options.h"
-#include "plexus/io/capture_policy.h"
 #include "plexus/io/liveness_event.h"
 #include "plexus/io/report_options.h"
 #include "plexus/io/message_forwarder.h"
@@ -113,16 +111,6 @@ public:
         // close() detached first, and the transport it closed may since carry another owner's sinks.
         if(!m_ops.closing())
             m_links.detach_transport();
-    }
-
-    void add_observer(observer &o)
-    {
-        m_observation.fanout().add(o);
-    }
-
-    void remove_observer(observer &o)
-    {
-        m_observation.fanout().remove(o);
     }
 
     void on_liveness(plexus::detail::move_only_function<void(const liveness_event &)> cb)
@@ -272,17 +260,6 @@ public:
     upgrade_coordinator<typename registry_type::directory_type, channel_type> &coordinator() noexcept
     {
         return m_coordinator;
-    }
-
-    void inject_upgrade_receive(std::string_view node_name, std::span<const std::byte> frame)
-    {
-        if(session_type *s = m_sessions.directory().session_for_name(node_name))
-            s->intake().receive(frame);
-    }
-
-    capture_policy &capture() noexcept
-    {
-        return m_observation.capture();
     }
 
 private:

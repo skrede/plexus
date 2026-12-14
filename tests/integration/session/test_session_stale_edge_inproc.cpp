@@ -71,9 +71,9 @@ TEST_CASE("session stale: the disconnect names the heartbeat timeout and is repo
     recording_observer rec;
     cause_log causes_a;
     cause_log causes_b;
-    net.a.add_observer(rec);
-    net.a.add_observer(causes_a);
-    net.b.add_observer(causes_b);
+    net.a.observation().fanout().add(rec);
+    net.a.observation().fanout().add(causes_a);
+    net.b.observation().fanout().add(causes_b);
     tear_down_b(net, rec);
     net.tick_until([] { return false; }, 2 * miss_window());
     REQUIRE(causes_a.seen.size() == 1);
@@ -90,7 +90,7 @@ TEST_CASE("session stale: nothing is sent to the silent peer at the teardown", "
     manual_clock::reset();
     stale_pair net(teardown_at_miss_window());
     recording_observer rec;
-    net.a.add_observer(rec);
+    net.a.observation().fanout().add(rec);
     tear_down_b(net, rec);
     const auto torn_at = manual_clock::now();
     net.tick_until([] { return false; }, 2 * miss_window());
@@ -113,7 +113,7 @@ TEST_CASE("session stale: a request issued after the teardown is answered withou
     manual_clock::reset();
     stale_pair net(teardown_at_miss_window());
     recording_observer rec;
-    net.a.add_observer(rec);
+    net.a.observation().fanout().add(rec);
     tear_down_b(net, rec);
     const std::size_t dropped = net.a.awareness().sequencer().dropped();
     std::optional<plexus::wire::rpc_status> status;

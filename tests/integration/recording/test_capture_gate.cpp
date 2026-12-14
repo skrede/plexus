@@ -248,7 +248,7 @@ TEST_CASE("capture gate: a metadata-only declaration forces no loan-path encode"
     constexpr int k = 5;
     manual_clock::reset();
     capture_net net;
-    net.b.capture().set_topic(topic_hash(), topic_capture_rule{.fidelity = capture_fidelity::metadata});
+    net.b.observation().capture().set_topic(topic_hash(), topic_capture_rule{.fidelity = capture_fidelity::metadata});
 
     REQUIRE(publish_k(net, k) == 0);
 }
@@ -258,7 +258,7 @@ TEST_CASE("capture gate: a payload-fidelity topic forces exactly one encode per 
     constexpr int k = 5;
     manual_clock::reset();
     capture_net net;
-    net.b.capture().set_topic(topic_hash(), topic_capture_rule{.fidelity = capture_fidelity::payload});
+    net.b.observation().capture().set_topic(topic_hash(), topic_capture_rule{.fidelity = capture_fidelity::payload});
 
     REQUIRE(publish_k(net, k) == k);
 }
@@ -279,7 +279,7 @@ TEST_CASE("capture gate: wire on an inproc topic degrades to payload (one encode
     capture_net net;
     // wire >= payload, so the loan path (which has no wire frame) captures payload bytes —
     // the degrade is observable as a real payload encode, not a silent no-op.
-    net.b.capture().set_topic(topic_hash(), topic_capture_rule{.fidelity = capture_fidelity::wire});
+    net.b.observation().capture().set_topic(topic_hash(), topic_capture_rule{.fidelity = capture_fidelity::wire});
 
     REQUIRE(publish_k(net, k) == k);
 }
@@ -290,7 +290,7 @@ TEST_CASE("capture gate: count_n decimation keeps one encode per N publishes", "
     constexpr std::uint32_t n = 3;
     manual_clock::reset();
     capture_net net;
-    net.b.capture().set_topic(topic_hash(), topic_capture_rule{.fidelity = capture_fidelity::payload, .mode = decimation_mode::count_n, .decimation = n});
+    net.b.observation().capture().set_topic(topic_hash(), topic_capture_rule{.fidelity = capture_fidelity::payload, .mode = decimation_mode::count_n, .decimation = n});
 
     REQUIRE(publish_k(net, k) == k / static_cast<int>(n));
 }
@@ -332,7 +332,7 @@ TEST_CASE("capture gate: the folded should_emit matches the dual gate across the
         manual_clock::reset();
         capture_net net;
         recording_observer rec;
-        net.b.add_observer(rec); // observes_data_path() == true
+        net.b.observation().fanout().add(rec); // observes_data_path() == true
         net.drive();
 
         counted_payload p;
@@ -347,7 +347,7 @@ TEST_CASE("capture gate: the folded should_emit matches the dual gate across the
     {
         manual_clock::reset();
         capture_net net;
-        net.b.capture().set_topic(topic_hash(), topic_capture_rule{.fidelity = capture_fidelity::payload});
+        net.b.observation().capture().set_topic(topic_hash(), topic_capture_rule{.fidelity = capture_fidelity::payload});
 
         counted_payload p;
         p.value = "select-no-obs";
@@ -377,7 +377,7 @@ TEST_CASE("capture gate: a lifecycle-only observer never admits payload posts on
     manual_clock::reset();
     capture_net net;
     lifecycle_only_observer life;
-    net.b.add_observer(life); // observes_data_path() == false -> NOT counted as data-path-present
+    net.b.observation().fanout().add(life); // observes_data_path() == false -> NOT counted as data-path-present
     net.drive();
 
     recording_observer rec; // a separate data-path tally, NOT registered, to confirm no post

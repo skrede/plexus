@@ -68,7 +68,7 @@ public:
             const auto rows = schema_rows(opts.schemas);
             // The on-disk ordinals of capture_crypto_position are pinned to wire_crypto_position
             // (cleartext=0, ciphertext=1), so the cast is a forward.
-            m_block->flat().open(id, m_engine->capture().default_rule(), rows, static_cast<io::recording::capture_crypto_position>(crypto));
+            m_block->flat().open(id, m_engine->observation().capture().default_rule(), rows, static_cast<io::recording::capture_crypto_position>(crypto));
         }
         m_block->draining = true;
         m_block->rearm    = [blk = std::weak_ptr<block>(m_block), exec = held_executor(m_executor)]
@@ -76,7 +76,7 @@ public:
             if(auto live = blk.lock())
                 detail::post_recorder_drain<Policy>(live, exec);
         };
-        m_engine->add_observer(*m_sink);
+        m_engine->observation().fanout().add(*m_sink);
     }
 
     recorder(const recorder &)            = delete;
@@ -177,7 +177,7 @@ private:
     // Deregister the sink FIRST, then drain the ring out to it and flush.
     void drain_to_sink()
     {
-        m_engine->remove_observer(*m_sink);
+        m_engine->observation().fanout().remove(*m_sink);
         if(m_block)
             m_block->drain_to_sink();
     }
@@ -188,8 +188,8 @@ private:
     std::unique_ptr<io::observer> make_sink(const recorder_options &opts)
     {
         auto sink = std::make_unique<detail::recorder_variant_sink>(
-                *m_block, [engine = m_engine](std::uint64_t hash) { return engine->capture().rule_for(hash).fidelity; },
-                [engine = m_engine](std::uint64_t hash) { return engine->messages().producer_type_id(hash); });
+                *m_block, [engine = m_engine](std::uint64_t hash) { return engine->observation().capture().rule_for(hash).fidelity; },
+                [engine = m_engine](std::uint64_t hash) { return engine->messages().registry().producer_type_id(hash); });
         sink->set_record_rates(opts.record_rates);
         sink->set_clock([] { return wire::now_timestamp_ns(); });
         return sink;

@@ -17,7 +17,7 @@ TEST_CASE("graph change teardown: the coarse signal is posted, never synchronous
 {
     one_node net;
     recording_graph_observer rec;
-    net.eng.add_observer(rec);
+    net.eng.observation().fanout().add(rec);
 
     net.eng.note_peer(make_id(0xB2), ep_for("node-b"));
     REQUIRE(rec.changed_fires == 0); // the edge is posted, not emitted from the mutation site
@@ -31,10 +31,10 @@ TEST_CASE("graph change teardown: an observer removed before the drain receives 
 {
     one_node net;
     recording_graph_observer rec;
-    net.eng.add_observer(rec);
+    net.eng.observation().fanout().add(rec);
 
     net.eng.note_peer(make_id(0xB2), ep_for("node-b")); // posts a wakeup
-    net.eng.remove_observer(rec);                       // handle teardown BEFORE the drain
+    net.eng.observation().fanout().remove(rec);                       // handle teardown BEFORE the drain
     net.drain();
     REQUIRE(rec.changed_fires == 0);
 }
@@ -43,13 +43,13 @@ TEST_CASE("graph change teardown: after remove_observer a later mutation + drain
 {
     one_node net;
     recording_graph_observer rec;
-    net.eng.add_observer(rec);
+    net.eng.observation().fanout().add(rec);
 
     net.eng.note_peer(make_id(0xB2), ep_for("node-b"));
     net.drain();
     REQUIRE(rec.changed_fires == 1);
 
-    net.eng.remove_observer(rec);
+    net.eng.observation().fanout().remove(rec);
     net.eng.note_peer(make_id(0xC3), ep_for("node-c"));
     net.drain();
     REQUIRE(rec.changed_fires == 1); // no further fire into the removed observer

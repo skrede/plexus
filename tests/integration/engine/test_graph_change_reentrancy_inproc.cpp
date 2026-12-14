@@ -45,7 +45,7 @@ TEST_CASE("graph change reentrancy: dropping a peer mid-redial with a graph obse
         manual_clock::reset();
         two_node net;
         recording_graph_observer rec;
-        net.a.add_observer(rec);
+        net.a.observation().fanout().add(rec);
 
         net.a.note_peer(net.id_b, net.ep_b);
         net.a.links().reach_peer(net.id_b);

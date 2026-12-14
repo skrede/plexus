@@ -82,7 +82,7 @@ struct soak_net
     {
         a.links().listen(ep_a);
         b.links().listen(ep_b);
-        b.add_observer(seen);
+        b.observation().fanout().add(seen);
         a.messages().declare(k_topic, plexus::topic_qos{}, std::nullopt, true);
     }
 

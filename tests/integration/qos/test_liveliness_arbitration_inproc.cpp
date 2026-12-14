@@ -57,7 +57,7 @@ struct arb_net
     {
         b.emplace(transport_b, ex, cfg_for(0xB2, 1), k_long_timeout, forever_cfg(), k_seed + 1, sink, false);
         b->links().listen(ep_b);
-        a.add_observer(obs);
+        a.observation().fanout().add(obs);
     }
 
     void drive()

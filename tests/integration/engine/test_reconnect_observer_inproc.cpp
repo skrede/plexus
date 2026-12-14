@@ -155,7 +155,7 @@ TEST_CASE("reconnect_observer inproc: an observer installed once survives a reco
         manual_clock::reset();
         two_node net;
         recording_observer rec;
-        net.a.add_observer(rec);
+        net.a.observation().fanout().add(rec);
 
         net.a.note_peer(net.id_b, net.ep_b);
         net.a.links().reach_peer(net.id_b);

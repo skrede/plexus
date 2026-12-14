@@ -61,8 +61,8 @@ struct listening_pair
             , r(ex, dr, make_id(0x0a), lr.outer, opts_r)
             , x(ex, dx, make_id(0x0b), lx.outer, opts_x)
     {
-        plexus::testing::inspect(r).engine().add_observer(log_r);
-        plexus::testing::inspect(x).engine().add_observer(log_x);
+        plexus::testing::inspect(r).engine().observation().fanout().add(log_r);
+        plexus::testing::inspect(x).engine().observation().fanout().add(log_x);
         r.listen(k_host_r);
         x.listen(k_host_x);
     }
