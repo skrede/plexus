@@ -274,10 +274,10 @@ TEST_CASE("object route: an unresolvable topic_hash releases and never delivers"
     REQUIRE(b_inbound != nullptr);
     counted_payload p;
     p.value          = "unresolved";
-    object_carrier c = make_carrier(p, k_tag);    // caller owns one reference (refs == 1)
-    c.topic_hash     = 0xDEADBEEFu;               // a hash A has no fqn mapping for
+    object_carrier c = make_carrier(p, k_tag);             // caller owns one reference (refs == 1)
+    c.topic_hash     = 0xDEADBEEFu;                        // a hash A has no fqn mapping for
     b_inbound->status().msg_peer().channel.send_object(c); // the bus addrefs; the delivery releases it again
-    plexus::io::release(c);                       // release the caller's own reference (as publish_object would)
+    plexus::io::release(c);                                // release the caller's own reference (as publish_object would)
     net.drive();
 
     REQUIRE(fires == 0);
