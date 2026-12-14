@@ -69,7 +69,7 @@ int main(int argc, char **argv)
     liveliness_printer watcher;
     const plexus::node_options opts = fleet_options(second);
     plexus::node<plexus::asio::asio_policy, plexus::asio::asio_transport> node{io, discovery.discovery(), opts.name, transport, opts};
-    node.router().observation().fanout().add(watcher);
+    node.add_observer(watcher);
     node.listen({"tcp", second ? "0.0.0.0:5583" : "0.0.0.0:5582"});
 
     io.run();

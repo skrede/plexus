@@ -342,16 +342,16 @@ public:
         return m_id;
     }
 
-    engine_type &router() noexcept
+    void add_observer(io::observer &o)
     {
-        affine("router");
-        return m_engine;
+        affine("add_observer");
+        m_engine.observation().fanout().add(o);
     }
 
-    const engine_type &router() const noexcept
+    void remove_observer(io::observer &o)
     {
-        affine("router");
-        return m_engine;
+        affine("remove_observer");
+        m_engine.observation().fanout().remove(o);
     }
 
     engine_type &engine(detail::inspection_key) noexcept
