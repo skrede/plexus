@@ -14,6 +14,10 @@ plexus_add_catch_test(test_node_options_defaults
     SOURCES test_node_options_defaults.cpp
     LINKS plexus::plexus plexus::inproc plexus::discovery)
 
+plexus_add_catch_test(test_engine_unreachable
+    SOURCES test_engine_unreachable.cpp
+    LINKS plexus::plexus plexus::inproc plexus::discovery)
+
 plexus_add_catch_test(test_handles
     SOURCES test_handles.cpp test_handles_retire.cpp
     LINKS plexus::plexus plexus::inproc plexus::discovery)
