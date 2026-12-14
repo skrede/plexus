@@ -54,7 +54,7 @@ TEST_CASE("default_discovery_lan two configless nodes reach mutual awareness ove
 
         const auto t0       = std::chrono::steady_clock::now();
         const bool aware    = plexus::testing::pump_until(
-                io, [&] { return plexus::testing::inspect(a).engine().known().contains(id_b) && plexus::testing::inspect(b).engine().known().contains(id_a); }, k_bound);
+                io, [&] { return plexus::testing::inspect(a).engine().awareness().routes().peers().contains(id_b) && plexus::testing::inspect(b).engine().awareness().routes().peers().contains(id_a); }, k_bound);
         const auto aware_dt = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
 
         // A recorded, never-silent skip: a host with no usable multicast loopback (a sandbox that
@@ -65,8 +65,8 @@ TEST_CASE("default_discovery_lan two configless nodes reach mutual awareness ove
         REQUIRE(aware); // reproduced on every run once the host supports loopback
 
         // C-01: a node never counts its own multicast echo as a peer.
-        REQUIRE_FALSE(plexus::testing::inspect(a).engine().known().contains(id_a));
-        REQUIRE_FALSE(plexus::testing::inspect(b).engine().known().contains(id_b));
+        REQUIRE_FALSE(plexus::testing::inspect(a).engine().awareness().routes().peers().contains(id_a));
+        REQUIRE_FALSE(plexus::testing::inspect(b).engine().awareness().routes().peers().contains(id_b));
 
         const auto h0 = std::chrono::steady_clock::now();
         const bool healthy =

@@ -219,8 +219,8 @@ void run_reqres_once()
 
     std::string served;
     plexus::procedure<> echo = serve_echo(*cluster.origin, served);
-    cluster.pump([&] { return plexus::testing::inspect(*cluster.relay).engine().reports_origin(cluster.origin_id); });
-    REQUIRE(plexus::testing::inspect(*cluster.relay).engine().reports_origin(cluster.origin_id));
+    cluster.pump([&] { return plexus::testing::inspect(*cluster.relay).engine().awareness().relay().reports(cluster.origin_id); });
+    REQUIRE(plexus::testing::inspect(*cluster.relay).engine().awareness().relay().reports(cluster.origin_id));
 
     cluster.bring_up_tcp();
     REQUIRE(connected(cluster.consumer, cluster.relay_id));
@@ -294,8 +294,8 @@ void run_never_call_finds_no_relayed_provider()
 
     std::string served;
     plexus::procedure<> echo = serve_echo(*cluster.origin, served);
-    cluster.pump([&] { return plexus::testing::inspect(*cluster.relay).engine().reports_origin(cluster.origin_id); });
-    REQUIRE(plexus::testing::inspect(*cluster.relay).engine().reports_origin(cluster.origin_id));
+    cluster.pump([&] { return plexus::testing::inspect(*cluster.relay).engine().awareness().relay().reports(cluster.origin_id); });
+    REQUIRE(plexus::testing::inspect(*cluster.relay).engine().awareness().relay().reports(cluster.origin_id));
 
     cluster.bring_up_tcp();
     cluster.pump([&] { return find_participant(cluster.consumer, cluster.origin_id) != nullptr; });
@@ -351,8 +351,8 @@ void run_origin_decline_suppresses_announcement()
     cluster.bring_up_serial();
     REQUIRE(connected(*cluster.relay, cluster.origin_id));
 
-    cluster.pump([&] { return plexus::testing::inspect(*cluster.relay).engine().peer_declines(cluster.origin_id); });
-    REQUIRE_FALSE(plexus::testing::inspect(*cluster.relay).engine().reports_origin(cluster.origin_id)); // withdrawn as an origin
+    cluster.pump([&] { return plexus::testing::inspect(*cluster.relay).engine().awareness().relay().declines(cluster.origin_id); });
+    REQUIRE_FALSE(plexus::testing::inspect(*cluster.relay).engine().awareness().relay().reports(cluster.origin_id)); // withdrawn as an origin
 
     cluster.bring_up_tcp();
     cluster.bring_up_origin2();
@@ -398,15 +398,15 @@ void run_origin_decline_pruned_on_disconnect()
     cluster.bring_up_serial();
     REQUIRE(connected(*cluster.relay, cluster.origin_id));
 
-    cluster.pump([&] { return plexus::testing::inspect(*cluster.relay).engine().peer_declines(cluster.origin_id); });
-    REQUIRE(plexus::testing::inspect(*cluster.relay).engine().peer_declines(cluster.origin_id));
+    cluster.pump([&] { return plexus::testing::inspect(*cluster.relay).engine().awareness().relay().declines(cluster.origin_id); });
+    REQUIRE(plexus::testing::inspect(*cluster.relay).engine().awareness().relay().declines(cluster.origin_id));
 
     cluster.kill_origin();
     cluster.pump([&] { return !connected(*cluster.relay, cluster.origin_id); });
     REQUIRE_FALSE(connected(*cluster.relay, cluster.origin_id));
 
     // The teardown pruned the decline entry — the set is bounded, not leaked.
-    REQUIRE_FALSE(plexus::testing::inspect(*cluster.relay).engine().peer_declines(cluster.origin_id));
+    REQUIRE_FALSE(plexus::testing::inspect(*cluster.relay).engine().awareness().relay().declines(cluster.origin_id));
 }
 
 // A declining consumer is offered no relayed path: the relay lifts the origin (the positive control that
@@ -419,11 +419,11 @@ void run_consumer_decline_receives_no_offer()
     cluster.bring_up_tcp();
     REQUIRE(connected(cluster.consumer, cluster.relay_id));
 
-    cluster.pump([&] { return plexus::testing::inspect(*cluster.relay).engine().peer_declines(cluster.consumer_id); });
+    cluster.pump([&] { return plexus::testing::inspect(*cluster.relay).engine().awareness().relay().declines(cluster.consumer_id); });
 
     cluster.bring_up_serial();
-    cluster.pump([&] { return plexus::testing::inspect(*cluster.relay).engine().reports_origin(cluster.origin_id); });
-    REQUIRE(plexus::testing::inspect(*cluster.relay).engine().reports_origin(cluster.origin_id)); // positive control: the relay HAS it
+    cluster.pump([&] { return plexus::testing::inspect(*cluster.relay).engine().awareness().relay().reports(cluster.origin_id); });
+    REQUIRE(plexus::testing::inspect(*cluster.relay).engine().awareness().relay().reports(cluster.origin_id)); // positive control: the relay HAS it
 
     serial_fixture::settle(cluster.io, std::chrono::milliseconds(150)); // let any (skipped) broadcast land
     REQUIRE(find_participant(cluster.consumer, cluster.origin_id) == nullptr);
@@ -568,7 +568,7 @@ void run_relay_self_check_discloses_offering()
 
     cluster.bring_up_serial();
     REQUIRE(connected(*cluster.relay, cluster.origin_id));
-    cluster.pump([&] { return plexus::testing::inspect(*cluster.relay).engine().reports_origin(cluster.origin_id); });
+    cluster.pump([&] { return plexus::testing::inspect(*cluster.relay).engine().awareness().relay().reports(cluster.origin_id); });
 
     const plexus::relay_posture after = cluster.relay->self_check();
     REQUIRE(after.offering_relay);
@@ -639,7 +639,7 @@ void check_call_fails_through_dead_relay(cold_cluster &cluster, const std::strin
     // The consumer originates; it never re-forwards, so its forward-rpc drop counter cannot move. The
     // failure is the no-provider verdict: with the origin degraded to unreachable, the via-relay fallback
     // does not even reissue toward the dead path, so no forwarded request is emitted to drop.
-    REQUIRE(plexus::testing::inspect(cluster.consumer).engine().forward_rpc_dropped_count() == drops_before);
+    REQUIRE(plexus::testing::inspect(cluster.consumer).engine().awareness().sequencer().dropped() == drops_before);
 }
 
 // The reachability discrimination oracle, kill-RELAY arm. Over the real relayed path with the origin
@@ -664,7 +664,7 @@ void run_kill_relay_unreachable()
     REQUIRE(connected(cluster.consumer, cluster.relay_id));
 
     check_reported_reachable_via_relay(cluster, obs);
-    const std::size_t drops_before = plexus::testing::inspect(cluster.consumer).engine().forward_rpc_dropped_count();
+    const std::size_t drops_before = plexus::testing::inspect(cluster.consumer).engine().awareness().sequencer().dropped();
 
     cluster.kill_relay();
     cluster.pump([&] { return !connected(cluster.consumer, cluster.relay_id); });

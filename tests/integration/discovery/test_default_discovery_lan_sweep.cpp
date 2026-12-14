@@ -61,7 +61,7 @@ TEST_CASE("default_discovery_sweep announce period/jitter empirical grid", "[.sw
             asio_node b{io, disc_b.discovery(), make_id(0xB2), tp_b, make_opts()};
             b.listen({"tcp", "127.0.0.1:" + std::to_string(port_a + 1)});
 
-            const bool aware = plexus::testing::pump_until(io, [&] { return plexus::testing::inspect(b).engine().known().contains(make_id(0xA1)); }, std::chrono::seconds(10));
+            const bool aware = plexus::testing::pump_until(io, [&] { return plexus::testing::inspect(b).engine().awareness().routes().peers().contains(make_id(0xA1)); }, std::chrono::seconds(10));
             if(!aware && run == 0 && &g == &grid.front())
                 SKIP("multicast loopback unavailable on this host");
             REQUIRE(aware);

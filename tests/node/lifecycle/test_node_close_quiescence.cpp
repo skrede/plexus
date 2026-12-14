@@ -133,7 +133,7 @@ TEST_CASE("node_close a closed node's on_closed waits for its liveliness tick an
     net.run_for(300ms);
     REQUIRE(log.count("closed") == 1);
     REQUIRE(log.ends_with("closed"));
-    REQUIRE(plexus::testing::inspect(net.a).engine().known().lookup(stale).has_value());
+    REQUIRE(plexus::testing::inspect(net.a).engine().awareness().routes().peers().lookup(stale).has_value());
     REQUIRE(transient_declines(net.a) == declines);
 }
 

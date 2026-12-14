@@ -424,7 +424,7 @@ public:
     graph::snapshot_result participants(std::span<graph::participant_record> out) const
     {
         affine("participants");
-        return detail::sweep_participants(m_engine.known(), out);
+        return detail::sweep_participants(m_engine.awareness().routes().peers(), out);
     }
 
     // Non-blocking; sweeps engine state with no lock and no allocation (the participants() shape) and discloses the
@@ -445,7 +445,7 @@ public:
     graph::snapshot_result topics(std::span<graph::topic_record> out, const std::optional<match::key_pattern> &filter = std::nullopt) const
     {
         affine("topics");
-        return detail::sweep_topics(m_engine.topic_table(), out, [&](const graph::topic_record &rec) { return detail::topic_in(rec.fqn, filter); });
+        return detail::sweep_topics(m_engine.awareness().routes().topics(), out, [&](const graph::topic_record &rec) { return detail::topic_in(rec.fqn, filter); });
     }
 
     // Registers a graph-change observer over the engine's add_observer seam and returns a move-only
@@ -471,13 +471,13 @@ public:
     std::size_t count_publishers(std::string_view fqn) const
     {
         affine("count_publishers");
-        return detail::count_topic_role(m_engine.topic_table(), fqn, graph::topic_role::publisher);
+        return detail::count_topic_role(m_engine.awareness().routes().topics(), fqn, graph::topic_role::publisher);
     }
 
     std::size_t count_subscribers(std::string_view fqn) const
     {
         affine("count_subscribers");
-        return detail::count_topic_role(m_engine.topic_table(), fqn, graph::topic_role::subscriber);
+        return detail::count_topic_role(m_engine.awareness().routes().topics(), fqn, graph::topic_role::subscriber);
     }
 
     // The same edges keyed by participant rather than by topic.
@@ -498,13 +498,13 @@ public:
     std::size_t topic_truncations() const noexcept
     {
         affine("topic_truncations");
-        return m_engine.topic_table().truncations();
+        return m_engine.awareness().routes().topics().truncations();
     }
 
     std::size_t topics_dropped() const noexcept
     {
         affine("topics_dropped");
-        return m_engine.topic_table().dropped();
+        return m_engine.awareness().routes().topics().dropped();
     }
 
     // How often a same-host lane was declined, demoted or lost, indexed by io::fallback_reason; a declined or lost
@@ -640,7 +640,7 @@ private:
 
     graph::snapshot_result topics_of(const plexus::node_id &node, graph::topic_role role, std::span<graph::topic_record> out) const
     {
-        return detail::sweep_topics(m_engine.topic_table(), out, [&](const graph::topic_record &rec) { return rec.node == node && rec.role == role; });
+        return detail::sweep_topics(m_engine.awareness().routes().topics(), out, [&](const graph::topic_record &rec) { return rec.node == node && rec.role == role; });
     }
 
     registration_id register_subscriber_seam(std::string_view fqn, const io::subscriber_qos &qos,
@@ -659,7 +659,7 @@ private:
             m_engine.capture().set_topic(wire::fqn_topic_hash(fqn), *capture);
         m_engine.coordinator().set_topic_hint(fqn, qos.dispatch);
         provision_same_host_ring(fqn, subscriber_effective_bytes(qos), std::nullopt);
-        m_engine.note_local_topic(fqn, type_name, type_id, graph::topic_role::subscriber);
+        m_engine.awareness().note_local_topic(fqn, type_name, type_id, graph::topic_role::subscriber);
         m_engine.observation().fanout().post_endpoint(fqn, {io::endpoint_edge::subscriber_registered, wire::fqn_topic_hash(fqn), type_id});
         m_discovery.for_each_demand_target([&](const plexus::node_id &peer)
                                            { m_engine.subscribe(peer, fqn, qos, io::locality::any, io::reliability_requirement::any, type_id, type_name); });
@@ -678,7 +678,7 @@ private:
     {
         self_detach(fqn);
         m_engine.coordinator().on_local_subscriber(fqn, false);
-        m_engine.forget_local_topic(fqn, graph::topic_role::subscriber);
+        m_engine.awareness().forget_local_topic(fqn, graph::topic_role::subscriber);
         m_engine.observation().fanout().post_endpoint(fqn, {io::endpoint_edge::subscriber_retired, wire::fqn_topic_hash(fqn), std::nullopt});
         m_discovery.for_each_demand_target([&](const plexus::node_id &peer) { m_engine.unsubscribe(peer, fqn); });
         // A peer whose session is down is no target, and its remembered demand would replay on its reconnect.
@@ -1035,7 +1035,7 @@ private:
     std::size_t count_routes_via_relays() const
     {
         std::size_t via = 0;
-        m_engine.known().for_each_candidate(
+        m_engine.awareness().routes().peers().for_each_candidate(
                 [&](const plexus::node_id &id, const graph::route &reach, const graph::provenance &)
                 {
                     if(reach.via.has_value() && id != m_id)
@@ -1050,10 +1050,10 @@ private:
         if constexpr(!std::is_same_v<typename engine_type::peer_report_emitter_type, io::null_peer_report_emitter>)
         {
             posture.offering_relay   = true;
-            posture.reported_origins = m_engine.reported_origin_count();
+            posture.reported_origins = m_engine.awareness().relay().reported_count();
         }
         posture.routes_via_relays = count_routes_via_relays();
-        posture.declining         = m_engine.route_opts().usage == io::route_usage::never;
+        posture.declining         = m_engine.awareness().route_options().usage == io::route_usage::never;
         return posture;
     }
 

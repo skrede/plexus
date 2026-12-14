@@ -15,7 +15,7 @@
 using namespace routing_inproc_fixture;
 
 // null_relay_symbol_guard.cmake reads this binary, so it must instantiate leaf engines only.
-static_assert(std::is_same_v<decltype(plexus::testing::inspect(std::declval<engine &>()).relay()), plexus::io::detail::null_relay_role &>);
+static_assert(std::is_same_v<decltype(std::declval<engine &>().awareness().relay()), plexus::io::detail::null_relay_role &>);
 
 TEST_CASE("leaf engine: connects, ticks and forgets a declining peer while holding no relay state", "[integration][routing][inproc][relay]")
 {
@@ -30,12 +30,12 @@ TEST_CASE("leaf engine: connects, ticks and forgets a declining peer while holdi
     net.b.set_route_usage(plexus::io::route_usage::never);
     net.advance(std::chrono::milliseconds(250));
     REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
-    REQUIRE_FALSE(net.a.peer_declines(net.id_b));
-    REQUIRE_FALSE(net.a.reports_origin(net.id_b));
-    REQUIRE(net.a.reported_origin_count() == 0);
+    REQUIRE_FALSE(net.a.awareness().relay().declines(net.id_b));
+    REQUIRE_FALSE(net.a.awareness().relay().reports(net.id_b));
+    REQUIRE(net.a.awareness().relay().reported_count() == 0);
 
     net.a.forget(net.id_b);
     net.drive();
-    REQUIRE_FALSE(net.a.known().contains(net.id_b));
-    REQUIRE(net.a.reported_origin_count() == 0);
+    REQUIRE_FALSE(net.a.awareness().routes().peers().contains(net.id_b));
+    REQUIRE(net.a.awareness().relay().reported_count() == 0);
 }

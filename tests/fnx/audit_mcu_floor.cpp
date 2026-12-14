@@ -107,7 +107,7 @@ int main()
     plexus::io::routing_engine<policy, transport> engine{tr, ex, fsm_cfg, std::chrono::seconds{1}, redial, 0x1u, sink};
 
     (void)engine.messages();
-    (void)engine.known();
+    (void)engine.awareness().routes().peers();
 
     drive_bounded_peers(self);
     drive_fixed_liveliness(ex, self);

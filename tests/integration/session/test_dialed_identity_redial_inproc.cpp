@@ -90,7 +90,7 @@ TEST_CASE("dialed identity redial: a card with a new endpoint authorizes one dia
     t.net.a.subscribe(t.advertised, k_topic);
     t.net.drive();
     CHECK(t.rec.for_peer(t.advertised).rejected == after_card);
-    CHECK(t.net.a.known().lookup(t.advertised) == nowhere);
+    CHECK(t.net.a.awareness().routes().peers().lookup(t.advertised) == nowhere);
 }
 
 TEST_CASE("dialed identity redial: a peer whose card moves to a new endpoint is redialed at the new endpoint", "[integration][dialed_identity]")

@@ -39,11 +39,11 @@ TEST_CASE("bounded engine with a fixed liveliness arbiter of 8 under all_require
     REQUIRE(recorder.count(make_id(1), alive) == 1);
 
     age_out(node);
-    REQUIRE_FALSE(node.eng.known().contains(make_id(1)));
+    REQUIRE_FALSE(node.eng.awareness().routes().peers().contains(make_id(1)));
     REQUIRE_NOTHROW(node.eng.note_peer(make_id(9), ep_for("ninth")));
     tick(node);
 
-    REQUIRE(node.eng.known().contains(make_id(9)));
+    REQUIRE(node.eng.awareness().routes().peers().contains(make_id(9)));
     REQUIRE(recorder.count(make_id(9), alive) == 1);
     node.eng.remove_observer(recorder);
 }
@@ -58,12 +58,12 @@ TEST_CASE("bounded engine with a fixed liveliness arbiter of 8 under any_signal_
     tick(node);
 
     age_out(node);
-    REQUIRE_FALSE(node.eng.known().contains(make_id(1)));
+    REQUIRE_FALSE(node.eng.awareness().routes().peers().contains(make_id(1)));
     REQUIRE(recorder.count(make_id(1), lost) == 1);
     REQUIRE_NOTHROW(node.eng.note_peer(make_id(9), ep_for("ninth")));
     tick(node);
 
-    REQUIRE(node.eng.known().contains(make_id(9)));
+    REQUIRE(node.eng.awareness().routes().peers().contains(make_id(9)));
     REQUIRE(recorder.count(make_id(1), lost) == 1);
     REQUIRE(recorder.count(make_id(9), alive) == 1);
     node.eng.remove_observer(recorder);

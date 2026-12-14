@@ -28,7 +28,7 @@ public:
     {
         if(++m_publishers[std::string{fqn}] == 1)
             engine.coordinator().on_local_publisher(fqn, true);
-        engine.note_local_topic(fqn, type_name, type_id, graph::topic_role::publisher);
+        engine.awareness().note_local_topic(fqn, type_name, type_id, graph::topic_role::publisher);
     }
 
     // The graph edge is one per (participant, topic, role), so it outlives every publisher handle but the last: the count
@@ -39,7 +39,7 @@ public:
         if(it != m_publishers.end() && --it->second == 0)
         {
             m_publishers.erase(it);
-            engine.forget_local_topic(fqn, graph::topic_role::publisher);
+            engine.awareness().forget_local_topic(fqn, graph::topic_role::publisher);
             engine.coordinator().on_local_publisher(fqn, false);
         }
     }

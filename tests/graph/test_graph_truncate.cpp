@@ -16,7 +16,7 @@ namespace {
 std::size_t known_count(const inproc_node &node)
 {
     std::size_t seen = 0;
-    plexus::testing::inspect(node).engine().known().for_each([&](const plexus::node_id &, const plexus::io::endpoint &) { ++seen; });
+    plexus::testing::inspect(node).engine().awareness().routes().peers().for_each([&](const plexus::node_id &, const plexus::io::endpoint &) { ++seen; });
     return seen;
 }
 

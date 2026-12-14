@@ -118,8 +118,8 @@ TEST_CASE("liveliness.verdict: with no liveliness subscriber the floor emits zer
     // The awareness-aging floor is unchanged: a silent peer still ages out of known() at the TTL.
     const auto silent = make_id(0xDD);
     net.a.note_peer(silent, endpoint{"inproc", "ghost2"}, clock_now_ns());
-    REQUIRE(net.a.known().contains(silent));
+    REQUIRE(net.a.awareness().routes().peers().contains(silent));
     net.advance(k_ttl + k_tick_granularity);
-    REQUIRE_FALSE(net.a.known().contains(silent));
+    REQUIRE_FALSE(net.a.awareness().routes().peers().contains(silent));
     REQUIRE(net.obs.events.empty());
 }

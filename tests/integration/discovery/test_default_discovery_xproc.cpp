@@ -89,7 +89,7 @@ void run_leg(std::atomic<std::uint32_t> &self_flag, std::atomic<std::uint32_t> &
         io.poll();
         if(io.stopped())
             io.restart();
-        if(plexus::testing::inspect(node).engine().known().contains(peer_id))
+        if(plexus::testing::inspect(node).engine().awareness().routes().peers().contains(peer_id))
             self_flag.store(1u, std::memory_order_release);
         if(self_flag.load(std::memory_order_acquire) != 0 && peer_flag.load(std::memory_order_acquire) != 0)
             break;

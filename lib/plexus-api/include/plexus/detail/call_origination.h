@@ -28,7 +28,7 @@ template<typename Engine>
 std::optional<node_id> first_via_relay_origin(const Engine &engine, const node_id &self)
 {
     std::optional<node_id> chosen;
-    engine.known().for_each_candidate(
+    engine.awareness().routes().peers().for_each_candidate(
             [&](const node_id &id, const auto &reach, const auto &origin)
             {
                 if(!chosen && reach.via.has_value() && origin.reach_status == graph::reachability::reachable && id != self)

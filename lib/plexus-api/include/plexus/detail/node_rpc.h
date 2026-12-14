@@ -47,7 +47,7 @@ public:
     template<typename Targets, typename OnReply>
     void call(const Targets &targets, std::string_view fqn, std::span<const std::byte> param, OnReply on_reply, std::optional<std::chrono::nanoseconds> deadline)
     {
-        const bool with_fallback = m_engine.route_opts().usage != io::route_usage::never && detail::first_via_relay_origin(m_engine, m_id).has_value();
+        const bool with_fallback = m_engine.awareness().route_options().usage != io::route_usage::never && detail::first_via_relay_origin(m_engine, m_id).has_value();
         std::optional<plexus::node_id> target;
         targets.for_each_demand_target(
                 [&](const plexus::node_id &peer)

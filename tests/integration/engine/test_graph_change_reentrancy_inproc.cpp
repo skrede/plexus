@@ -23,7 +23,7 @@ namespace {
 std::size_t known_count(engine &eng, const plexus::node_id &id)
 {
     std::size_t n = 0;
-    eng.known().for_each(
+    eng.awareness().routes().peers().for_each(
             [&](const plexus::node_id &k, const plexus::io::endpoint &)
             {
                 if(k == id)

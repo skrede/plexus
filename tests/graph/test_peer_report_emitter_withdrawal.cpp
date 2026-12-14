@@ -90,7 +90,7 @@ struct relay_net
 
     std::size_t downstream_sees_origin() const
     {
-        return d.known().candidates(id_o).size();
+        return d.awareness().routes().peers().candidates(id_o).size();
     }
 };
 
@@ -104,8 +104,8 @@ TEST_CASE("relay emitter: an attached origin is asserted to the downstream and h
 
     REQUIRE(net.r.sessions().directory().is_connected(net.id_o));
     REQUIRE(net.r.sessions().directory().is_connected(net.id_d));
-    REQUIRE(net.r.reports_origin(net.id_o));
-    REQUIRE(net.r.reports_origin(net.id_d));
+    REQUIRE(net.r.awareness().relay().reports(net.id_o));
+    REQUIRE(net.r.awareness().relay().reports(net.id_d));
     REQUIRE(net.downstream_sees_origin() == 1);
 }
 
@@ -119,8 +119,8 @@ TEST_CASE("relay emitter: the origin's session death withdraws it downstream and
     net.r.sessions().directory().session_for(net.id_o)->tear_down();
     net.drive();
 
-    REQUIRE_FALSE(net.r.reports_origin(net.id_o));
-    REQUIRE(net.r.reports_origin(net.id_d));
+    REQUIRE_FALSE(net.r.awareness().relay().reports(net.id_o));
+    REQUIRE(net.r.awareness().relay().reports(net.id_d));
     REQUIRE(net.downstream_sees_origin() == 0);
 }
 
@@ -134,7 +134,7 @@ TEST_CASE("relay emitter: an origin goodbye withdraws it downstream and shrinks 
     net.r.forget(net.id_o);
     net.drive();
 
-    REQUIRE_FALSE(net.r.reports_origin(net.id_o));
+    REQUIRE_FALSE(net.r.awareness().relay().reports(net.id_o));
     REQUIRE(net.downstream_sees_origin() == 0);
 }
 
@@ -152,6 +152,6 @@ TEST_CASE("relay emitter: a TTL age-out of the origin's awareness withdraws it d
     net.o.sessions().directory().session_for(make_id(0xA1))->tear_down();
     net.advance(std::chrono::milliseconds(100));
 
-    REQUIRE_FALSE(net.r.reports_origin(net.id_o));
+    REQUIRE_FALSE(net.r.awareness().relay().reports(net.id_o));
     REQUIRE(net.downstream_sees_origin() == 0);
 }

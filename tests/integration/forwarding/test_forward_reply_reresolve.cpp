@@ -97,9 +97,9 @@ TEST_CASE("forward_reply_reresolve: a relayed reply re-resolves onto an alternat
     dual_relay_line line;
 
     // The caller crosses only via relay-1; the responder can reach the caller via BOTH relays.
-    line.caller.ingest_peer_report(line.id_r1, reach_report(line.id_server));
-    line.server.ingest_peer_report(line.id_r1, reach_report(line.id_caller, /*seq=*/1));
-    line.server.ingest_peer_report(line.id_r2, reach_report(line.id_caller, /*seq=*/1));
+    line.caller.awareness().ingest_report(line.id_r1, reach_report(line.id_server));
+    line.server.awareness().ingest_report(line.id_r1, reach_report(line.id_caller, /*seq=*/1));
+    line.server.awareness().ingest_report(line.id_r2, reach_report(line.id_caller, /*seq=*/1));
     line.drive();
 
     // A responder that defers its reply so the return route can change between request and reply.
@@ -127,7 +127,7 @@ TEST_CASE("forward_reply_reresolve: a relayed reply re-resolves onto an alternat
 
     // Retire relay-1's route back to the caller (relay-1's withdrawal, or its death propagated as one):
     // the responder's only remaining return candidate is via relay-2.
-    line.server.ingest_peer_report(line.id_r1, reach_report(line.id_caller, /*seq=*/2, wire::k_peer_report_withdrawal_flag));
+    line.server.awareness().ingest_report(line.id_r1, reach_report(line.id_caller, /*seq=*/2, wire::k_peer_report_withdrawal_flag));
     line.drive();
 
     // Emit the deferred reply: route_select at the responder now yields the relay-2 candidate, and the
@@ -139,7 +139,7 @@ TEST_CASE("forward_reply_reresolve: a relayed reply re-resolves onto an alternat
     REQUIRE(status.has_value());
     REQUIRE(*status == rpc_status::success);
     REQUIRE(response == "pong");
-    REQUIRE(line.server.forward_rpc_dropped_count() == 0);
+    REQUIRE(line.server.awareness().sequencer().dropped() == 0);
     REQUIRE(line.relay1.procedures().outstanding() == 0);
     REQUIRE(line.relay2.procedures().outstanding() == 0);
 }
@@ -150,7 +150,7 @@ TEST_CASE("forward_reply_reresolve: a relayed reply with no live route back fail
 
     // The caller reaches the responder via the relay, but the responder is given NO return candidate for
     // the caller — its reply route_selects over an empty candidate span.
-    line.caller.ingest_peer_report(line.id_relay, reach_report(line.id_server));
+    line.caller.awareness().ingest_report(line.id_relay, reach_report(line.id_server));
     line.drive();
 
     bool served = false;
@@ -166,7 +166,7 @@ TEST_CASE("forward_reply_reresolve: a relayed reply with no live route back fail
     line.drive();
 
     REQUIRE(served);                                       // the request transited the relay
-    REQUIRE(line.server.forward_rpc_dropped_count() == 1); // the reply dropped over empty candidates
+    REQUIRE(line.server.awareness().sequencer().dropped() == 1); // the reply dropped over empty candidates
     REQUIRE_FALSE(status);                                 // no reply, no route manufactured
     REQUIRE(line.relay.procedures().outstanding() == 0);   // the relay held no correlation
 

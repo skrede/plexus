@@ -45,7 +45,7 @@ int appeared_for(const recording_graph_observer &obs, const node_id &who)
 bool direct_has(const engine &eng, const node_id &id)
 {
     bool found = false;
-    eng.known().for_each([&](const node_id &seen, const plexus::io::endpoint &) { found = found || seen == id; });
+    eng.awareness().routes().peers().for_each([&](const node_id &seen, const plexus::io::endpoint &) { found = found || seen == id; });
     return found;
 }
 
@@ -67,13 +67,13 @@ struct fixture
 
     void ingest(const wire::peer_report &pr)
     {
-        node.eng.ingest_peer_report(reporter, pr);
+        node.eng.awareness().ingest_report(reporter, pr);
         node.drain();
     }
 
     std::size_t candidate_count(const node_id &id) const
     {
-        return node.eng.known().candidates(id).size();
+        return node.eng.awareness().routes().peers().candidates(id).size();
     }
 };
 
@@ -85,7 +85,7 @@ TEST_CASE("peer_report admission: a valid in-universe report admits a via-only r
     f.ingest(make_report(f.origin, plexus::discovery::k_default_universe, 1, 1));
 
     REQUIRE(f.candidate_count(f.origin) == 1);
-    const auto cand = f.node.eng.known().candidates(f.origin)[0];
+    const auto cand = f.node.eng.awareness().routes().peers().candidates(f.origin)[0];
     REQUIRE_FALSE(cand.is_direct());
     REQUIRE(cand.reach.via == f.reporter);
     REQUIRE(cand.origin.how == plexus::graph::observation::reported);

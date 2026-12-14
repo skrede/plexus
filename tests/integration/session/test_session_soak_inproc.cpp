@@ -41,7 +41,7 @@ template<typename Engine>
 std::size_t known_rows(const Engine &e)
 {
     std::size_t n = 0;
-    e.known().for_each_candidate([&n](const auto &...) { ++n; });
+    e.awareness().routes().peers().for_each_candidate([&n](const auto &...) { ++n; });
     return n;
 }
 
@@ -49,7 +49,7 @@ template<typename Engine>
 std::size_t topic_records(const Engine &e)
 {
     std::size_t n = 0;
-    e.topic_table().for_each([&n](const auto &) { ++n; });
+    e.awareness().routes().topics().for_each([&n](const auto &) { ++n; });
     return n;
 }
 
@@ -65,8 +65,8 @@ witnesses sample(soak_net &net)
                      topic_records(net.a),
                      topic_records(net.b),
                      demands,
-                     net.a.reported_origin_count(),
-                     net.b.reported_origin_count()};
+                     net.a.awareness().relay().reported_count(),
+                     net.b.awareness().relay().reported_count()};
 }
 
 std::string describe(const witnesses &w)

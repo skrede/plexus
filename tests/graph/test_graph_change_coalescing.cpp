@@ -33,7 +33,7 @@ struct nesting_graph_observer final : public plexus::io::observer
         if(emitted_at >= 0)
             return;
         emitted_at = static_cast<std::int32_t>(deltas.size());
-        eng.note_local_topic("topic/nested", "", std::nullopt, topic_role::publisher);
+        eng.awareness().note_local_topic("topic/nested", "", std::nullopt, topic_role::publisher);
     }
 
     bool observes_graph() const override
@@ -57,8 +57,8 @@ TEST_CASE("graph change coalescing: a burst of distinct mutations before one dra
     const auto before = net.eng.observation().graph().generation();
     net.eng.note_peer(make_id(0xB2), ep_for("node-b"));
     net.eng.note_peer(make_id(0xC3), ep_for("node-c"));
-    net.eng.note_local_topic("topic/a", "", std::nullopt, topic_role::publisher);
-    net.eng.note_local_topic("topic/b", "", std::nullopt, topic_role::publisher);
+    net.eng.awareness().note_local_topic("topic/a", "", std::nullopt, topic_role::publisher);
+    net.eng.awareness().note_local_topic("topic/b", "", std::nullopt, topic_role::publisher);
     net.drain();
 
     REQUIRE(rec.changed_fires == 1);
@@ -94,7 +94,7 @@ TEST_CASE("graph change coalescing: an idempotent re-announce and duplicate decl
     net.eng.add_observer(rec);
 
     net.eng.note_peer(make_id(0xB2), ep_for("node-b"));
-    net.eng.note_local_topic("topic/a", "pkg/T", 1u, topic_role::publisher);
+    net.eng.awareness().note_local_topic("topic/a", "pkg/T", 1u, topic_role::publisher);
     net.drain();
     REQUIRE(rec.changed_fires == 1);
     const auto settled = net.eng.observation().graph().generation();
@@ -102,7 +102,7 @@ TEST_CASE("graph change coalescing: an idempotent re-announce and duplicate decl
     // Re-announce the SAME (id, endpoint) and re-declare the SAME (topic, role, type): nothing
     // changes, so no coarse edge fires and the generation does not move (the idempotent no-fire case).
     net.eng.note_peer(make_id(0xB2), ep_for("node-b"));
-    net.eng.note_local_topic("topic/a", "pkg/T", 1u, topic_role::publisher);
+    net.eng.awareness().note_local_topic("topic/a", "pkg/T", 1u, topic_role::publisher);
     net.drain();
     REQUIRE(rec.changed_fires == 1);
     REQUIRE(net.eng.observation().graph().generation() == settled);
@@ -127,11 +127,11 @@ TEST_CASE("graph change coalescing: each coalescing edge class fires the coarse 
     };
 
     step([&] { net.eng.note_peer(make_id(0xB2), ep_for("node-b")); });                            // participant add
-    step([&] { net.eng.note_local_topic("topic/a", "", std::nullopt, topic_role::publisher); });  // topic add
-    step([&] { net.eng.note_local_topic("topic/a", "", std::nullopt, topic_role::subscriber); }); // pub/sub count change
-    step([&] { net.eng.note_local_topic("topic/a", "pkg/T", 1u, topic_role::publisher); });       // type absent->known
+    step([&] { net.eng.awareness().note_local_topic("topic/a", "", std::nullopt, topic_role::publisher); });  // topic add
+    step([&] { net.eng.awareness().note_local_topic("topic/a", "", std::nullopt, topic_role::subscriber); }); // pub/sub count change
+    step([&] { net.eng.awareness().note_local_topic("topic/a", "pkg/T", 1u, topic_role::publisher); });       // type absent->known
     step([&] { net.eng.note_peer(make_id(0xB2), ep_for("node-b2")); });                           // reachability change
-    step([&] { net.eng.forget_local_topic("topic/a", topic_role::subscriber); });                 // topic remove
+    step([&] { net.eng.awareness().forget_local_topic("topic/a", topic_role::subscriber); });                 // topic remove
     step([&] { net.eng.forget(make_id(0xB2)); });                                                 // participant remove
 }
 
@@ -143,7 +143,7 @@ TEST_CASE("graph change coalescing: a delta emitted from inside on_graph_delta i
     nesting_graph_observer rec{net.eng};
     net.eng.add_observer(rec);
 
-    net.eng.note_local_topic("topic/a", "", std::nullopt, topic_role::publisher);
+    net.eng.awareness().note_local_topic("topic/a", "", std::nullopt, topic_role::publisher);
     net.drain();
 
     REQUIRE(rec.emitted_at == 1);

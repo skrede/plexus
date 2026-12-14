@@ -63,7 +63,7 @@ TEST_CASE("participants surfaces a reported peer as relayed beside an unblended 
     const auto ep_relay  = make_ep("host-a:5000");
     plexus::testing::inspect(node).engine().note_peer(id_direct, ep_direct);
     plexus::testing::inspect(node).engine().note_peer(id_relay, ep_relay);
-    plexus::testing::inspect(node).engine().ingest_peer_report(id_relay, reported_origin(id_origin, "sensor/temp", "Temp"));
+    plexus::testing::inspect(node).engine().awareness().ingest_report(id_relay, reported_origin(id_origin, "sensor/temp", "Temp"));
 
     std::array<plexus::graph::participant_record, 8> buffer{};
     const auto result = node.participants(buffer);
@@ -103,7 +103,7 @@ TEST_CASE("topics folds a reported origin's topics-with-types under the origin's
     const auto id_relay  = make_id(0x0A);
     const auto id_origin = make_id(0x0C);
     plexus::testing::inspect(node).engine().note_peer(id_relay, make_ep("host-a:5000"));
-    plexus::testing::inspect(node).engine().ingest_peer_report(id_relay, reported_origin(id_origin, "sensor/temp", "Temp"));
+    plexus::testing::inspect(node).engine().awareness().ingest_report(id_relay, reported_origin(id_origin, "sensor/temp", "Temp"));
 
     std::array<plexus::graph::topic_record, 8> buffer{};
     const auto result = node.topics(buffer);

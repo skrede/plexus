@@ -26,25 +26,17 @@
 #include "plexus/policy.h"
 #include "plexus/node_id.h"
 
-#include "plexus/detail/inspection_key.h"
-
-#include "plexus/graph/graph_change.h"
-#include "plexus/graph/topic_record.h"
-#include "plexus/graph/topic_type_table.h"
+#include "plexus/graph/std_map_topic_storage.h"
 #include "plexus/graph/vector_graph_change_log.h"
 
 #include "plexus/io/detail/peer_links.h"
-#include "plexus/io/detail/relay_role.h"
 #include "plexus/io/detail/pending_ops.h"
-#include "plexus/io/detail/route_table.h"
-#include "plexus/io/detail/report_intake.h"
 #include "plexus/io/detail/forward_splice.h"
+#include "plexus/io/detail/peer_awareness.h"
 #include "plexus/io/detail/upgrade_bridge.h"
 #include "plexus/io/detail/awareness_sweep.h"
 #include "plexus/io/detail/engine_sessions.h"
-#include "plexus/io/detail/null_relay_role.h"
 #include "plexus/io/detail/session_edge_fan.h"
-#include "plexus/io/detail/forward_sequencer.h"
 #include "plexus/io/detail/engine_observation.h"
 
 #include "plexus/log/logger.h"
@@ -58,7 +50,6 @@
 #include <cstdint>
 #include <optional>
 #include <string_view>
-#include <type_traits>
 
 namespace plexus::io {
 
@@ -78,11 +69,11 @@ class routing_engine
 {
     using observation_type = detail::engine_observation<Policy, GraphChangeLog, typename LivelinessStorage::arbiter>;
     using sessions_type    = detail::engine_sessions<Policy, Transport, Clock>;
+    using awareness_type   = detail::peer_awareness<Policy, Clock, PeerStorage, TopicStorage, typename sessions_type::registry_type, observation_type, PeerReportEmitter, ForwardSplice>;
     using graph_hub_type   = typename observation_type::graph_hub_type;
-    using links_type       = detail::peer_links<Policy, Transport, peer_session_registry<Policy, Transport, Clock>, detail::route_table<PeerStorage, TopicStorage>>;
-    using relay_type       = std::conditional_t<
-            std::is_same_v<PeerReportEmitter, null_peer_report_emitter> && std::is_same_v<ForwardSplice, null_forward_splice>, detail::null_relay_role,
-            detail::relay_role<Policy, peer_session_registry<Policy, Transport, Clock>, detail::route_table<PeerStorage, TopicStorage>, PeerReportEmitter, ForwardSplice>>;
+    using routes_type      = typename awareness_type::routes_type;
+    using links_type       = detail::peer_links<Policy, Transport, typename sessions_type::registry_type, routes_type>;
+    using relay_type       = typename awareness_type::relay_type;
 
 public:
     using policy_type              = Policy;
@@ -99,28 +90,22 @@ public:
                    std::uint64_t redial_seed, log::logger &logger, bool dial_eagerly = false, std::size_t global_default = io::global_default_max_message_bytes,
                    io::liveliness_options live = {}, io::route_options routes = {}, const io::report_options &report = {}, const io::forward_options &forward = {},
                    const io::subscribe_retry_options &subscribe_retry = {})
-            : m_route_options(routes)
-            , m_report(io::make_report_ctx(report))
-            , m_ops()
+            : m_ops()
             , m_observation(executor, m_ops, live)
             , m_messages(logger, global_default)
             , m_procedures(executor, handshake_timeout, logger)
             , m_sessions(transport, executor, fsm_cfg, handshake_timeout, m_messages, m_procedures, redial, redial_seed, logger, routes.usage == route_usage::never, subscribe_retry,
                          m_observation)
-            , m_routes(m_report)
-            , m_links(transport, m_sessions.registry(), m_routes, m_sessions.sinks(), m_messages, dial_eagerly)
-            , m_sequencer(*this, m_sessions.build())
-            , m_report_intake(m_routes, m_messages, m_sessions.directory(), m_observation.graph(), m_report, m_route_options, m_sessions.build().fsm_cfg.self_id)
-            , m_relay(m_messages, m_sessions.registry(), m_routes, m_report, m_ops, m_sessions.build().fsm_cfg.self_id, io::make_forward_ctx(forward))
+            , m_awareness(*this, routes, report, forward, m_messages, m_sessions, m_observation, m_ops)
+            , m_links(transport, m_sessions.registry(), m_awareness.routes(), m_sessions.sinks(), m_messages, dial_eagerly)
             , m_monitor(executor)
             , m_coordinator(m_sessions.directory())
-            , m_session_edge_fan(m_monitor, m_coordinator, m_observation.arbiter(), m_observation.announcer(), m_relay, m_routes, m_sessions.build(), m_sessions.directory(),
-                                 m_report_intake, m_observation.graph())
-            , m_upgrade(executor, m_ops, m_coordinator, m_messages, m_sessions.directory(), m_relay)
-            , m_awareness_sweep(m_sessions.registry(), m_relay, m_routes, m_observation.arbiter(), m_monitor, m_observation.graph(), live, m_sessions.build(), m_observation.fanout())
+            , m_session_edge_fan(m_monitor, m_coordinator, m_observation.arbiter(), m_observation.announcer(), m_awareness.relay(), m_awareness.routes(), m_sessions.build(),
+                                 m_sessions.directory(), m_awareness.report_intake(), m_observation.graph())
+            , m_upgrade(executor, m_ops, m_coordinator, m_messages, m_sessions.directory(), m_awareness.relay())
+            , m_awareness_sweep(m_sessions.registry(), m_awareness.relay(), m_awareness.routes(), m_observation.arbiter(), m_monitor, m_observation.graph(), live, m_sessions.build(),
+                                m_observation.fanout())
     {
-        m_messages.intake().set_options(forward);
-        m_messages.intake().set_consume(routes.usage != route_usage::never);
     }
 
     ~routing_engine()
@@ -190,33 +175,13 @@ public:
 
     void note_peer(const node_id &id, const endpoint &ep, std::uint64_t now)
     {
-        const bool changed = m_routes.peers().note_peer(id, ep, now);
-        // A refused card leaves no arbiter row: the table's expiry never sees it, so nothing would clear it.
-        if(m_routes.peers().contains(id))
-            m_observation.arbiter().note_awareness(id, now);
-        m_observation.graph().bump(changed, id, graph::change_kind::appeared);
+        m_awareness.note_peer(id, ep, now);
         m_links.reach_if_eager(id);
     }
 
-    // A goodbye withdraws the suggestion a reach gates on, so a reconnect the peer's teardown armed is canceled rather
-    // than left to resurrect it. An established session ends on its own teardown; one awaiting its redial ends here.
     void forget(const node_id &id)
     {
-        m_routes.release_all_reporter_load(id);
-        const bool changed = m_routes.peers().forget(id);
-        m_sessions.registry().deny_redial(id);
-        m_messages.intake().dedup().reset_origin(id);
-        m_relay.withdraw(id);
-        m_relay.clear_decline(id);
-        m_routes.forget_reported(id);
-        m_observation.graph().bump(changed, id, graph::change_kind::disappeared);
-        // After the bump, so observers see the disappearance before the lost edge, as an expiry orders them.
-        m_observation.arbiter().withdraw_awareness(id, detail::aging_now<Clock>());
-    }
-
-    void ingest_peer_report(const node_id &reporter, const wire::peer_report &pr)
-    {
-        m_report_intake.ingest(m_sessions.build().fsm_cfg.self_id, reporter, pr);
+        m_awareness.forget(id, m_sessions.registry());
     }
 
     void subscribe(const node_id &id, std::string_view fqn, locality reach_mask = locality::any, reliability_requirement require = reliability_requirement::any)
@@ -227,9 +192,7 @@ public:
     void subscribe(const node_id &id, std::string_view fqn, const subscriber_qos &qos, locality reach_mask = locality::any,
                    reliability_requirement require = reliability_requirement::any, std::optional<std::uint64_t> type_id = std::nullopt, std::string_view type_name = {})
     {
-        if(!demand_in_scope(id, reach_mask))
-            return;
-        if(!reliability_in_scope(id, require))
+        if(!m_awareness.admits(id, reach_mask, require))
             return;
         m_links.reach_peer(id);
 
@@ -258,69 +221,11 @@ public:
             session->unsubscribe(fqn);
     }
 
-    // Under the identity the handshake asserts, so every count, enumeration and by-participant view, a polytype
-    // disagreement included, answers for the whole graph. No wire verb rides this: peers learn it from declare/subscribe.
-    void note_local_topic(std::string_view fqn, std::string_view type_name, std::optional<std::uint64_t> type_id, graph::topic_role role)
-    {
-        const bool changed = m_routes.topics().upsert(graph::topic_edge{m_sessions.build().fsm_cfg.self_id, fqn, type_name, type_id, role}).changed;
-        m_observation.graph().bump(changed, m_sessions.build().fsm_cfg.self_id, graph::change_kind::appeared);
-    }
-
-    void forget_local_topic(std::string_view fqn, graph::topic_role role)
-    {
-        const bool changed = m_routes.topics().remove_edge(m_sessions.build().fsm_cfg.self_id, fqn, role);
-        m_observation.graph().bump(changed, m_sessions.build().fsm_cfg.self_id, graph::change_kind::disappeared);
-    }
-
-    const basic_known_peers<PeerStorage> &known() const noexcept
-    {
-        return m_routes.peers();
-    }
-
-    const graph::basic_topic_type_table<TopicStorage> &topic_table() const noexcept
-    {
-        return m_routes.topics();
-    }
-
-    io::route_options route_opts() const noexcept
-    {
-        return m_route_options;
-    }
-
     // Re-points the route-usage knob at runtime: the local relayed-use gate and the decline posture every session stamps.
     void set_route_usage(route_usage usage)
     {
-        m_route_options.usage = usage;
-        const bool declines   = usage == route_usage::never;
-        m_messages.intake().set_consume(!declines);
-        m_sessions.set_declines_relay(declines);
-    }
-
-    std::size_t reported_origin_count() const noexcept
-    {
-        return m_relay.reported_count();
-    }
-
-    std::size_t reported_dropped_count() const noexcept
-    {
-        return m_routes.dropped();
-    }
-
-    bool reports_origin(const node_id &origin) const noexcept
-    {
-        return m_relay.reports(origin);
-    }
-
-    // Whether a peer has asserted its cooperative decline posture — the relay skips offering it any
-    // relayed path. Always false on a non-relay node's null twin.
-    bool peer_declines(const node_id &peer) const noexcept
-    {
-        return m_relay.declines(peer);
-    }
-
-    std::size_t forward_rpc_dropped_count() const noexcept
-    {
-        return m_sequencer.dropped();
+        m_awareness.set_usage(usage);
+        m_sessions.set_declines_relay(usage == route_usage::never);
     }
 
     // How often a same-host lane was declined, demoted or lost, indexed by fallback_reason.
@@ -354,6 +259,16 @@ public:
         return m_sessions;
     }
 
+    awareness_type &awareness() noexcept
+    {
+        return m_awareness;
+    }
+
+    const awareness_type &awareness() const noexcept
+    {
+        return m_awareness;
+    }
+
     upgrade_coordinator<typename registry_type::directory_type, channel_type> &coordinator() noexcept
     {
         return m_coordinator;
@@ -370,55 +285,19 @@ public:
         return m_observation.capture();
     }
 
-    relay_type &relay(plexus::detail::inspection_key) noexcept
-    {
-        return m_relay;
-    }
-
-    const relay_type &relay(plexus::detail::inspection_key) const noexcept
-    {
-        return m_relay;
-    }
-
 private:
-    io::route_options m_route_options;
-    io::report_universe_ctx m_report;
     io::detail::pending_ops m_ops;
     observation_type m_observation;
     message_forwarder<Policy> m_messages;
     procedure_forwarder<Policy> m_procedures;
     sessions_type m_sessions;
-    detail::route_table<PeerStorage, TopicStorage> m_routes;
+    awareness_type m_awareness;
     links_type m_links;
-    detail::forward_sequencer m_sequencer;
-    detail::report_intake<Clock, detail::route_table<PeerStorage, TopicStorage>, typename registry_type::directory_type, graph_hub_type> m_report_intake;
-    PLEXUS_NO_UNIQUE_ADDRESS relay_type m_relay;
     liveliness_monitor<Policy, Clock, typename LivelinessStorage::monitor> m_monitor;
     upgrade_coordinator<typename registry_type::directory_type, channel_type> m_coordinator;
-    detail::session_edge_fan<Policy, Clock, LivelinessStorage, typename registry_type::directory_type, detail::route_table<PeerStorage, TopicStorage>, graph_hub_type, relay_type>
-            m_session_edge_fan;
+    detail::session_edge_fan<Policy, Clock, LivelinessStorage, typename registry_type::directory_type, routes_type, graph_hub_type, relay_type> m_session_edge_fan;
     detail::upgrade_bridge<Policy, typename registry_type::directory_type> m_upgrade;
-    detail::awareness_sweep<Policy, Clock, LivelinessStorage, registry_type, detail::route_table<PeerStorage, TopicStorage>, graph_hub_type, relay_type> m_awareness_sweep;
-
-    bool demand_in_scope(const node_id &id, locality reach_mask) const
-    {
-        if(reach_mask == locality::any)
-            return true;
-        auto ep = m_routes.peers().lookup(id);
-        if(!ep)
-            return false;
-        return any_set(reach_mask, tier_of(ep->scheme));
-    }
-
-    bool reliability_in_scope(const node_id &id, reliability_requirement require) const
-    {
-        if(require == reliability_requirement::any)
-            return true;
-        auto ep = m_routes.peers().lookup(id);
-        if(!ep)
-            return false;
-        return scheme_is_reliable(ep->scheme);
-    }
+    detail::awareness_sweep<Policy, Clock, LivelinessStorage, registry_type, routes_type, graph_hub_type, relay_type> m_awareness_sweep;
 };
 
 }

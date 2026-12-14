@@ -26,8 +26,8 @@ TEST_CASE("forward_reqres: relayed req/res transits end-to-end through a statele
     // ingests from the relay's report.
     REQUIRE_FALSE(line.caller.sessions().directory().is_connected(line.id_server));
     REQUIRE_FALSE(line.server.sessions().directory().is_connected(line.id_caller));
-    line.caller.ingest_peer_report(line.id_relay, reach_report(line.id_server));
-    line.server.ingest_peer_report(line.id_relay, reach_report(line.id_caller));
+    line.caller.awareness().ingest_report(line.id_relay, reach_report(line.id_server));
+    line.server.awareness().ingest_report(line.id_relay, reach_report(line.id_caller));
     line.drive();
 
     // A responder that echoes its param back to the caller, proving the reply bytes transit the relay.
@@ -59,6 +59,6 @@ TEST_CASE("forward_reqres: relayed req/res transits end-to-end through a statele
     REQUIRE_FALSE(line.server.sessions().directory().is_connected(line.id_caller));
     // The relay never correlated the exchange — its procedure table stayed empty (stateless reply path).
     REQUIRE(line.relay.procedures().outstanding() == 0);
-    REQUIRE(line.caller.forward_rpc_dropped_count() == 0);
-    REQUIRE(line.server.forward_rpc_dropped_count() == 0);
+    REQUIRE(line.caller.awareness().sequencer().dropped() == 0);
+    REQUIRE(line.server.awareness().sequencer().dropped() == 0);
 }

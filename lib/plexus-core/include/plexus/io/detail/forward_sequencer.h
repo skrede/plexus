@@ -49,8 +49,8 @@ public:
     {
         using session_type = typename Engine::session_type;
 
-        const auto cands      = e.known().candidates(destination);
-        const std::size_t idx = route_select(cands, e.route_opts().usage);
+        const auto cands      = e.awareness().routes().peers().candidates(destination);
+        const std::size_t idx = route_select(cands, e.awareness().route_options().usage);
         if(idx == route_select_npos)
         {
             if(session_type *direct = e.sessions().directory().session_by_identity(destination))
@@ -102,7 +102,7 @@ private:
     template<typename Engine>
     static typename Engine::session_type *session_for(Engine &e, std::span<const route_candidate> cands, std::size_t idx, const node_id &destination)
     {
-        if(e.route_opts().usage == route_usage::allow_relayed)
+        if(e.awareness().route_options().usage == route_usage::allow_relayed)
             return best_live_session(e, cands, destination);
         const route_candidate &c = cands[idx];
         if(!c.is_direct() && !c.reach.via)

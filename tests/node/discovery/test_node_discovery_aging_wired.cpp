@@ -11,17 +11,17 @@ TEST_CASE("node_discovery_aging: a peer that stops announcing ages out of the no
 
     // The announcer's card lands in the observer's awareness (the discovery-to-known() feed).
     p.observer.note_peer(announcer_id, ep, clock_now_ns());
-    REQUIRE(p.observer.known().contains(announcer_id));
+    REQUIRE(p.observer.awareness().routes().peers().contains(announcer_id));
 
     // It keeps re-announcing for a while: it stays known across the span.
     for(int i = 0; i < 5; ++i)
     {
         p.advance(k_ttl / 2);
         p.observer.note_peer(announcer_id, ep, clock_now_ns());
-        REQUIRE(p.observer.known().contains(announcer_id));
+        REQUIRE(p.observer.awareness().routes().peers().contains(announcer_id));
     }
 
     // Now it goes silent (no re-announce, no session/heartbeat): aged out within the TTL.
     p.advance(k_ttl + k_tick_granularity);
-    REQUIRE_FALSE(p.observer.known().contains(announcer_id));
+    REQUIRE_FALSE(p.observer.awareness().routes().peers().contains(announcer_id));
 }

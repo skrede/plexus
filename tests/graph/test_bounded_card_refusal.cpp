@@ -21,9 +21,9 @@ TEST_CASE("bounded engine: a ninth announced card is dropped and counted while t
     node.drain();
 
     REQUIRE(tallied_storage::tally == before + 1);
-    REQUIRE_FALSE(node.eng.known().contains(make_id(9)));
+    REQUIRE_FALSE(node.eng.awareness().routes().peers().contains(make_id(9)));
     for(std::uint8_t i = 1; i <= 8; ++i)
-        REQUIRE(node.eng.known().dial_target(make_id(i)) == ep_for("peer"));
+        REQUIRE(node.eng.awareness().routes().peers().dial_target(make_id(i)) == ep_for("peer"));
 }
 
 TEST_CASE("bounded engine with a fixed liveliness arbiter of 8: a ninth announced card is refused and counted, not tracked", "[graph][bounded]")
@@ -38,8 +38,8 @@ TEST_CASE("bounded engine with a fixed liveliness arbiter of 8: a ninth announce
     tick(node);
 
     REQUIRE(tallied_storage::tally == before + 1);
-    REQUIRE_FALSE(node.eng.known().contains(make_id(9)));
-    REQUIRE(node.eng.known().dial_target(make_id(3)) == ep_for("peer"));
+    REQUIRE_FALSE(node.eng.awareness().routes().peers().contains(make_id(9)));
+    REQUIRE(node.eng.awareness().routes().peers().dial_target(make_id(3)) == ep_for("peer"));
 }
 
 TEST_CASE("bounded engine: a refused card raises no liveliness verdict, and the same card is tracked once the table admits it", "[graph][bounded]")
@@ -83,7 +83,7 @@ TEST_CASE("bounded engine with a fixed liveliness arbiter of 8: a goodbye frees 
     REQUIRE_NOTHROW(node.eng.note_peer(make_id(9), ep_for("ninth")));
     tick(node);
 
-    REQUIRE(node.eng.known().contains(make_id(9)));
+    REQUIRE(node.eng.awareness().routes().peers().contains(make_id(9)));
     REQUIRE(recorder.count(make_id(1), lost) == 1);
     REQUIRE(recorder.count(make_id(9), alive) == 1);
     node.eng.remove_observer(recorder);
@@ -105,7 +105,7 @@ TEST_CASE("bounded engine with a fixed liveliness arbiter of 8 under all_require
     REQUIRE_NOTHROW(node.eng.note_peer(make_id(9), ep_for("ninth")));
     tick(node);
 
-    REQUIRE(node.eng.known().contains(make_id(9)));
+    REQUIRE(node.eng.awareness().routes().peers().contains(make_id(9)));
     REQUIRE(recorder.count(make_id(9), alive) == 1);
     node.eng.remove_observer(recorder);
 }

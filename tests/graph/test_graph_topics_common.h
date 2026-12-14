@@ -86,7 +86,7 @@ struct edge_view
 inline std::vector<edge_view> edges_of(const inproc_node &node)
 {
     std::vector<edge_view> out;
-    plexus::testing::inspect(node).engine().topic_table().for_each(
+    plexus::testing::inspect(node).engine().awareness().routes().topics().for_each(
             [&](const topic_record &rec)
             {
                 edge_view e{rec.node, std::string{rec.fqn}, {}, rec.role};
@@ -107,7 +107,7 @@ inline const edge_view *find_edge(const std::vector<edge_view> &edges, std::stri
 inline bool holds_id(const inproc_node &node, const plexus::node_id &id)
 {
     bool found = false;
-    plexus::testing::inspect(node).engine().known().for_each([&](const plexus::node_id &known, const plexus::io::endpoint &) { found = found || known == id; });
+    plexus::testing::inspect(node).engine().awareness().routes().peers().for_each([&](const plexus::node_id &known, const plexus::io::endpoint &) { found = found || known == id; });
     return found;
 }
 

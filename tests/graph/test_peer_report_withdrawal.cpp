@@ -81,7 +81,7 @@ struct aging_node
 
     void ingest(const wire::peer_report &pr)
     {
-        eng.ingest_peer_report(reporter, pr);
+        eng.awareness().ingest_report(reporter, pr);
         ex.drain();
     }
 
@@ -93,13 +93,13 @@ struct aging_node
 
     std::size_t candidate_count(const node_id &id) const
     {
-        return eng.known().candidates(id).size();
+        return eng.awareness().routes().peers().candidates(id).size();
     }
 
     int origin_topic_edges() const
     {
         int n = 0;
-        eng.topic_table().for_each([&](const plexus::graph::topic_record &rec) { n += static_cast<int>(rec.node == origin); });
+        eng.awareness().routes().topics().for_each([&](const plexus::graph::topic_record &rec) { n += static_cast<int>(rec.node == origin); });
         return n;
     }
 };
@@ -188,7 +188,7 @@ TEST_CASE("peer_report withdrawal: a retired origin re-appears under the same no
     // The SAME origin id re-appears with the same reporter via — a reachability row returns, the
     // identity never churned — and a fresh appeared followed the retirement.
     REQUIRE(n.candidate_count(n.origin) == 1);
-    REQUIRE(n.eng.known().candidates(n.origin)[0].reach.via == n.reporter);
+    REQUIRE(n.eng.awareness().routes().peers().candidates(n.origin)[0].reach.via == n.reporter);
     int appeared_after = 0;
     for(std::size_t i = before; i < n.obs.deltas.size(); ++i)
         appeared_after += static_cast<int>(n.obs.deltas[i].who == n.origin && n.obs.deltas[i].kind == plexus::graph::change_kind::appeared);

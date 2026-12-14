@@ -58,9 +58,9 @@ TEST_CASE("dialed identity binding: a rejection keeps the peer's awareness and t
     net.drive();
     REQUIRE(rec.for_peer(stale).rejected == 1);
     CHECK(net.a.observation().graph().generation() == generation);
-    CHECK(net.a.known().contains(stale));
-    CHECK(net.a.known().lookup(stale) == net.ep_b);
-    CHECK(net.a.known().candidates(stale).size() == 1);
+    CHECK(net.a.awareness().routes().peers().contains(stale));
+    CHECK(net.a.awareness().routes().peers().lookup(stale) == net.ep_b);
+    CHECK(net.a.awareness().routes().peers().candidates(stale).size() == 1);
 }
 
 TEST_CASE("dialed identity binding: a rejection does not turn the peer's liveliness verdict lost", "[integration][dialed_identity]")

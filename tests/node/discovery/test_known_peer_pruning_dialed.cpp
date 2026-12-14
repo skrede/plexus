@@ -22,7 +22,7 @@ TEST_CASE("known peers: a peer that dialed in with no card still receives a late
     plexus::publisher<> p{b, "pruning/dialed"};
     b.dial({"inproc", "host-a:5000"});
     REQUIRE(run_until(h.ex, [&] { return h.a_sees_b(); }, 2s));
-    REQUIRE_FALSE(plexus::testing::inspect(h.a).engine().known().contains(h.id_b));
+    REQUIRE_FALSE(plexus::testing::inspect(h.a).engine().awareness().routes().peers().contains(h.id_b));
 
     std::size_t delivered = 0;
     plexus::subscriber<> s{h.a, "pruning/dialed", [&](std::span<const std::byte>) { ++delivered; }};

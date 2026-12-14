@@ -63,13 +63,13 @@ struct bounded_report_node
 
     void ingest(const node_id &rep, const wire::peer_report &pr)
     {
-        eng.ingest_peer_report(rep, pr);
+        eng.awareness().ingest_report(rep, pr);
         ex.drain();
     }
 
     std::size_t rows(const node_id &id) const
     {
-        return eng.known().candidates(id).size();
+        return eng.awareness().routes().peers().candidates(id).size();
     }
 };
 
@@ -90,7 +90,7 @@ TEST_CASE("peer_report flood: a reporter's origin flood is capped, a direct peer
         held += static_cast<std::size_t>(n.rows(make_id(static_cast<std::uint8_t>(0x10 + i))) != 0);
 
     REQUIRE(held == 4);                            // exactly the per-reporter ceiling
-    REQUIRE(n.eng.reported_dropped_count() == 46); // honest reject-and-count
+    REQUIRE(n.eng.awareness().routes().dropped() == 46); // honest reject-and-count
     REQUIRE(n.rows(direct) == 1);                  // the direct peer never yielded a row
 }
 
@@ -101,7 +101,7 @@ TEST_CASE("peer_report flood: a per-origin topic flood drops the whole report", 
 
     n.ingest(n.reporter, assert_report(origin, 1, 4)); // 4 > max_report_topics (3): dropped whole
     REQUIRE(n.rows(origin) == 0);
-    REQUIRE(n.eng.reported_dropped_count() == 1);
+    REQUIRE(n.eng.awareness().routes().dropped() == 1);
 
     n.ingest(n.reporter, assert_report(origin, 2, 3)); // at the ceiling: admitted
     REQUIRE(n.rows(origin) == 1);

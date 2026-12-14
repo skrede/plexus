@@ -103,7 +103,7 @@ TEST_CASE("node: the escape hatches return the live engine objects", "[node][esc
 
     // The engine is reachable for advanced peer-level work (a const-correct read).
     const auto &const_n = n;
-    REQUIRE(plexus::testing::inspect(const_n).engine().known().contains(make_id(0xCC)) == false);
+    REQUIRE(plexus::testing::inspect(const_n).engine().awareness().routes().peers().contains(make_id(0xCC)) == false);
     // executor() round-trips the borrowed executor by reference (same object).
     REQUIRE(&n.executor() == &h.ex);
 }

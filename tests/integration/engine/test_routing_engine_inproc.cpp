@@ -16,9 +16,9 @@ TEST_CASE("inproc routing: note_peer records awareness and dials NOTHING (awaren
         net.discovery.announce(net.a, net.id_b, net.ep_b);
         net.drive();
 
-        REQUIRE(net.a.known().contains(net.id_b));
-        REQUIRE(net.a.known().lookup(net.id_b).has_value());
-        REQUIRE(*net.a.known().lookup(net.id_b) == net.ep_b);
+        REQUIRE(net.a.awareness().routes().peers().contains(net.id_b));
+        REQUIRE(net.a.awareness().routes().peers().lookup(net.id_b).has_value());
+        REQUIRE(*net.a.awareness().routes().peers().lookup(net.id_b) == net.ep_b);
         REQUIRE(!net.a.sessions().directory().has_session(net.id_b)); // awareness opened no connection
         ++proven;
     }

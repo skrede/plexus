@@ -124,7 +124,7 @@ struct relay_downstream
 
     void ingest(std::uint16_t seq)
     {
-        d.ingest_peer_report(id_b, make_report(origin, seq));
+        d.awareness().ingest_report(id_b, make_report(origin, seq));
         ex.drain();
     }
 
@@ -141,7 +141,7 @@ struct relay_downstream
 
     reachability status() const
     {
-        for(const auto &c : d.known().candidates(origin))
+        for(const auto &c : d.awareness().routes().peers().candidates(origin))
             if(!c.is_direct() && c.reach.via == id_b)
                 return c.origin.reach_status;
         return reachability::reachable;
@@ -180,5 +180,5 @@ TEST_CASE("graph change payload: a returning relay flips an unreachable origin b
     REQUIRE(deltas_for(net.obs, net.origin, change_kind::reachable) == 1);
     REQUIRE(deltas_for(net.obs, net.origin, change_kind::appeared) == appeared_before); // no re-appear
     REQUIRE(deltas_for(net.obs, net.origin, change_kind::disappeared) == 0);            // never disappeared
-    REQUIRE(net.d.known().candidates(net.origin)[0].reach.via == net.id_b);             // same via, same node_id throughout
+    REQUIRE(net.d.awareness().routes().peers().candidates(net.origin)[0].reach.via == net.id_b);             // same via, same node_id throughout
 }

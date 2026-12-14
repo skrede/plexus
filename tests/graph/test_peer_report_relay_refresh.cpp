@@ -89,13 +89,13 @@ struct relay_net
 
     std::size_t downstream_sees_origin() const
     {
-        return d.known().candidates(id_o).size();
+        return d.awareness().routes().peers().candidates(id_o).size();
     }
 
     // The reachability the downstream's only (via-relay) row for O currently carries.
     plexus::graph::reachability origin_reach_status() const
     {
-        for(const auto &c : d.known().candidates(id_o))
+        for(const auto &c : d.awareness().routes().peers().candidates(id_o))
             if(!c.is_direct() && c.reach.via == id_r)
                 return c.origin.reach_status;
         return plexus::graph::reachability::reachable;

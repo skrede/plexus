@@ -45,7 +45,7 @@ plexus::node_id make_id(std::uint8_t seed)
 std::uint32_t known_count(const engine_type &engine)
 {
     std::uint32_t count = 0;
-    engine.known().for_each([&](const plexus::node_id &, const plexus::io::endpoint &) { ++count; });
+    engine.awareness().routes().peers().for_each([&](const plexus::node_id &, const plexus::io::endpoint &) { ++count; });
     return count;
 }
 

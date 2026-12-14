@@ -65,9 +65,9 @@ struct feeding_graph_observer final : public plexus::io::observer
     void toggle()
     {
         if(declared)
-            eng.forget_local_topic("topic/loop", topic_role::publisher);
+            eng.awareness().forget_local_topic("topic/loop", topic_role::publisher);
         else
-            eng.note_local_topic("topic/loop", "", std::nullopt, topic_role::publisher);
+            eng.awareness().note_local_topic("topic/loop", "", std::nullopt, topic_role::publisher);
         declared = !declared;
         appended.push_back(eng.observation().graph().generation());
     }

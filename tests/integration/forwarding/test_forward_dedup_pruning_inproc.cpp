@@ -140,7 +140,7 @@ TEST_CASE("forward dedup: an origin that ages out and returns through the same r
 
     line.stop(line.pub);
     line.run_for(k_aged);
-    REQUIRE_FALSE(line.sub.known().contains(line.id_pub));
+    REQUIRE_FALSE(line.sub.awareness().routes().peers().contains(line.id_pub));
 
     line.start_pub();
     line.publish(1);
@@ -188,7 +188,7 @@ TEST_CASE("forward dedup: an origin that ages out leaves no window behind", "[in
     SECTION("by aging out")
     {
         line.run_for(k_aged);
-        REQUIRE_FALSE(line.sub.known().contains(line.id_pub));
+        REQUIRE_FALSE(line.sub.awareness().routes().peers().contains(line.id_pub));
     }
     SECTION("by a forget")
     {

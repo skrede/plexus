@@ -81,7 +81,7 @@ TEST_CASE("awareness withdrawal order: an awareness expiry posts the disappearan
     manual_clock::advance(k_ttl);
     tick(node);
 
-    REQUIRE_FALSE(node.eng.known().contains(make_id(1)));
+    REQUIRE_FALSE(node.eng.awareness().routes().peers().contains(make_id(1)));
     REQUIRE(recorder.order == std::vector<seen>{seen::graph_changed, seen::lost_edge});
     node.eng.remove_observer(recorder);
 }

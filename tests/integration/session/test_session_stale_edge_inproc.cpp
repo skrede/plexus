@@ -115,11 +115,11 @@ TEST_CASE("session stale: a request issued after the teardown is answered withou
     recording_observer rec;
     net.a.add_observer(rec);
     tear_down_b(net, rec);
-    const std::size_t dropped = net.a.forward_rpc_dropped_count();
+    const std::size_t dropped = net.a.awareness().sequencer().dropped();
     std::optional<plexus::wire::rpc_status> status;
     net.a.call(net.id_b, k_procedure, {}, [&status](plexus::wire::rpc_status st, std::span<const std::byte>) { status = st; }, std::chrono::milliseconds(200));
     net.ex.drain();
-    CHECK(net.a.forward_rpc_dropped_count() == dropped + 1);
+    CHECK(net.a.awareness().sequencer().dropped() == dropped + 1);
     net.tick_until([&] { return status.has_value(); }, miss_window());
     REQUIRE(status.has_value());
     CHECK(*status != plexus::wire::rpc_status::success);

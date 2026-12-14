@@ -70,7 +70,7 @@ public:
     template<typename Fn>
     void for_each_demand_target(Fn &&fn) const
     {
-        const auto &known = m_engine.known();
+        const auto &known = m_engine.awareness().routes().peers();
         known.for_each_candidate(
                 [&](const plexus::node_id &id, const auto &reach, const auto &)
                 {
