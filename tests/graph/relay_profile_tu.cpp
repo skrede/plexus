@@ -83,7 +83,8 @@ static_assert(std::is_same_v<decltype(std::declval<plexus::io::null_peer_report_
 // profiles carry the byte-identical forwarder type: the suppression machinery is no relay-only
 // structural member, it is inert-by-emptiness on a leaf that never reports an origin.
 static_assert(std::is_same_v<plexus::testing::engine_t<relay_node>::policy_type, plexus::testing::engine_t<plain_node>::policy_type>);
-static_assert(std::is_same_v<plexus::io::message_forwarder<plexus::testing::engine_t<relay_node>::policy_type>, plexus::io::message_forwarder<plexus::testing::engine_t<plain_node>::policy_type>>);
+static_assert(std::is_same_v<plexus::io::message_forwarder<plexus::testing::engine_t<relay_node>::policy_type>,
+                             plexus::io::message_forwarder<plexus::testing::engine_t<plain_node>::policy_type>>);
 
 }
 

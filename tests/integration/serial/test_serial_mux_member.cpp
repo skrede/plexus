@@ -38,7 +38,8 @@ static_assert(pasio::serial_transport::mux_tier == pio::transport_kind::remote,
 
 using relay_serial_node = plexus::node<plexus::relay<pasio::asio_policy>, pasio::serial_transport, pasio::asio_transport>;
 
-static_assert(std::is_same_v<plexus::testing::engine_t<relay_serial_node>::policy_type, plexus::muxify<pasio::asio_policy>>, "a two-transport relay node resolves its engine through the muxify policy path");
+static_assert(std::is_same_v<plexus::testing::engine_t<relay_serial_node>::policy_type, plexus::muxify<pasio::asio_policy>>,
+              "a two-transport relay node resolves its engine through the muxify policy path");
 
 TEST_CASE("a relay node composes a serial+tcp node from its borrowed leaves", "[integration][mux][node][serial]")
 {
