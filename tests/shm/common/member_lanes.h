@@ -47,6 +47,11 @@ struct member_lanes
         lanes.on_companion("peer", topic, io::companion_event::ready);
     }
 
+    member_lanes &upgrade() noexcept
+    {
+        return *this;
+    }
+
     coordinator_type &coordinator() noexcept
     {
         return lanes;
