@@ -93,7 +93,7 @@ void arm_upgrade_retry(Node &node)
 
 inline std::uint64_t transient_declines(const dialer_node &node)
 {
-    return node.same_host_fallbacks()[static_cast<std::size_t>(plexus::io::fallback_reason::transient)];
+    return node.statistics().same_host_fallbacks[static_cast<std::size_t>(plexus::io::fallback_reason::transient)];
 }
 
 // A lives on the heap so its owner can destroy it inside its own on_closed and AddressSanitizer sees any later use.

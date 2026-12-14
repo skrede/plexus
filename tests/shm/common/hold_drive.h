@@ -141,7 +141,7 @@ inline void settle_newcomer(hold_topology &t)
 
 inline std::uint64_t newcomer_fallbacks(hold_topology &t)
 {
-    const plexus::io::fallback_counts counts = read_on(t.newcomer.io, [&t] { return t.newcomer.node.same_host_fallbacks(); });
+    const plexus::io::fallback_counts counts = read_on(t.newcomer.io, [&t] { return t.newcomer.node.statistics().same_host_fallbacks; });
     return std::accumulate(counts.begin(), counts.end(), std::uint64_t{0});
 }
 

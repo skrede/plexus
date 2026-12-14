@@ -46,8 +46,8 @@ TEST_CASE("node_same_host_fallbacks a node with an shm member exposes its same-h
     id[0] = std::byte{0x5F};
     shm_node node{f.io, f.disc, id, f.shm, f.local, f.remote, plexus::node_options{}};
 
-    static_assert(std::is_same_v<decltype(node.same_host_fallbacks()), plexus::io::fallback_counts>);
-    const plexus::io::fallback_counts counts = node.same_host_fallbacks();
+    static_assert(std::is_same_v<decltype(node.statistics().same_host_fallbacks), plexus::io::fallback_counts>);
+    const plexus::io::fallback_counts counts = node.statistics().same_host_fallbacks;
     REQUIRE(counts == plexus::io::fallback_counts{});
     REQUIRE(counts.size() == plexus::io::k_fallback_reason_count);
 }

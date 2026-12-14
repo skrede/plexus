@@ -110,6 +110,6 @@ TEST_CASE("graph.topic_query: two publishers disagreeing on a topic's type stay 
         REQUIRE(buffer[i].types.count == 2);
         REQUIRE(names_of(buffer[i]) == sorted({k_imu_type_name, k_rival_type_name}));
     }
-    REQUIRE(n.b.topic_truncations() == 0);
-    REQUIRE(n.b.topics_dropped() == 0);
+    REQUIRE(n.b.statistics().topic_truncations == 0);
+    REQUIRE(n.b.statistics().topics_dropped == 0);
 }

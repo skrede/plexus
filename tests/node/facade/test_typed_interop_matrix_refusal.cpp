@@ -135,6 +135,6 @@ TEST_CASE("typed interop: a tag-equal carrier of a different C++ type is a count
     n.drive();
 
     REQUIRE(sample_calls == 0);                                                                  // the typed callback never ran
-    REQUIRE(n.a.object_dispatch_mismatch() == 1);                                                // the demux counted the misconfig
+    REQUIRE(n.a.statistics().object_dispatch_mismatch == 1);                                     // the demux counted the misconfig
     REQUIRE(plexus::testing::inspect(n.a).engine().sessions().directory().is_connected(n.id_b)); // no crash, no teardown
 }

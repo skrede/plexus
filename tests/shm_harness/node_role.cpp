@@ -84,7 +84,7 @@ void update_connected(Node &node, const node_args &args, node_slot &slot)
 template<typename Node>
 void report_fallbacks(const Node &node, node_slot &slot)
 {
-    const plexus::io::fallback_counts counts = node.same_host_fallbacks();
+    const plexus::io::fallback_counts counts = node.statistics().same_host_fallbacks;
     for(std::size_t reason = 0; reason < counts.size(); ++reason)
         slot.fallbacks[reason].store(static_cast<std::uint32_t>(counts[reason]), std::memory_order_release);
 }

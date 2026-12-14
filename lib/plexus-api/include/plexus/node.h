@@ -443,35 +443,6 @@ public:
         return topics_of(node, graph::topic_role::subscriber, out);
     }
 
-    // Topics whose type list is not the whole truth: a name clipped to its bound, or a distinct
-    // type past the per-topic cap. Edges refused outright for want of room.
-    std::size_t topic_truncations() const noexcept
-    {
-        affine("topic_truncations");
-        return m_engine.awareness().routes().topics().truncations();
-    }
-
-    std::size_t topics_dropped() const noexcept
-    {
-        affine("topics_dropped");
-        return m_engine.awareness().routes().topics().dropped();
-    }
-
-    // How often a same-host lane was declined, demoted or lost, indexed by io::fallback_reason; a declined or lost
-    // pair keeps the wire.
-    io::fallback_counts same_host_fallbacks() const noexcept
-    {
-        affine("same_host_fallbacks");
-        return m_engine.upgrade().coordinator().fallbacks();
-    }
-
-    // Object-lane deliveries dropped at the demux on a type-witness mismatch.
-    std::size_t object_dispatch_mismatch() const noexcept
-    {
-        affine("object_dispatch_mismatch");
-        return m_object_dispatch_mismatch;
-    }
-
     node_statistics statistics() const noexcept
     {
         affine("statistics");

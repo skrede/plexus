@@ -45,7 +45,7 @@ bool owns_ring(co_host_node &n, const std::string &fqn)
 
 std::uint64_t not_offered(const co_host_node &n)
 {
-    return n.node.same_host_fallbacks()[static_cast<std::size_t>(plexus::io::fallback_reason::not_offered)];
+    return n.node.statistics().same_host_fallbacks[static_cast<std::size_t>(plexus::io::fallback_reason::not_offered)];
 }
 
 // The publisher switches a subscriber to its ring only once it heard the ready and nothing is queued toward the
