@@ -75,6 +75,15 @@ add_test(NAME function_size_gate.unmeasurable_rejected
 set_tests_properties(function_size_gate.unmeasurable_rejected PROPERTIES
     PASS_REGULAR_EXPRESSION "1 unsuppressed function overage\\(s\\):[^/]*- [^ ]*/unmeasurable_fixture\\.h:9:22: warning: function 'brace_on_signature_line' exceeds [^\n]* -- not measurable from the source")
 
+# A wrapped template head belongs to the signature: an out-of-class definition counts from its 'template<' line.
+configure_file(screen/wrapped_head_tidy.txt.in ${CMAKE_CURRENT_BINARY_DIR}/wrapped_head_tidy.txt @ONLY)
+add_test(NAME function_size_gate.wrapped_template_head_measured
+    COMMAND ${CMAKE_COMMAND} -DFUNC_GATE_SCAN=ON -DFUNC_GATE_FATAL=ON
+            -DFUNC_GATE_TIDY_LOG=${CMAKE_CURRENT_BINARY_DIR}/wrapped_head_tidy.txt -P ${PROJECT_SOURCE_DIR}/cmake/function_size_gate.cmake)
+set_tests_properties(function_size_gate.wrapped_template_head_measured PROPERTIES
+    PASS_REGULAR_EXPRESSION "1 unsuppressed function overage\\(s\\):[^/]*- [^ ]*/wrapped_head_fixture\\.h:21:146: warning: function 'over_on_screen' exceeds [^\n]* -- 26 lines on screen"
+    FAIL_REGULAR_EXPRESSION "within_on_screen")
+
 # An overage passes only through the EXCEPTIONS.md function row naming its file and function, up to the row's ceiling.
 # A row whose function outgrew it, fits, is absent from its file, or is listed twice fails, and so does a row whose name
 # two functions of its file over the ceiling share: it covers neither.
