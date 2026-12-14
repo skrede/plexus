@@ -1,5 +1,5 @@
 // The node discovery-wiring oracle, over the live static_discovery: advertise-at-birth,
-// listen() port-key append + live re-advertise, browse-to-awareness into router().known(),
+// listen() port-key append + live re-advertise, browse-to-awareness into the engine's peer table,
 // and the malformed-card reject table (untrusted multicast input).
 #ifndef HPP_GUARD_TESTS_NODE_DISCOVERY_TEST_NODE_DISCOVERY_COMMON_H
 #define HPP_GUARD_TESTS_NODE_DISCOVERY_TEST_NODE_DISCOVERY_COMMON_H

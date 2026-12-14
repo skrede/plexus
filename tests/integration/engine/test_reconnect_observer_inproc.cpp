@@ -1,7 +1,7 @@
 // The reconnect-survives-observer oracle on the manual virtual clock: an observer
 // installed once on a node still receives lifecycle edges after a peer reconnect
 // rebuild. The peer-session registry re-threads its observer wiring on every reconnect
-// rebuild (the build context outlives each incarnation), so a single add_observer
+// rebuild (the build context outlives each incarnation), so a single fan-out add
 // survives a forced down-then-up cycle. The reconnect is induced by a REAL transport
 // drop — closing B's accepted end so A's dialer observes on_error — exactly as the
 // drop-seam and reconnect oracles drive it; this oracle injects nothing.
@@ -166,7 +166,7 @@ TEST_CASE("reconnect_observer inproc: an observer installed once survives a reco
 
         // A REAL transport drop: close B's accepted end so A observes on_error. Driving
         // the backoff tears down the dead session and re-handshakes through the SAME
-        // build context the single add_observer wired.
+        // build context the single fan-out add wired.
         net.b.sessions().directory().session_for(make_id(0xA1))->tear_down();
         net.drive();
         net.advance(k_ceiling);

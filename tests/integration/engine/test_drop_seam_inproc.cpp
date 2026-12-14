@@ -705,7 +705,7 @@ TEST_CASE("inproc drop seam: an engine-installed observer sees an unroutable inp
         a.links().listen({"inproc", "node-a"});
         b->links().listen(ep_b);
 
-        // The observer is installed ONLY through the engine's public add_observer — the
+        // The observer is installed ONLY through the engine's observer fan-out — the
         // test never touches the channel's on_drop. The drop must reach it solely via the
         // engine's wire_channel_drop binding the dialer channel's on_drop to drop_sink().
         recording_drop_observer observer;

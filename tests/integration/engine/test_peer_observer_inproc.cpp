@@ -565,7 +565,7 @@ TEST_CASE("inproc observer: (un)registering an observer from inside a lifecycle 
     // its own callback cannot invalidate the in-flight iteration, and a co-registered
     // observer in the same turn still receives its edge. The suite runs under
     // asan/ubsan, which turns a mid-loop vector mutation into a hard failure — so this
-    // case is the structural proof that add_observer/remove_observer are callback-safe.
+    // case is the structural proof that the fan-out's add and remove are callback-safe.
     struct self_removing_observer final : public plexus::io::observer
     {
         engine &eng;
