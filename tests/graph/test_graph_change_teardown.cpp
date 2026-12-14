@@ -34,7 +34,7 @@ TEST_CASE("graph change teardown: an observer removed before the drain receives 
     net.eng.observation().fanout().add(rec);
 
     net.eng.note_peer(make_id(0xB2), ep_for("node-b")); // posts a wakeup
-    net.eng.observation().fanout().remove(rec);                       // handle teardown BEFORE the drain
+    net.eng.observation().fanout().remove(rec);         // handle teardown BEFORE the drain
     net.drain();
     REQUIRE(rec.changed_fires == 0);
 }
