@@ -136,6 +136,11 @@ struct value_executor_policy
 
 struct stub_messages
 {
+    const stub_messages &registry() const noexcept
+    {
+        return *this;
+    }
+
     std::optional<std::uint64_t> producer_type_id(std::uint64_t) const
     {
         return std::nullopt;
@@ -150,6 +155,16 @@ struct value_engine
 
     plexus::io::capture_policy m_capture;
     stub_messages m_messages;
+
+    value_engine &observation() noexcept
+    {
+        return *this;
+    }
+
+    value_engine &fanout() noexcept
+    {
+        return *this;
+    }
 
     plexus::io::capture_policy &capture() noexcept
     {

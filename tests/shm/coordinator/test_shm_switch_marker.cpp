@@ -61,6 +61,26 @@ std::size_t distinct(const std::vector<std::uint32_t> &seen)
 // The node's receive path, as the receive lane injects into it.
 struct injected_frames
 {
+    injected_frames &sessions() noexcept
+    {
+        return *this;
+    }
+
+    injected_frames &directory() noexcept
+    {
+        return *this;
+    }
+
+    injected_frames *session_for_name(std::string_view) noexcept
+    {
+        return this;
+    }
+
+    injected_frames &intake() noexcept
+    {
+        return *this;
+    }
+
     void inject_upgrade_receive(std::string_view, std::span<const std::byte> frame)
     {
         sequences.push_back(plexus::wire::framed_sequence(frame).value_or(0));
