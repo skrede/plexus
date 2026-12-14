@@ -178,7 +178,7 @@ TEST_CASE("graph change payload: a returning relay flips an unreachable origin b
     net.ingest(6);
     REQUIRE(net.status() == reachability::reachable);
     REQUIRE(deltas_for(net.obs, net.origin, change_kind::reachable) == 1);
-    REQUIRE(deltas_for(net.obs, net.origin, change_kind::appeared) == appeared_before); // no re-appear
-    REQUIRE(deltas_for(net.obs, net.origin, change_kind::disappeared) == 0);            // never disappeared
-    REQUIRE(net.d.awareness().routes().peers().candidates(net.origin)[0].reach.via == net.id_b);             // same via, same node_id throughout
+    REQUIRE(deltas_for(net.obs, net.origin, change_kind::appeared) == appeared_before);          // no re-appear
+    REQUIRE(deltas_for(net.obs, net.origin, change_kind::disappeared) == 0);                     // never disappeared
+    REQUIRE(net.d.awareness().routes().peers().candidates(net.origin)[0].reach.via == net.id_b); // same via, same node_id throughout
 }

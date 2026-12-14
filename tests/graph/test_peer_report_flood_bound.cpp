@@ -89,9 +89,9 @@ TEST_CASE("peer_report flood: a reporter's origin flood is capped, a direct peer
     for(int i = 0; i < 50; ++i)
         held += static_cast<std::size_t>(n.rows(make_id(static_cast<std::uint8_t>(0x10 + i))) != 0);
 
-    REQUIRE(held == 4);                            // exactly the per-reporter ceiling
+    REQUIRE(held == 4);                                  // exactly the per-reporter ceiling
     REQUIRE(n.eng.awareness().routes().dropped() == 46); // honest reject-and-count
-    REQUIRE(n.rows(direct) == 1);                  // the direct peer never yielded a row
+    REQUIRE(n.rows(direct) == 1);                        // the direct peer never yielded a row
 }
 
 TEST_CASE("peer_report flood: a per-origin topic flood drops the whole report", "[graph][peer_report][flood]")

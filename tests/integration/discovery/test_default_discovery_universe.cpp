@@ -74,7 +74,13 @@ TEST_CASE("cross-universe nodes stay mutually unaware over real multicast while 
 
         const auto t0      = std::chrono::steady_clock::now();
         const bool control = plexus::testing::pump_until(
-                io, [&] { return plexus::testing::inspect(a1).engine().awareness().routes().peers().contains(id_a2) && plexus::testing::inspect(a2).engine().awareness().routes().peers().contains(id_a1); }, k_bound);
+                io,
+                [&]
+                {
+                    return plexus::testing::inspect(a1).engine().awareness().routes().peers().contains(id_a2) &&
+                            plexus::testing::inspect(a2).engine().awareness().routes().peers().contains(id_a1);
+                },
+                k_bound);
         const auto ctrl_dt = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
 
         if(!control && run == 0)
@@ -141,15 +147,27 @@ TEST_CASE("two hard-scoped same-universe nodes rendezvous on the derived group o
         // The soft same-universe pair on the base group is the liveness control: if it cannot
         // rendezvous the host has no usable loopback, so the hard failure would be the environment.
         const bool control = plexus::testing::pump_until(
-                io, [&] { return plexus::testing::inspect(c1).engine().awareness().routes().peers().contains(id_c2) && plexus::testing::inspect(c2).engine().awareness().routes().peers().contains(id_c1); }, k_bound);
+                io,
+                [&]
+                {
+                    return plexus::testing::inspect(c1).engine().awareness().routes().peers().contains(id_c2) &&
+                            plexus::testing::inspect(c2).engine().awareness().routes().peers().contains(id_c1);
+                },
+                k_bound);
         if(!control && run == 0)
             SKIP("multicast loopback unavailable on this host: the soft liveness control reached no awareness within the bound");
         REQUIRE(control);
 
         const auto t0         = std::chrono::steady_clock::now();
         const bool hard_aware = plexus::testing::pump_until(
-                io, [&] { return plexus::testing::inspect(h1).engine().awareness().routes().peers().contains(id_h2) && plexus::testing::inspect(h2).engine().awareness().routes().peers().contains(id_h1); }, k_bound);
-        const auto hard_dt    = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+                io,
+                [&]
+                {
+                    return plexus::testing::inspect(h1).engine().awareness().routes().peers().contains(id_h2) &&
+                            plexus::testing::inspect(h2).engine().awareness().routes().peers().contains(id_h1);
+                },
+                k_bound);
+        const auto hard_dt = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
         REQUIRE(hard_aware); // fails iff the factory ignores the effective group
 
         hard_ms.push_back(hard_dt);

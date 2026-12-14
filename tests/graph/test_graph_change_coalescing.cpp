@@ -126,13 +126,13 @@ TEST_CASE("graph change coalescing: each coalescing edge class fires the coarse 
         REQUIRE(net.eng.observation().graph().generation() > before);
     };
 
-    step([&] { net.eng.note_peer(make_id(0xB2), ep_for("node-b")); });                            // participant add
+    step([&] { net.eng.note_peer(make_id(0xB2), ep_for("node-b")); });                                        // participant add
     step([&] { net.eng.awareness().note_local_topic("topic/a", "", std::nullopt, topic_role::publisher); });  // topic add
     step([&] { net.eng.awareness().note_local_topic("topic/a", "", std::nullopt, topic_role::subscriber); }); // pub/sub count change
     step([&] { net.eng.awareness().note_local_topic("topic/a", "pkg/T", 1u, topic_role::publisher); });       // type absent->known
-    step([&] { net.eng.note_peer(make_id(0xB2), ep_for("node-b2")); });                           // reachability change
+    step([&] { net.eng.note_peer(make_id(0xB2), ep_for("node-b2")); });                                       // reachability change
     step([&] { net.eng.awareness().forget_local_topic("topic/a", topic_role::subscriber); });                 // topic remove
-    step([&] { net.eng.forget(make_id(0xB2)); });                                                 // participant remove
+    step([&] { net.eng.forget(make_id(0xB2)); });                                                             // participant remove
 }
 
 TEST_CASE("graph change coalescing: a delta emitted from inside on_graph_delta is delivered in the same "

@@ -60,7 +60,13 @@ TEST_CASE("node_native_discovery: two nodes discover each other over the wired d
     b.listen({"tcp", "127.0.1.2:18802"});
 
     plexus::testing::pump_until(
-            io, [&] { return plexus::testing::inspect(a).engine().awareness().routes().peers().contains(id_b) && plexus::testing::inspect(b).engine().awareness().routes().peers().contains(id_a); }, k_pump_bound);
+            io,
+            [&]
+            {
+                return plexus::testing::inspect(a).engine().awareness().routes().peers().contains(id_b) &&
+                        plexus::testing::inspect(b).engine().awareness().routes().peers().contains(id_a);
+            },
+            k_pump_bound);
 
     REQUIRE(plexus::testing::inspect(a).engine().awareness().routes().peers().contains(id_b));
     REQUIRE(plexus::testing::inspect(b).engine().awareness().routes().peers().contains(id_a));
@@ -154,7 +160,13 @@ TEST_CASE("node_native_discovery: two nodes discover each other over real multic
     b.listen({"tcp", "127.0.0.1:18812"});
 
     plexus::testing::pump_until(
-            io, [&] { return plexus::testing::inspect(a).engine().awareness().routes().peers().contains(id_b) && plexus::testing::inspect(b).engine().awareness().routes().peers().contains(id_a); }, k_pump_bound);
+            io,
+            [&]
+            {
+                return plexus::testing::inspect(a).engine().awareness().routes().peers().contains(id_b) &&
+                        plexus::testing::inspect(b).engine().awareness().routes().peers().contains(id_a);
+            },
+            k_pump_bound);
 
     REQUIRE(plexus::testing::inspect(a).engine().awareness().routes().peers().contains(id_b));
     REQUIRE(plexus::testing::inspect(b).engine().awareness().routes().peers().contains(id_a));

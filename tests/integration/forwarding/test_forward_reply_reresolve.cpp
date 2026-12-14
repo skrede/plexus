@@ -165,10 +165,10 @@ TEST_CASE("forward_reply_reresolve: a relayed reply with no live route back fail
     line.caller.call(line.id_server, "demo.void", as_bytes(std::string{"q"}), [&](rpc_status s, std::span<const std::byte>) { status = s; });
     line.drive();
 
-    REQUIRE(served);                                       // the request transited the relay
+    REQUIRE(served);                                             // the request transited the relay
     REQUIRE(line.server.awareness().sequencer().dropped() == 1); // the reply dropped over empty candidates
-    REQUIRE_FALSE(status);                                 // no reply, no route manufactured
-    REQUIRE(line.relay.procedures().outstanding() == 0);   // the relay held no correlation
+    REQUIRE_FALSE(status);                                       // no reply, no route manufactured
+    REQUIRE(line.relay.procedures().outstanding() == 0);         // the relay held no correlation
 
     // The caller's pending call fails through its own deadline, not a forged reply.
     line.advance(std::chrono::hours(2));
