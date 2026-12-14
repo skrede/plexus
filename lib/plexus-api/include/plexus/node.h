@@ -184,10 +184,7 @@ class basic_node
     template<typename S, template<typename> class Cq, template<typename> class Cs>
     friend class procedure;
 
-public:
-    using policy_type      = typename detail::profile_traits<Profile>::policy;
-    using executor_type    = typename policy_type::executor_type;
-    using engine_policy    = detail::node_engine_policy<policy_type, Transports...>;
+    using engine_policy    = detail::node_engine_policy<typename detail::profile_traits<Profile>::policy, Transports...>;
     using engine_transport = detail::node_engine_transport<Transports...>;
     // The engine owns forward-splice selection: a relay profile (a real peer_report_emitter) threads the
     // real forward_splice keyed on the ENGINE policy — a mux relay's engine channel is
@@ -202,27 +199,12 @@ public:
             io::routing_engine<engine_policy, engine_transport, timer_clock_t<typename engine_policy::timer_type>, typename detail::profile_traits<Profile>::peer_storage,
                                typename detail::profile_traits<Profile>::topic_storage, typename detail::profile_traits<Profile>::liveliness_storage,
                                typename detail::profile_traits<Profile>::graph_change_log, typename detail::profile_traits<Profile>::peer_report_emitter, engine_forward_splice>;
-    using engine_channel  = typename engine_type::channel_type;
+    using engine_channel = typename engine_type::channel_type;
+
+public:
+    using policy_type     = typename detail::profile_traits<Profile>::policy;
+    using executor_type   = typename policy_type::executor_type;
     using transport_tuple = std::tuple<Transports...>;
-
-    // The self-route engages whenever the pack carries an intra_node_transport: the pure
-    // single-transport node binds the loopback channel as channel_type (concrete, zero erasure,
-    // object fast path); a composed intra-node+network node binds polymorphic_byte_channel, so the
-    // self-channel is wrapped (erased, framed bytes lane only — no zero-copy self-lane there). Any
-    // pack with no intra-node member leaves the self-route idle.
-    static constexpr bool k_has_self_loopback = detail::pack_has_intra_node<policy_type, Transports...>;
-
-    // Single-transport: the engine's channel IS the concrete loopback channel, attached directly.
-    // Multi-transport: the engine's channel is the erased polymorphic_byte_channel, so the concrete
-    // self-channel is reference-adapter wrapped to satisfy the registry's reference_wrapper.
-    static constexpr bool k_self_route_erased = k_has_self_loopback && !std::is_same_v<engine_channel, io::process_loopback_channel<policy_type>>;
-
-    // The fallback self-carrier: when no intra-node transport serves self but the pack has an shm
-    // member, a same-node publish self-delivers over a node-local shm self-ring (the framed bytes
-    // lane). Mutually exclusive with the intra-node self-route — at most one carrier per node.
-    static constexpr bool k_has_shm_self_carrier = !k_has_self_loopback && detail::pack_has_shm_member<Transports...>;
-    static_assert(!(k_has_self_loopback && k_has_shm_self_carrier), "a node installs at most one self-route carrier (intra-node OR shm self-ring), never both");
-    static_assert(detail::shm_member_count<Transports...> <= 1, "a node composes at most one shared-memory member");
 
     // The node_id is taken verbatim: plexus compares the identity, never mints or interprets it.
     basic_node(executor_type executor, discovery::discovery &disc, const plexus::node_id &id, Transports &...transports, const node_options &opts)
@@ -364,54 +346,6 @@ public:
     {
         affine("engine");
         return m_engine;
-    }
-
-    detail::discovery_binding<engine_type> &discovery(detail::inspection_key) noexcept
-    {
-        affine("discovery");
-        return m_discovery;
-    }
-
-    const detail::discovery_binding<engine_type> &discovery(detail::inspection_key) const noexcept
-    {
-        affine("discovery");
-        return m_discovery;
-    }
-
-    detail::node_rpc<policy_type, engine_type> &rpc(detail::inspection_key) noexcept
-    {
-        affine("rpc");
-        return m_rpc;
-    }
-
-    const detail::node_rpc<policy_type, engine_type> &rpc(detail::inspection_key) const noexcept
-    {
-        affine("rpc");
-        return m_rpc;
-    }
-
-    detail::local_presence<engine_type> &presence(detail::inspection_key) noexcept
-    {
-        affine("presence");
-        return m_presence;
-    }
-
-    const detail::local_presence<engine_type> &presence(detail::inspection_key) const noexcept
-    {
-        affine("presence");
-        return m_presence;
-    }
-
-    detail::self_route<policy_type, engine_type, k_self_route_erased, k_has_shm_self_carrier> &self_route(detail::inspection_key) noexcept
-    {
-        affine("self_route");
-        return m_self_route;
-    }
-
-    const detail::self_route<policy_type, engine_type, k_self_route_erased, k_has_shm_self_carrier> &self_route(detail::inspection_key) const noexcept
-    {
-        affine("self_route");
-        return m_self_route;
     }
 
     executor_type executor() const noexcept
@@ -581,6 +515,25 @@ private:
     using object_entry = detail::object_entry;
     using subscription = detail::subscription;
     using peer_watch   = detail::peer_watch<basic_node, detail::discovery_binding<engine_type>>;
+
+    // The self-route engages whenever the pack carries an intra_node_transport: the pure
+    // single-transport node binds the loopback channel as channel_type (concrete, zero erasure,
+    // object fast path); a composed intra-node+network node binds polymorphic_byte_channel, so the
+    // self-channel is wrapped (erased, framed bytes lane only — no zero-copy self-lane there). Any
+    // pack with no intra-node member leaves the self-route idle.
+    static constexpr bool k_has_self_loopback = detail::pack_has_intra_node<policy_type, Transports...>;
+
+    // Single-transport: the engine's channel IS the concrete loopback channel, attached directly.
+    // Multi-transport: the engine's channel is the erased polymorphic_byte_channel, so the concrete
+    // self-channel is reference-adapter wrapped to satisfy the registry's reference_wrapper.
+    static constexpr bool k_self_route_erased = k_has_self_loopback && !std::is_same_v<engine_channel, io::process_loopback_channel<policy_type>>;
+
+    // The fallback self-carrier: when no intra-node transport serves self but the pack has an shm
+    // member, a same-node publish self-delivers over a node-local shm self-ring (the framed bytes
+    // lane). Mutually exclusive with the intra-node self-route — at most one carrier per node.
+    static constexpr bool k_has_shm_self_carrier = !k_has_self_loopback && detail::pack_has_shm_member<Transports...>;
+    static_assert(!(k_has_self_loopback && k_has_shm_self_carrier), "a node installs at most one self-route carrier (intra-node OR shm self-ring), never both");
+    static_assert(detail::shm_member_count<Transports...> <= 1, "a node composes at most one shared-memory member");
 
     using self_route_type = detail::self_route<policy_type, engine_type, k_self_route_erased, k_has_shm_self_carrier>;
 

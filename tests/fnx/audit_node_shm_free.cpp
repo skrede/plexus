@@ -26,6 +26,8 @@
 
 #include "plexus/discovery/static_discovery.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <cstddef>
 
 int main()
@@ -36,7 +38,7 @@ int main()
 
     // The full non-shm node composes a routing_engine over the inproc substrate; name
     // it so the engine type the node owns is instantiated explicitly on the floor too.
-    using engine_t = node_t::engine_type;
+    using engine_t = plexus::testing::engine_t<node_t>;
     static_assert(std::is_same_v<engine_t, plexus::io::routing_engine<policy, transport>>, "a single-transport node composes the engine directly over its policy");
 
     plexus::inproc::inproc_bus<> bus;

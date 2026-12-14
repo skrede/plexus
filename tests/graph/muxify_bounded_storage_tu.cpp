@@ -15,6 +15,8 @@
 
 #include "plexus/detail/compat.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <span>
 #include <array>
 #include <memory>
@@ -102,7 +104,7 @@ struct dummy_member
 
 using policy       = plexus::inproc::inproc_policy;
 using bounded_node = plexus::node<plexus::bounded<policy, 8, 16>, dummy_member<0>, dummy_member<1>>;
-using engine       = bounded_node::engine_type;
+using engine       = plexus::testing::engine_t<bounded_node>;
 
 static_assert(std::is_same_v<engine::peer_storage_type, plexus::io::fixed_peer_storage<8>>);
 static_assert(std::is_same_v<engine::topic_storage_type, plexus::graph::fixed_topic_storage<16>>);

@@ -81,7 +81,7 @@ struct relay_cell
 };
 
 template<typename Node>
-typename Node::engine_type &engine_of(station<Node> &s)
+plexus::testing::engine_t<Node> &engine_of(station<Node> &s)
 {
     return plexus::testing::inspect(s.node()).engine();
 }

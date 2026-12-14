@@ -25,7 +25,7 @@ using plexus::inproc::inproc_executor;
 using plexus::inproc::inproc_transport;
 
 using inproc_node = plexus::node<inproc_policy, inproc_transport<>>;
-using engine_type = inproc_node::engine_type;
+using engine_type = plexus::testing::engine_t<inproc_node>;
 
 struct host
 {

@@ -11,6 +11,8 @@
 
 #include "plexus/io/fixed_peer_storage.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <utility>
 #include <type_traits>
 
@@ -49,15 +51,15 @@ static_assert(plexus::detail::target_profile<plexus::relay<plexus::bounded<polic
 // Through the facade the relayed node's engine binds the real emitter, a non-relay node the null one.
 using relay_node = plexus::node<plexus::relay<policy>, transport>;
 using plain_node = plexus::node<policy, transport>;
-static_assert(std::is_same_v<relay_node::engine_type::peer_report_emitter_type, plexus::io::peer_report_emitter>);
-static_assert(std::is_same_v<plain_node::engine_type::peer_report_emitter_type, plexus::io::null_peer_report_emitter>);
+static_assert(std::is_same_v<plexus::testing::engine_t<relay_node>::peer_report_emitter_type, plexus::io::peer_report_emitter>);
+static_assert(std::is_same_v<plexus::testing::engine_t<plain_node>::peer_report_emitter_type, plexus::io::null_peer_report_emitter>);
 
 // The forwarding-send splice is no longer a profile trait: the engine selects it off the emitter pivot,
 // keyed on the ENGINE policy. A relay node's engine carries the wants_refan()-capable real splice; a
 // non-relay node's engine carries the members-less null twin (zero forwarding-send code). For a
 // single-transport node the engine policy is the profile policy, so the real splice is forward_splice<policy>.
-static_assert(std::is_same_v<relay_node::engine_type::forward_splice_type, plexus::io::forward_splice<policy>>);
-static_assert(std::is_same_v<plain_node::engine_type::forward_splice_type, plexus::io::null_forward_splice>);
+static_assert(std::is_same_v<plexus::testing::engine_t<relay_node>::forward_splice_type, plexus::io::forward_splice<policy>>);
+static_assert(std::is_same_v<plexus::testing::engine_t<plain_node>::forward_splice_type, plexus::io::null_forward_splice>);
 
 // The offering-side per-origin bookkeeping (the report set, the seq map, and the cooperative-decline
 // set) is STATE the real emitter carries; the null twin is a members-less struct, so a non-relay node
@@ -80,8 +82,8 @@ static_assert(std::is_same_v<decltype(std::declval<plexus::io::null_peer_report_
 // the message_forwarder, which is keyed on the ENGINE policy — unchanged by relay<>. So the two
 // profiles carry the byte-identical forwarder type: the suppression machinery is no relay-only
 // structural member, it is inert-by-emptiness on a leaf that never reports an origin.
-static_assert(std::is_same_v<relay_node::engine_policy, plain_node::engine_policy>);
-static_assert(std::is_same_v<plexus::io::message_forwarder<relay_node::engine_policy>, plexus::io::message_forwarder<plain_node::engine_policy>>);
+static_assert(std::is_same_v<plexus::testing::engine_t<relay_node>::policy_type, plexus::testing::engine_t<plain_node>::policy_type>);
+static_assert(std::is_same_v<plexus::io::message_forwarder<plexus::testing::engine_t<relay_node>::policy_type>, plexus::io::message_forwarder<plexus::testing::engine_t<plain_node>::policy_type>>);
 
 }
 

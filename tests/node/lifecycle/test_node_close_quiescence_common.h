@@ -83,7 +83,7 @@ inline void hold_request(std::span<const std::byte>, plexus::io::reply_fn &)
 template<typename Node>
 void arm_upgrade_retry(Node &node)
 {
-    using channel     = typename Node::engine_channel;
+    using channel     = typename plexus::testing::engine_t<Node>::channel_type;
     auto &coordinator = plexus::testing::inspect(node).engine().upgrade().coordinator();
     coordinator.on_policy([](bool, plexus::io::dispatch_hint) { return true; });
     coordinator.on_gate([](std::string_view) { return plexus::io::upgrade_mint<channel>{plexus::io::fallback_reason::transient}; });

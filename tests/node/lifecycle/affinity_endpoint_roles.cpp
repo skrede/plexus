@@ -12,6 +12,8 @@
 #include "plexus/recorder_options.h"
 #include "plexus/value_logger_options.h"
 
+#include "plexus/testing/inspect.h"
+
 #include <span>
 #include <cstddef>
 #include <cstdint>
@@ -25,7 +27,7 @@ namespace plexus::testing {
 
 namespace {
 
-using asio_recorder = plexus::recorder<affinity_asio_node::engine_type, affinity_asio_node::policy_type>;
+using asio_recorder = plexus::recorder<plexus::testing::engine_t<affinity_asio_node>, affinity_asio_node::policy_type>;
 
 struct tagged_codec
 {

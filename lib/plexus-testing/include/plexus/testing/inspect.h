@@ -8,6 +8,9 @@
 
 namespace plexus::testing {
 
+template<typename Node>
+using engine_t = typename detail::node_view<Node>::engine_type;
+
 struct inspection_access
 {
     static plexus::detail::inspection_key key() noexcept
