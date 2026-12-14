@@ -82,12 +82,16 @@ struct hold_topology
     std::size_t newcomer_backlog()
     {
         std::size_t backlog = 0;
-        plexus::testing::inspect(publisher.node).engine().sessions().registry().for_each_connected(
-                [&](const plexus::node_id &, auto &session)
-                {
-                    if(session.status().peer_identity() == newcomer.node.id())
-                        backlog = session.status().msg_peer().channel.backpressured();
-                });
+        plexus::testing::inspect(publisher.node)
+                .engine()
+                .sessions()
+                .registry()
+                .for_each_connected(
+                        [&](const plexus::node_id &, auto &session)
+                        {
+                            if(session.status().peer_identity() == newcomer.node.id())
+                                backlog = session.status().msg_peer().channel.backpressured();
+                        });
         return backlog;
     }
 

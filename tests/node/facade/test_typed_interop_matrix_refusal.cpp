@@ -25,7 +25,7 @@ TEST_CASE("typed interop: a declared type mismatch is refused, no delivery, sess
     p.publish(sample{0x99u});
     n.drive();
 
-    REQUIRE(got.empty());                       // the mismatch was refused at attach
+    REQUIRE(got.empty());                                                                        // the mismatch was refused at attach
     REQUIRE(plexus::testing::inspect(n.a).engine().sessions().directory().is_connected(n.id_b)); // the session is not torn down
 }
 
@@ -79,7 +79,7 @@ TEST_CASE("typed interop: a strict typed subscriber refuses an undeclared produc
     p.publish(as_bytes(encode_u32(0x77u)));
     n.drive();
 
-    REQUIRE(got.empty());                       // strict refused the undeclared producer
+    REQUIRE(got.empty());                                                                        // strict refused the undeclared producer
     REQUIRE(plexus::testing::inspect(n.a).engine().sessions().directory().is_connected(n.id_b)); // refusal is per-topic, never a teardown
 }
 
@@ -134,7 +134,7 @@ TEST_CASE("typed interop: a tag-equal carrier of a different C++ type is a count
     p.publish(std::move(loan));
     n.drive();
 
-    REQUIRE(sample_calls == 0);                   // the typed callback never ran
-    REQUIRE(n.a.object_dispatch_mismatch() == 1); // the demux counted the misconfig
-    REQUIRE(plexus::testing::inspect(n.a).engine().sessions().directory().is_connected(n.id_b));   // no crash, no teardown
+    REQUIRE(sample_calls == 0);                                                                  // the typed callback never ran
+    REQUIRE(n.a.object_dispatch_mismatch() == 1);                                                // the demux counted the misconfig
+    REQUIRE(plexus::testing::inspect(n.a).engine().sessions().directory().is_connected(n.id_b)); // no crash, no teardown
 }

@@ -460,8 +460,8 @@ TEST_CASE("inproc observer: premature-ready window - ready stays 1 while the res
         manual_clock::advance(k_ceiling);
         while(net.ex.step() && !net.a.sessions().directory().is_connected(net.id_b))
             ;
-        REQUIRE(net.a.sessions().directory().is_connected(net.id_b));      // reconnect handshake complete
-        REQUIRE(rec.for_peer(net.id_b).ready == 1); // STILL 1 — held during the resurrection window
+        REQUIRE(net.a.sessions().directory().is_connected(net.id_b)); // reconnect handshake complete
+        REQUIRE(rec.for_peer(net.id_b).ready == 1);                   // STILL 1 — held during the resurrection window
 
         // Drain the resurrected subscribe_responses: now the count reaches 0 and the
         // second-cycle ready fires.

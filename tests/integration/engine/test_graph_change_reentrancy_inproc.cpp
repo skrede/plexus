@@ -68,7 +68,7 @@ TEST_CASE("graph change reentrancy: dropping a peer mid-redial with a graph obse
         net.drive();
 
         REQUIRE_FALSE(net.a.sessions().directory().is_connected(net.id_b)); // the engine settled, no resurrection
-        REQUIRE(known_count(net.a, net.id_b) == 0);  // the awareness snapshot reflects the removal
+        REQUIRE(known_count(net.a, net.id_b) == 0);                         // the awareness snapshot reflects the removal
         ++proven;
     }
     REQUIRE(proven == k_iterations);

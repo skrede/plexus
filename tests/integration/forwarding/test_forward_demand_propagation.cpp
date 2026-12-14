@@ -62,7 +62,7 @@ struct relay_link
             , ep_origin{"inproc", "origin-node"}
     {
         relay.sessions().on_message_route([this](std::string_view fqn, std::span<const std::byte> bytes, const plexus::io::message_info &)
-                               { relay_received.emplace_back(std::string{fqn}, to_string(bytes)); });
+                                          { relay_received.emplace_back(std::string{fqn}, to_string(bytes)); });
     }
 
     void drive()

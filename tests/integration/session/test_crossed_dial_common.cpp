@@ -74,7 +74,7 @@ node_side::node_side(transport_t &transport, inproc_executor<manual_clock> &ex, 
     e.add_observer(verdicts);
     e.on_liveness([this](const plexus::io::liveness_event &ev) { liveness.push_back(ev); });
     e.sessions().on_message_route([this](std::string_view, std::span<const std::byte> data, const plexus::io::message_info &)
-                       { received.emplace_back(reinterpret_cast<const char *>(data.data()), data.size()); });
+                                  { received.emplace_back(reinterpret_cast<const char *>(data.data()), data.size()); });
 }
 
 crossed_net::crossed_net(const liveliness_options &live)

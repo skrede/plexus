@@ -44,9 +44,9 @@ struct pubsub_line
             , ep_sub{"inproc", "pubsub-sub"}
     {
         sub.sessions().on_message_route([this](std::string_view fqn, std::span<const std::byte> b, const plexus::io::message_info &info)
-                             { sub_got.push_back({std::string{fqn}, to_string(b), info}); });
+                                        { sub_got.push_back({std::string{fqn}, to_string(b), info}); });
         pub.sessions().on_message_route([this](std::string_view fqn, std::span<const std::byte> b, const plexus::io::message_info &info)
-                             { pub_got.push_back({std::string{fqn}, to_string(b), info}); });
+                                        { pub_got.push_back({std::string{fqn}, to_string(b), info}); });
         pub.links().listen(ep_pub);
         relay.links().listen(ep_relay);
         sub.links().listen(ep_sub);

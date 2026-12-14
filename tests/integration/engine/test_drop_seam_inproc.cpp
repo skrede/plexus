@@ -560,8 +560,8 @@ TEST_CASE("inproc drop seam: a SEMANTIC protocol-error close (an FSM abort from 
         a_session->intake().receive(reject);
         net.drive();
 
-        REQUIRE(net.a_logger.warns == warns_before + 1); // exactly one warn, never per-byte
-        REQUIRE(!net.a.sessions().directory().is_connected(net.id_b));          // the session was torn down
+        REQUIRE(net.a_logger.warns == warns_before + 1);               // exactly one warn, never per-byte
+        REQUIRE(!net.a.sessions().directory().is_connected(net.id_b)); // the session was torn down
 
         // The dial-rearm short-circuit: a protocol-error close does NOT advance the
         // dialer's attempt_count (contrast the real-drop leg's +1). Driving the
