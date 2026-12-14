@@ -21,11 +21,11 @@ TEST_CASE("dial expiry: a dialer that starts before its listener is refused, red
     net.a.note_peer(net.id_b, net.ep_b);
     net.a.links().reach_peer(net.id_b);
     net.ex.drain();
-    REQUIRE(net.a.attempt_count(net.id_b) >= 1);
+    REQUIRE(net.a.sessions().directory().attempt_count(net.id_b) >= 1);
     CHECK(net.transport_a.relay_count() == 0);
 
     net.b.links().listen(net.ep_b);
-    CHECK(net.advance_until([&] { return net.a.is_connected(net.id_b); }, 15s));
+    CHECK(net.advance_until([&] { return net.a.sessions().directory().is_connected(net.id_b); }, 15s));
     CHECK(net.rec.for_peer(net.id_b).rejected == 0);
 }
 
@@ -42,7 +42,7 @@ TEST_CASE("dial expiry: a handshake refused for its version is not redialed", "[
 
     net.advance_until([] { return false; }, 10 * k_window + 20s);
     CHECK(net.rec.for_peer(net.id_b).rejected == 1);
-    CHECK(net.a.attempt_count(net.id_b) == 0);
+    CHECK(net.a.sessions().directory().attempt_count(net.id_b) == 0);
     CHECK(net.transport_a.relay_count() == 1);
 }
 
@@ -54,16 +54,16 @@ TEST_CASE("dial expiry: a drop and an expiry of one handshake count one failed a
     net.b.links().listen(net.ep_b);
     net.reach_muted();
     net.advance(k_window - 1ms);
-    auto *accepted = net.b.session_for(plexus::io::detail::inbound_slot_id(1));
+    auto *accepted = net.b.sessions().directory().session_for(plexus::io::detail::inbound_slot_id(1));
     REQUIRE(accepted != nullptr);
     accepted->tear_down();
     net.ex.drain();
-    REQUIRE(net.a.attempt_count(net.id_b) == 1);
+    REQUIRE(net.a.sessions().directory().attempt_count(net.id_b) == 1);
 
     net.advance(2ms);
     REQUIRE(net.transport_a.relay_count() == 1);
     CHECK(net.rec.for_peer(net.id_b).rejected == 1);
-    CHECK(net.a.attempt_count(net.id_b) == 1);
+    CHECK(net.a.sessions().directory().attempt_count(net.id_b) == 1);
 }
 
 TEST_CASE("dial expiry: a dial whose handshake expires while its peer's dial to it is connected leaves one session and stops redialing", "[integration][dial_expiry]")
@@ -75,8 +75,8 @@ TEST_CASE("dial expiry: a dial whose handshake expires while its peer's dial to 
     net.b.note_peer(net.id_a, net.ep_a);
     net.b.links().reach_peer(net.id_a);
     net.ex.drain();
-    REQUIRE(net.a.is_connected(net.id_b));
-    REQUIRE(net.b.is_connected(net.id_a));
+    REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
+    REQUIRE(net.b.sessions().directory().is_connected(net.id_a));
 
     net.transport_a.silence(mute::all);
     net.a.links().dial_endpoint(net.ep_b);
@@ -88,7 +88,7 @@ TEST_CASE("dial expiry: a dial whose handshake expires while its peer's dial to 
     CHECK(net.transport_a.relay_count() == relays);
     CHECK(net.complete_for(net.a, net.id_b) == 1);
     CHECK(net.complete_for(net.b, net.id_a) == 1);
-    CHECK(net.a.is_connected(net.id_b));
-    CHECK(net.b.is_connected(net.id_a));
+    CHECK(net.a.sessions().directory().is_connected(net.id_b));
+    CHECK(net.b.sessions().directory().is_connected(net.id_a));
     CHECK(net.rec.for_peer(net.id_b).disconnected == 0);
 }

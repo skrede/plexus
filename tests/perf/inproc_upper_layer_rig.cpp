@@ -138,9 +138,9 @@ struct rig
         b.links().listen(ep_b);
         a.note_peer(id_b, ep_b);
         ex.drain();
-        a_to_b = a.session_for(id_b);
+        a_to_b = a.sessions().directory().session_for(id_b);
 
-        auto *b_inbound = b.session_for(make_id(0xA1));
+        auto *b_inbound = b.sessions().directory().session_for(make_id(0xA1));
         plexus::testing::inspect(*b_inbound).hooks().on_message([this](std::string_view, std::span<const std::byte>) { ++received; });
 
         b.messages().admission().attach_for_fanout(b_inbound->status().msg_peer(), "topic");

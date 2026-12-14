@@ -108,7 +108,7 @@ void establish(Cell &c)
 {
     c.s.node().dial(c.p.endpoint());
     c.env.ex.drain();
-    REQUIRE(engine_of(c.s).is_connected(slot_of(c.p)));
+    REQUIRE(engine_of(c.s).sessions().directory().is_connected(slot_of(c.p)));
 }
 
 }

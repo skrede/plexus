@@ -56,8 +56,8 @@ std::size_t topic_records(const Engine &e)
 witnesses sample(soak_net &net)
 {
     const std::size_t demands = net.b.messages().demand().remembered_topics(plexus::io::node_name_of(net.id_a)).size();
-    return witnesses{net.a.registry().slot_count(),
-                     net.b.registry().slot_count(),
+    return witnesses{net.a.sessions().registry().slot_count(),
+                     net.b.sessions().registry().slot_count(),
                      net.transport_a.retiring_size(),
                      net.transport_b.retiring_size(),
                      known_rows(net.a),
@@ -91,15 +91,15 @@ std::size_t run_cycle(soak_net &net, bool from_listener, std::size_t idle_b)
 {
     net.connect();
     net.hold();
-    const std::size_t held = net.b.registry().slot_count();
+    const std::size_t held = net.b.sessions().registry().slot_count();
     if(from_listener)
         net.accepted_from_a()->tear_down();
     else
-        net.a.registry().hang_up(net.id_b);
+        net.a.sessions().registry().hang_up(net.id_b);
     net.ex.drain();
 
     // A full-jitter redial can complete in the same step as the teardown, so b may already hold its next session's slot.
-    REQUIRE(net.step_until([&net, idle_b] { return net.b.registry().slot_count() == idle_b + (net.b.is_connected(net.id_a) ? 1 : 0); }));
+    REQUIRE(net.step_until([&net, idle_b] { return net.b.sessions().registry().slot_count() == idle_b + (net.b.sessions().directory().is_connected(net.id_a) ? 1 : 0); }));
     return held;
 }
 
@@ -111,7 +111,7 @@ TEST_CASE("session soak: connect and disconnect cycles return slot, channel and 
     manual_clock::reset();
     const std::int32_t cycles = soak_cycles();
     soak_net net;
-    const std::size_t idle_b = net.b.registry().slot_count();
+    const std::size_t idle_b = net.b.sessions().registry().slot_count();
 
     run_cycle(net, false, idle_b);
     const witnesses base = sample(net);

@@ -17,7 +17,7 @@ TEST_CASE("obs tap: an rpc round-trip fires call once (caller), serve once (prov
     net.caller.add_observer(caller_rec);
     net.provider.add_observer(provider_rec);
     net.drive(); // settle the dial + handshake
-    REQUIRE(net.caller.is_connected(rpc_net::provider_id()));
+    REQUIRE(net.caller.sessions().directory().is_connected(rpc_net::provider_id()));
 
     net.provider.procedures().serve(rpc_net::k_proc,
                                     [](std::span<const std::byte>, plexus::io::procedure_forwarder<manual_policy>::reply_fn &reply) { reply(plexus::wire::rpc_status::success, {}); });

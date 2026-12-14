@@ -38,14 +38,14 @@ std::vector<std::string> resolution_lines(const recording_logger &log)
 std::size_t complete_sessions_for(engine &e, const node_id &proven)
 {
     std::size_t n = 0;
-    e.registry().for_each_connected([&](const node_id &, engine::session_type &s) { n += s.status().peer_identity() == proven ? 1 : 0; });
+    e.sessions().registry().for_each_connected([&](const node_id &, engine::session_type &s) { n += s.status().peer_identity() == proven ? 1 : 0; });
     return n;
 }
 
 std::optional<node_id> kept_slot(engine &e, const node_id &proven)
 {
     std::vector<node_id> slots;
-    e.registry().for_each_connected(
+    e.sessions().registry().for_each_connected(
             [&](const node_id &id, engine::session_type &s)
             {
                 if(s.status().peer_identity() == proven)
@@ -73,7 +73,7 @@ node_side::node_side(transport_t &transport, inproc_executor<manual_clock> &ex, 
     e.add_observer(edges);
     e.add_observer(verdicts);
     e.on_liveness([this](const plexus::io::liveness_event &ev) { liveness.push_back(ev); });
-    e.on_message_route([this](std::string_view, std::span<const std::byte> data, const plexus::io::message_info &)
+    e.sessions().on_message_route([this](std::string_view, std::span<const std::byte> data, const plexus::io::message_info &)
                        { received.emplace_back(reinterpret_cast<const char *>(data.data()), data.size()); });
 }
 

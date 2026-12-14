@@ -19,7 +19,7 @@ TEST_CASE("inproc routing: note_peer records awareness and dials NOTHING (awaren
         REQUIRE(net.a.known().contains(net.id_b));
         REQUIRE(net.a.known().lookup(net.id_b).has_value());
         REQUIRE(*net.a.known().lookup(net.id_b) == net.ep_b);
-        REQUIRE(!net.a.has_session(net.id_b)); // awareness opened no connection
+        REQUIRE(!net.a.sessions().directory().has_session(net.id_b)); // awareness opened no connection
         ++proven;
     }
     REQUIRE(proven == k_iterations);
@@ -38,14 +38,14 @@ TEST_CASE("inproc routing: LAZY (default) opens no session until a demand call, 
 
         net.discovery.announce(net.a, net.id_b, net.ep_b);
         net.drive();
-        REQUIRE(!net.a.has_session(net.id_b)); // no demand yet -> no dial
+        REQUIRE(!net.a.sessions().directory().has_session(net.id_b)); // no demand yet -> no dial
 
         // Demand: reach the known-but-unconnected peer. NOW it dials, the inbound
         // bootstrap accepts, and the handshake completes on both ends.
         net.a.links().reach_peer(net.id_b);
         net.drive();
-        REQUIRE(net.a.is_connected(net.id_b));
-        REQUIRE(net.a.session_for(net.id_b)->status().session_id() != 0);
+        REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
+        REQUIRE(net.a.sessions().directory().session_for(net.id_b)->status().session_id() != 0);
         ++proven;
     }
     REQUIRE(proven == k_iterations);
@@ -64,11 +64,11 @@ TEST_CASE("inproc routing: a demand subscribe (not just reach) dials a known-but
 
         net.discovery.announce(net.a, net.id_b, net.ep_b);
         net.drive();
-        REQUIRE(!net.a.has_session(net.id_b));
+        REQUIRE(!net.a.sessions().directory().has_session(net.id_b));
 
         net.a.subscribe(net.id_b, "topic");
         net.drive();
-        REQUIRE(net.a.is_connected(net.id_b));
+        REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
         ++proven;
     }
     REQUIRE(proven == k_iterations);
@@ -89,8 +89,8 @@ TEST_CASE("inproc routing: EAGER (opt-in knob) dials and completes off note_peer
         net.discovery.announce(net.a, net.id_b, net.ep_b);
         net.drive();
 
-        REQUIRE(net.a.is_connected(net.id_b));
-        REQUIRE(net.a.session_for(net.id_b)->status().session_id() != 0);
+        REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
+        REQUIRE(net.a.sessions().directory().session_for(net.id_b)->status().session_id() != 0);
         ++proven;
     }
     REQUIRE(proven == k_iterations);

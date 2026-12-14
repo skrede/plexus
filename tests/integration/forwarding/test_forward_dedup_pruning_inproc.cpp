@@ -60,7 +60,7 @@ struct dedup_line
             , id_relay(make_id(0x2A))
             , ep_relay("inproc", "pruning-relay")
     {
-        sub.on_message_route([this](std::string_view, std::span<const std::byte>, const plexus::io::message_info &) { ++delivered; });
+        sub.sessions().on_message_route([this](std::string_view, std::span<const std::byte>, const plexus::io::message_info &) { ++delivered; });
         start_relay();
         start_pub();
         sub.note_peer(id_relay, ep_relay);
@@ -157,8 +157,8 @@ TEST_CASE("forward dedup: a relay that restarts with a fresh sequence is deliver
     line.stop(line.relay);
     line.start_relay();
     line.run_for(std::chrono::seconds(1));
-    REQUIRE(line.sub.is_connected(line.id_relay));
-    REQUIRE(line.pub->e.is_connected(line.id_relay));
+    REQUIRE(line.sub.sessions().directory().is_connected(line.id_relay));
+    REQUIRE(line.pub->e.sessions().directory().is_connected(line.id_relay));
 
     line.publish(1);
     CHECK(line.delivered == 41);
@@ -173,7 +173,7 @@ TEST_CASE("forward dedup: a relay's teardown drops the windows that arrived thro
 
     line.stop(line.relay);
     line.run_for(std::chrono::seconds(1));
-    REQUIRE_FALSE(line.sub.is_connected(line.id_relay));
+    REQUIRE_FALSE(line.sub.sessions().directory().is_connected(line.id_relay));
     CHECK(line.windows() == 0);
 }
 
@@ -194,6 +194,6 @@ TEST_CASE("forward dedup: an origin that ages out leaves no window behind", "[in
     {
         line.sub.forget(line.id_pub);
     }
-    REQUIRE(line.sub.is_connected(line.id_relay));
+    REQUIRE(line.sub.sessions().directory().is_connected(line.id_relay));
     CHECK(line.windows() == 0);
 }

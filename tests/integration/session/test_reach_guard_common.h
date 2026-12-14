@@ -69,16 +69,16 @@ struct guarded_pair
 
     engine::session_type *step_into_handshake(const plexus::node_id &key)
     {
-        while(a.session_for(key) == nullptr && ex.step())
+        while(a.sessions().directory().session_for(key) == nullptr && ex.step())
         {
         }
-        return a.session_for(key);
+        return a.sessions().directory().session_for(key);
     }
 
     std::size_t complete_sessions_for_b()
     {
         std::size_t n = 0;
-        a.registry().for_each_connected([&](const plexus::node_id &, engine::session_type &s) { n += s.status().peer_identity() == id_b ? 1 : 0; });
+        a.sessions().registry().for_each_connected([&](const plexus::node_id &, engine::session_type &s) { n += s.status().peer_identity() == id_b ? 1 : 0; });
         return n;
     }
 };

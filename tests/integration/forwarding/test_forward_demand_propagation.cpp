@@ -61,7 +61,7 @@ struct relay_link
             , origin_id{make_id(0x0B)}
             , ep_origin{"inproc", "origin-node"}
     {
-        relay.on_message_route([this](std::string_view fqn, std::span<const std::byte> bytes, const plexus::io::message_info &)
+        relay.sessions().on_message_route([this](std::string_view fqn, std::span<const std::byte> bytes, const plexus::io::message_info &)
                                { relay_received.emplace_back(std::string{fqn}, to_string(bytes)); });
     }
 
@@ -121,7 +121,7 @@ TEST_CASE("demand propagation: a downstream subscribe drives an upstream subscri
     relay_link link;
     const std::array<std::string_view, 2> topics{"topic/a", "topic/b"};
     link.connect_with_topics(topics);
-    REQUIRE(link.relay.is_connected(link.origin_id));
+    REQUIRE(link.relay.sessions().directory().is_connected(link.origin_id));
     REQUIRE(link.relay_knows_publisher("topic/a"));
     REQUIRE(link.relay_knows_publisher("topic/b"));
 
@@ -150,7 +150,7 @@ TEST_CASE("demand propagation: a forward-scope pattern refuses an out-of-scope t
     relay_link link{scoped};
     const std::array<std::string_view, 2> topics{"sensor/temp", "cmd/reset"};
     link.connect_with_topics(topics);
-    REQUIRE(link.relay.is_connected(link.origin_id));
+    REQUIRE(link.relay.sessions().directory().is_connected(link.origin_id));
     REQUIRE(link.relay_knows_publisher("sensor/temp"));
     REQUIRE(link.relay_knows_publisher("cmd/reset"));
 

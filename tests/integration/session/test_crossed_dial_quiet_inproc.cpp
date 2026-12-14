@@ -51,13 +51,13 @@ node_side &subscriber_of(crossed_net &net, crossing order)
 
 bool open_and_idle(engine &e, const node_id &loser)
 {
-    auto *s = e.session_for(loser);
+    auto *s = e.sessions().directory().session_for(loser);
     return s != nullptr && !s->status().is_complete() && !s->pending().closing();
 }
 
 bool closed(engine &e, const node_id &loser)
 {
-    auto *s = e.session_for(loser);
+    auto *s = e.sessions().directory().session_for(loser);
     return s == nullptr || s->pending().closing();
 }
 
@@ -100,8 +100,8 @@ TEST_CASE("crossed dial: a losing session carries nothing for one handshake wind
         crossed_net net;
         net.cross(order);
         const roles r                 = roles_of(net, order);
-        const std::uint32_t dialing_a = net.a.e.attempt_count(r.dialed_on_a);
-        const std::uint32_t dialing_b = net.b.e.attempt_count(r.dialed_on_b);
+        const std::uint32_t dialing_a = net.a.e.sessions().directory().attempt_count(r.dialed_on_a);
+        const std::uint32_t dialing_b = net.b.e.sessions().directory().attempt_count(r.dialed_on_b);
 
         CHECK(open_and_idle(net.a.e, r.loser_on_a));
         CHECK(open_and_idle(net.b.e, r.loser_on_b));
@@ -113,10 +113,10 @@ TEST_CASE("crossed dial: a losing session carries nothing for one handshake wind
         CHECK(closed(net.b.e, r.loser_on_b));
         CHECK(no_teardown_edge(net.a.edges.for_peer(r.loser_on_a)));
         CHECK(no_teardown_edge(net.b.edges.for_peer(r.loser_on_b)));
-        CHECK(net.a.e.attempt_count(r.dialed_on_a) == dialing_a);
-        CHECK(net.b.e.attempt_count(r.dialed_on_b) == dialing_b);
-        CHECK(net.a.e.is_connected(r.kept_on_a));
-        CHECK(net.b.e.is_connected(r.kept_on_b));
+        CHECK(net.a.e.sessions().directory().attempt_count(r.dialed_on_a) == dialing_a);
+        CHECK(net.b.e.sessions().directory().attempt_count(r.dialed_on_b) == dialing_b);
+        CHECK(net.a.e.sessions().directory().is_connected(r.kept_on_a));
+        CHECK(net.b.e.sessions().directory().is_connected(r.kept_on_b));
     }
 }
 
@@ -167,7 +167,7 @@ TEST_CASE("crossed dial: once its discovery awareness ages out, the discovered i
     net.advance_by(std::chrono::nanoseconds(k_ttl) + 2 * k_step);
     CHECK(lost_for(net.b.verdicts, net.id_a) == 0);
     CHECK(verdicts_for(net.b.verdicts, inbound_slot(1), 0) == 0);
-    CHECK(net.b.e.is_connected(net.id_a));
+    CHECK(net.b.e.sessions().directory().is_connected(net.id_a));
     CHECK(last_alive(net.b.verdicts, net.id_a));
     net.publish_from(net.a);
     CHECK(net.b.received.size() == 1);

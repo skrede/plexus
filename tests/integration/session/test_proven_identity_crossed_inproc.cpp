@@ -66,15 +66,15 @@ TEST_CASE("proven identity: an accepted session completing while the crossed dia
     {
     }
     REQUIRE(complete_sessions_for(net.b.e, net.id_a) == 1);
-    REQUIRE(net.b.e.has_session(net.id_a));
-    REQUIRE(!net.b.e.is_connected(net.id_a));
+    REQUIRE(net.b.e.sessions().directory().has_session(net.id_a));
+    REQUIRE(!net.b.e.sessions().directory().is_connected(net.id_a));
 
     net.drive();
     net.advance_by(k_past_window);
     CHECK(resolution_lines(net.b.log).size() == 1);
     CHECK(reports_only(net.b, net.id_a));
     CHECK(complete_sessions_for(net.b.e, net.id_a) == 1);
-    CHECK(net.b.e.is_connected(net.id_a));
+    CHECK(net.b.e.sessions().directory().is_connected(net.id_a));
 }
 
 TEST_CASE("proven identity: a crossed pair's loser leaves service and its slot is erased once drained", "[integration][proven_identity]")
@@ -83,23 +83,23 @@ TEST_CASE("proven identity: a crossed pair's loser leaves service and its slot i
     {
         manual_clock::reset();
         crossed_net net;
-        const std::size_t slots_a = net.a.e.registry().slot_count();
-        const std::size_t slots_b = net.b.e.registry().slot_count();
+        const std::size_t slots_a = net.a.e.sessions().registry().slot_count();
+        const std::size_t slots_b = net.b.e.sessions().registry().slot_count();
         if(order == crossing::at_once)
             net.b.e.subscribe(net.id_a, k_topic);
         net.cross(order);
         net.advance_by(k_past_window);
-        CHECK(net.a.e.registry().slot_count() == slots_a + 1);
-        CHECK(net.b.e.registry().slot_count() == slots_b + 1);
+        CHECK(net.a.e.sessions().registry().slot_count() == slots_a + 1);
+        CHECK(net.b.e.sessions().registry().slot_count() == slots_b + 1);
 
-        const std::uint32_t dialing_a = net.a.e.attempt_count(net.id_b);
-        const std::uint32_t dialing_b = net.b.e.attempt_count(net.id_a);
+        const std::uint32_t dialing_a = net.a.e.sessions().directory().attempt_count(net.id_b);
+        const std::uint32_t dialing_b = net.b.e.sessions().directory().attempt_count(net.id_a);
         reach_again(net, net.a, net.id_b, net.ep_b);
         reach_again(net, net.b, net.id_a, net.ep_a);
-        CHECK(net.a.e.registry().slot_count() == slots_a + 1);
-        CHECK(net.b.e.registry().slot_count() == slots_b + 1);
-        CHECK(net.a.e.attempt_count(net.id_b) == dialing_a);
-        CHECK(net.b.e.attempt_count(net.id_a) == dialing_b);
+        CHECK(net.a.e.sessions().registry().slot_count() == slots_a + 1);
+        CHECK(net.b.e.sessions().registry().slot_count() == slots_b + 1);
+        CHECK(net.a.e.sessions().directory().attempt_count(net.id_b) == dialing_a);
+        CHECK(net.b.e.sessions().directory().attempt_count(net.id_a) == dialing_b);
         CHECK(resolution_lines(net.a.log).size() == 1);
         CHECK(resolution_lines(net.b.log).size() == 1);
         net.publish_from(publisher_of(net, order));

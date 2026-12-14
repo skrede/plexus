@@ -34,8 +34,8 @@ void mid_handshake(teardown path)
 {
     pair_cell c;
     c.s.node().dial(c.p.endpoint());
-    step_until(c.env, [&c] { return engine_of(c.p).has_session(oracle::node_id_of(0x0A)); });
-    REQUIRE_FALSE(engine_of(c.s).is_connected(slot_of(c.p)));
+    step_until(c.env, [&c] { return engine_of(c.p).sessions().directory().has_session(oracle::node_id_of(0x0A)); });
+    REQUIRE_FALSE(engine_of(c.s).sessions().directory().is_connected(slot_of(c.p)));
     tear_down(path, c.env, c.s, c.p);
     finish(path, c.env, c.s, c.p);
 }
@@ -109,8 +109,8 @@ void timer_armed(teardown path)
     const plexus::io::endpoint nowhere{"inproc", "host-void:9000"};
     c.s.node().dial(nowhere);
     c.env.ex.drain();
-    REQUIRE(engine_of(c.s).attempt_count(plexus::io::endpoint_id(nowhere)) == 1);
-    REQUIRE_FALSE(engine_of(c.s).is_dead(plexus::io::endpoint_id(nowhere)));
+    REQUIRE(engine_of(c.s).sessions().directory().attempt_count(plexus::io::endpoint_id(nowhere)) == 1);
+    REQUIRE_FALSE(engine_of(c.s).sessions().directory().is_dead(plexus::io::endpoint_id(nowhere)));
     tear_down(path, c.env, c.s, c.p);
     finish(path, c.env, c.s, c.p);
 }

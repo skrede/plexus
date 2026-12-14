@@ -109,7 +109,7 @@ seal_channel &channel_keyed_by(const fake_credentials &creds)
 TEST_CASE("security events: a rekey a session's channel reports reaches the node's observer naming the peer", "[node][security]")
 {
     events_pair p;
-    REQUIRE(p.run_until([&] { return plexus::testing::inspect(p.a).engine().is_connected(make_id(0x0b)); }));
+    REQUIRE(p.run_until([&] { return plexus::testing::inspect(p.a).engine().sessions().directory().is_connected(make_id(0x0b)); }));
 
     channel_keyed_by(p.creds_a).raise_security(security_event{.kind = security_kind::rekey, .peer = plexus::node_id{}, .cause = security_cause::none});
     p.run_until([&] { return !p.rekeys().empty(); });

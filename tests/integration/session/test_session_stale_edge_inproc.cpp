@@ -56,7 +56,7 @@ std::int32_t frames_of(const relay &r, msg_type type)
 void tear_down_b(stale_pair &net, const recording_observer &rec)
 {
     net.connect();
-    REQUIRE(net.a.is_connected(net.id_b));
+    REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
     net.transport_b.silence(mute::all);
     net.tick_until([&] { return rec.for_peer(net.id_b).disconnected > 0; }, 4 * miss_window());
     REQUIRE(rec.for_peer(net.id_b).disconnected == 1);

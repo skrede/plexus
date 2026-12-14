@@ -71,7 +71,7 @@ TEST_CASE("identity edges: a restarted peer's second accepted session replaces t
     net.drive();
 
     net.advance_by(k_past_window);
-    REQUIRE(net.b.e.is_connected(restarted));
+    REQUIRE(net.b.e.sessions().directory().is_connected(restarted));
     CHECK(ups(log_b.of(restarted)) == 1);
     CHECK(downs(log_b.of(restarted)) == 0);
     CHECK(balanced(log_b, net.b.e));
@@ -90,7 +90,7 @@ TEST_CASE("identity edges: a dial to a second endpoint that replaces a card's se
     net.a.e.note_peer(net.id_b, net.ep_b);
     net.a.e.subscribe(net.id_b, k_topic);
     net.drive();
-    REQUIRE(net.a.e.is_connected(net.id_b));
+    REQUIRE(net.a.e.sessions().directory().is_connected(net.id_b));
 
     net.a.e.links().dial_endpoint(ep_b2);
     net.drive();
@@ -111,9 +111,9 @@ TEST_CASE("identity edges: a crossed survivor's teardown reports its identity di
     net.b.e.add_observer(log_b);
     net.cross(crossing::incumbent_loses);
     net.advance_by(k_past_window);
-    REQUIRE(net.b.e.session_for(net.id_a) != nullptr);
+    REQUIRE(net.b.e.sessions().directory().session_for(net.id_a) != nullptr);
 
-    net.b.e.session_for(net.id_a)->tear_down();
+    net.b.e.sessions().directory().session_for(net.id_a)->tear_down();
     net.drive();
     CHECK(log_b.of(net.id_a) == std::vector<edge>{edge::connected, edge::ready, edge::disconnected});
     CHECK(balanced(log_b, net.b.e));
@@ -133,8 +133,8 @@ TEST_CASE("identity edges: repeated connect and disconnect cycles keep every ide
 
     for(std::int32_t i = 0; i < k_cycles; ++i)
     {
-        REQUIRE(net.b.e.session_for(net.id_a) != nullptr);
-        net.b.e.session_for(net.id_a)->tear_down();
+        REQUIRE(net.b.e.sessions().directory().session_for(net.id_a) != nullptr);
+        net.b.e.sessions().directory().session_for(net.id_a)->tear_down();
         net.advance_by(k_redial);
     }
     // A dropped dialed session ends at its redial, in the turn the redial completes, so the dialer ends up.

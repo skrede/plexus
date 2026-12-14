@@ -68,7 +68,7 @@ bool connected_throughout(stale_pair &net, std::chrono::nanoseconds from, std::c
     for(std::chrono::nanoseconds t = from; t < until; t += k_tick_granularity)
     {
         net.advance(k_tick_granularity);
-        kept = kept && net.a.is_connected(net.id_b);
+        kept = kept && net.a.sessions().directory().is_connected(net.id_b);
     }
     return kept;
 }
@@ -79,20 +79,20 @@ void expect_alive_again_on(stale_pair &net, const peer_log &log, const stale_eng
     net.transport_b.silence(mute::none);
     net.tick_until([&] { return log.alive > alive; }, miss_window());
     CHECK(log.alive == alive + 1);
-    CHECK(net.a.session_for(net.id_b) == session);
+    CHECK(net.a.sessions().directory().session_for(net.id_b) == session);
 }
 
 void expect_torn_down_at(stale_pair &net, const peer_log &log, std::chrono::nanoseconds timeout)
 {
     net.transport_b.silence(mute::all);
     net.tick_until([] { return false; }, timeout - k_tick_granularity);
-    CHECK(net.a.is_connected(net.id_b));
+    CHECK(net.a.sessions().directory().is_connected(net.id_b));
     CHECK(log.causes.empty());
 
     net.tick_until([&] { return !log.causes.empty(); }, 2 * k_tick_granularity);
     REQUIRE(log.causes.size() == 1);
     CHECK(log.causes.front() == disconnect_cause::heartbeat_timeout);
-    CHECK_FALSE(net.a.is_connected(net.id_b));
+    CHECK_FALSE(net.a.sessions().directory().is_connected(net.id_b));
 }
 
 }
@@ -104,9 +104,9 @@ TEST_CASE("session stale: with the default options and the all_required policy a
     peer_log log(net.id_b);
     net.a.add_observer(log);
     net.connect();
-    REQUIRE(net.a.is_connected(net.id_b));
-    const auto *session = net.a.session_for(net.id_b);
-    const auto attempts = net.a.attempt_count(net.id_b);
+    REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
+    const auto *session = net.a.sessions().directory().session_for(net.id_b);
+    const auto attempts = net.a.sessions().directory().attempt_count(net.id_b);
     net.tick_until([] { return false; }, 2 * k_tick_granularity);
 
     net.transport_b.silence(mute::all);
@@ -115,8 +115,8 @@ TEST_CASE("session stale: with the default options and the all_required policy a
     CHECK(to_lost <= miss_window() + k_tick_granularity);
     CHECK(connected_throughout(net, to_lost, k_pause));
     CHECK(log.causes.empty());
-    CHECK(net.a.attempt_count(net.id_b) == attempts);
-    CHECK(net.a.session_for(net.id_b) == session);
+    CHECK(net.a.sessions().directory().attempt_count(net.id_b) == attempts);
+    CHECK(net.a.sessions().directory().session_for(net.id_b) == session);
     expect_alive_again_on(net, log, session);
 }
 
@@ -127,12 +127,12 @@ TEST_CASE("session stale: with the default options a silent peer is torn down on
     peer_log log(net.id_b);
     net.a.add_observer(log);
     net.connect();
-    REQUIRE(net.a.is_connected(net.id_b));
-    const auto attempts = net.a.attempt_count(net.id_b);
+    REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
+    const auto attempts = net.a.sessions().directory().attempt_count(net.id_b);
 
     expect_torn_down_at(net, log, k_default_teardown);
-    net.tick_until([&] { return net.a.attempt_count(net.id_b) > attempts; }, miss_window());
-    CHECK(net.a.attempt_count(net.id_b) > attempts);
+    net.tick_until([&] { return net.a.sessions().directory().attempt_count(net.id_b) > attempts; }, miss_window());
+    CHECK(net.a.sessions().directory().attempt_count(net.id_b) > attempts);
     CHECK(log.causes.size() == 1);
 }
 
@@ -143,7 +143,7 @@ TEST_CASE("session stale: a configured teardown timeout tears a silent peer down
     peer_log log(net.id_b);
     net.a.add_observer(log);
     net.connect();
-    REQUIRE(net.a.is_connected(net.id_b));
+    REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
 
     expect_torn_down_at(net, log, k_short_teardown);
 }
@@ -157,15 +157,15 @@ TEST_CASE("session stale: a clock jump longer than the teardown timeout tears no
     net.a.add_observer(log_a);
     net.b.add_observer(log_b);
     net.connect();
-    REQUIRE(net.a.is_connected(net.id_b));
-    const auto *session = net.a.session_for(net.id_b);
+    REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
+    const auto *session = net.a.sessions().directory().session_for(net.id_b);
 
     net.advance(k_short_teardown + k_tick_granularity);
     net.tick_until([] { return false; }, 2 * miss_window());
     CHECK(log_a.causes.empty());
     CHECK(log_b.causes.empty());
-    CHECK(net.a.is_connected(net.id_b));
-    CHECK(net.a.session_for(net.id_b) == session);
+    CHECK(net.a.sessions().directory().is_connected(net.id_b));
+    CHECK(net.a.sessions().directory().session_for(net.id_b) == session);
 }
 
 TEST_CASE("session stale: a tick late by less than the teardown timeout still sweeps a silent peer", "[integration][session_stale]")
@@ -175,7 +175,7 @@ TEST_CASE("session stale: a tick late by less than the teardown timeout still sw
     peer_log log(net.id_b);
     net.a.add_observer(log);
     net.connect();
-    REQUIRE(net.a.is_connected(net.id_b));
+    REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
 
     net.transport_b.silence(mute::all);
     net.tick_until([] { return false; }, k_short_teardown - std::chrono::milliseconds(500));

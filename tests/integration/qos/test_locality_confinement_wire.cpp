@@ -84,15 +84,15 @@ TEST_CASE("locality confinement: a local-confined subscribe toward a tcp peer es
         //     reach/dial. No slot is built, so no dial was attempted, no path established.
         a.subscribe(remote_id, "confined.topic", locality::local);
         ex.drain();
-        REQUIRE_FALSE(a.has_session(remote_id));  // no slot built for the refused demand
-        REQUIRE_FALSE(a.is_connected(remote_id)); // no remote path established
+        REQUIRE_FALSE(a.sessions().directory().has_session(remote_id));  // no slot built for the refused demand
+        REQUIRE_FALSE(a.sessions().directory().is_connected(remote_id)); // no remote path established
 
         // (2) The functional control: a PROCESS-scoped subscription toward the inproc peer
         //     (whose tier IS process) is ADMITTED — it dials, handshakes, and connects.
         //     The gate refuses only an out-of-scope mask, never all demand.
         a.subscribe(inproc_id, "open.topic", locality::process);
         ex.drain();
-        REQUIRE(a.is_connected(inproc_id)); // an in-scope demand established a real path
+        REQUIRE(a.sessions().directory().is_connected(inproc_id)); // an in-scope demand established a real path
 
         ++proven;
     }

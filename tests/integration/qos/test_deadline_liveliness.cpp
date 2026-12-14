@@ -16,12 +16,12 @@ TEST_CASE("deadline liveliness: a data gap beyond the requested deadline fires e
         // A subscribes to B's topic with its OWN requested deadline (the new overload).
         n.a.subscribe(n.id_b, "topic", subscriber_qos{.requested_deadline_ns = ns_of(k_period)});
         n.drive();
-        REQUIRE(n.a.is_connected(n.id_b));
+        REQUIRE(n.a.sessions().directory().is_connected(n.id_b));
 
         // A's subscribe already drove B's on_subscribe -> attach_for_fanout, so B fans
         // "topic" back to A. Resolve B's accepted slot to drive the publishes.
         const plexus::node_id b_inbound = n.id_a;
-        auto *b_to_a                    = n.b.session_for(b_inbound);
+        auto *b_to_a                    = n.b.sessions().directory().session_for(b_inbound);
         REQUIRE(b_to_a != nullptr);
 
         // A first data frame stamps the deadline clock.
@@ -65,7 +65,7 @@ TEST_CASE("deadline liveliness: a heartbeat lapse beyond the lease fires exactly
         // A subscribes with only a lease requested (no deadline).
         n.a.subscribe(n.id_b, "topic", subscriber_qos{.requested_lease_ns = ns_of(k_lease)});
         n.drive();
-        REQUIRE(n.a.is_connected(n.id_b));
+        REQUIRE(n.a.sessions().directory().is_connected(n.id_b));
 
         // With the tick emitting keepalive heartbeats across the live connection,
         // advancing several lease windows must NOT expire the lease (presence asserted).
@@ -80,7 +80,7 @@ TEST_CASE("deadline liveliness: a heartbeat lapse beyond the lease fires exactly
         // Now silence the peer: tear B's accepted slot down so no heartbeat AND no data
         // reaches A. (A's own tick keeps firing but stamps nothing for B once silent.)
         const plexus::node_id b_inbound = n.id_a;
-        auto *b_to_a                    = n.b.session_for(b_inbound);
+        auto *b_to_a                    = n.b.sessions().directory().session_for(b_inbound);
         REQUIRE(b_to_a != nullptr);
         b_to_a->tear_down();
         n.drive();

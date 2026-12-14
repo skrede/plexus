@@ -33,8 +33,8 @@ TEST_CASE("dial expiry: a dial whose first handshake request is lost is redialed
     net.advance(1ms);
     REQUIRE(net.transport_a.relay_count() == 2);
     CHECK(net.transport_a.relay_at(1).sent().front().at - net.transport_a.relay_at(0).sent().front().at == k_window + 1ms + d);
-    CHECK(net.a.is_connected(net.id_b));
-    CHECK(net.b.is_connected(net.id_a));
+    CHECK(net.a.sessions().directory().is_connected(net.id_b));
+    CHECK(net.b.sessions().directory().is_connected(net.id_a));
 }
 
 TEST_CASE("dial expiry: each expired handshake counts a failed attempt until a bounded redial surrenders, the dead edge last", "[integration][dial_expiry]")
@@ -45,13 +45,13 @@ TEST_CASE("dial expiry: each expired handshake counts a failed attempt until a b
     net.reach_muted();
 
     net.advance(k_window + 1ms);
-    CHECK(net.a.attempt_count(net.id_b) == 1);
-    CHECK(net.advance_until([&] { return net.a.is_dead(net.id_b); }, 10s));
+    CHECK(net.a.sessions().directory().attempt_count(net.id_b) == 1);
+    CHECK(net.advance_until([&] { return net.a.sessions().directory().is_dead(net.id_b); }, 10s));
     net.ex.drain();
     CHECK(net.rec.for_peer(net.id_b).rejected == 3);
     CHECK(net.rec.for_peer(net.id_b).dead == 1);
     CHECK(net.transport_a.relay_count() == 3);
-    CHECK(net.a.attempt_count(net.id_b) == 3);
+    CHECK(net.a.sessions().directory().attempt_count(net.id_b) == 3);
     CHECK(net.order.edges == "rrrd");
 }
 
@@ -70,7 +70,7 @@ TEST_CASE("dial expiry: a dial with a handshake retry budget re-sends on its cha
 
     net.advance(k_window + 1ms);
     REQUIRE(net.rec.for_peer(net.id_b).rejected == 1);
-    CHECK(net.advance_until([&] { return net.a.is_connected(net.id_b); }, 5s));
+    CHECK(net.advance_until([&] { return net.a.sessions().directory().is_connected(net.id_b); }, 5s));
     CHECK(net.transport_a.relay_count() == 2);
     CHECK(net.requests_on(0) == 3);
 }

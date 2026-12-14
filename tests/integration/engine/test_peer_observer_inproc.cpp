@@ -210,7 +210,7 @@ TEST_CASE("inproc observer: connected fires once and ready fires immediately for
         net.drive();
 
         const auto &c = rec.for_peer(net.id_b);
-        REQUIRE(net.a.is_connected(net.id_b));
+        REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
         REQUIRE(c.connected == 1);
         REQUIRE(c.reconnected == 0);
         REQUIRE(c.ready == 1);        // zero-subscribe peer fires ready on complete
@@ -243,14 +243,14 @@ TEST_CASE("inproc observer: a drop+redial fires reconnected (NOT a second connec
         // A REAL transport drop: close B's accepted end so A observes on_error. The
         // dialer's disconnected fires when the redial tears down the dead session, so
         // it lands after the backoff fires (below), not on the bare drop.
-        net.b.session_for(net.id_a)->tear_down();
+        net.b.sessions().directory().session_for(net.id_a)->tear_down();
         net.drive();
 
         // Drive the backoff: A tears down the dead session (disconnected) then re-dials
         // and re-handshakes; reconnected fires, NOT a second connected (the
         // discriminator lives on the record, not the session).
         net.advance(k_ceiling);
-        REQUIRE(net.a.is_connected(net.id_b));
+        REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
         const auto &c = rec.for_peer(net.id_b);
         REQUIRE(c.connected == 1);    // still exactly one connected
         REQUIRE(c.reconnected == 1);  // the redial fired reconnected
@@ -295,12 +295,12 @@ TEST_CASE("inproc observer: dead fires once when the driver surrenders, and the 
         a.links().reach_peer(id_b);
         a.links().reach_peer(id_c);
         ex.drain();
-        REQUIRE(a.is_connected(id_b));
-        REQUIRE(a.is_connected(id_c));
+        REQUIRE(a.sessions().directory().is_connected(id_b));
+        REQUIRE(a.sessions().directory().is_connected(id_c));
 
         // A completed re-dial resets the attempt counter, so b stops listening before the one real drop.
         transport_b.close();
-        b.session_for(make_id(0xA1))->tear_down();
+        b.sessions().directory().session_for(make_id(0xA1))->tear_down();
         ex.drain();
         for(std::uint32_t n = 1; n < k_max_attempts; ++n)
         {
@@ -309,11 +309,11 @@ TEST_CASE("inproc observer: dead fires once when the driver surrenders, and the 
         }
         ex.drain(); // flush the posted dead edge
 
-        REQUIRE(a.is_dead(id_b));
+        REQUIRE(a.sessions().directory().is_dead(id_b));
         REQUIRE(rec.for_peer(id_b).dead == 1);
         REQUIRE(rec.for_peer(id_b).last_kind == peer_kind::dialed);
         REQUIRE(rec.for_peer(id_c).dead == 0); // the live peer never died
-        REQUIRE(a.is_connected(id_c));
+        REQUIRE(a.sessions().directory().is_connected(id_c));
         ++proven;
     }
     REQUIRE(proven == k_iterations);
@@ -343,7 +343,7 @@ TEST_CASE("inproc observer: rejected fires once carrying the real refusal reason
         REQUIRE(c.last_reason == handshake_outcome::reject_version);
         REQUIRE(c.connected == 0);    // an un-established session never connected
         REQUIRE(c.disconnected == 0); // rejected fires alone (no spurious disconnect)
-        REQUIRE(!net.a.is_connected(net.id_b));
+        REQUIRE(!net.a.sessions().directory().is_connected(net.id_b));
         ++proven;
     }
     REQUIRE(proven == k_iterations);
@@ -367,17 +367,17 @@ TEST_CASE("inproc observer: on_peer_ready over the REAL loop, then the awaited p
         net.a.note_peer(net.id_b, net.ep_b);
         net.a.subscribe(net.id_b, "topic");
         net.drive();
-        REQUIRE(net.a.is_connected(net.id_b));
+        REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
         REQUIRE(rec.for_peer(net.id_b).ready == 1); // fires once after the ack drains
 
         // The awaited publish: A is the subscriber, so B publishes and the frame lands
         // at A's per-session sink. Proves the subscribe round-trip actually wired the
         // fan-out (a never-firing ready would leave this empty).
-        auto *a_to_b = net.a.session_for(net.id_b);
+        auto *a_to_b = net.a.sessions().directory().session_for(net.id_b);
         std::vector<std::string> a_received;
         plexus::testing::inspect(*a_to_b).hooks().on_message([&](std::string_view, std::span<const std::byte> d) { a_received.emplace_back(to_string(d)); });
 
-        auto *b_inbound = net.b.session_for(net.id_a);
+        auto *b_inbound = net.b.sessions().directory().session_for(net.id_a);
         REQUIRE(b_inbound != nullptr);
         net.drive(); // let B's producer-side fanout settle from A's subscribe
         net.b.messages().publisher().publish("topic", as_bytes(payload), b_inbound->status().session_id());
@@ -410,10 +410,10 @@ TEST_CASE("inproc observer: ready fires EXACTLY once per cycle across a reconnec
 
         // Drop + redial: the fresh incarnation re-arms the latch, resurrects the
         // subscribe through the counted path, and fires ready a SECOND time once acked.
-        net.b.session_for(net.id_a)->tear_down();
+        net.b.sessions().directory().session_for(net.id_a)->tear_down();
         net.drive();
         net.advance(k_ceiling);
-        REQUIRE(net.a.is_connected(net.id_b));
+        REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
 
         const auto &c = rec.for_peer(net.id_b);
         REQUIRE(c.ready == 2); // exactly two -> fire-once-per-cycle + re-arm
@@ -443,7 +443,7 @@ TEST_CASE("inproc observer: premature-ready window - ready stays 1 while the res
         net.a.note_peer(net.id_b, net.ep_b);
         net.a.links().reach_peer(net.id_b);
         net.drive();
-        REQUIRE(net.a.is_connected(net.id_b));
+        REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
         REQUIRE(rec.for_peer(net.id_b).ready == 1); // cycle 1: zero-subscribe ready
         net.a.subscribe(net.id_b, "topic-1");
         net.a.subscribe(net.id_b, "topic-2");
@@ -455,12 +455,12 @@ TEST_CASE("inproc observer: premature-ready window - ready stays 1 while the res
         // handshake completes runs on_complete -> resubscribe_all (counter now N) ->
         // maybe_fire_ready (held back, count N > 0), but NOT yet the resurrected
         // subscribe_responses (still in flight). The cycle-2 ready cannot have fired.
-        net.b.session_for(net.id_a)->tear_down();
+        net.b.sessions().directory().session_for(net.id_a)->tear_down();
         net.drive();
         manual_clock::advance(k_ceiling);
-        while(net.ex.step() && !net.a.is_connected(net.id_b))
+        while(net.ex.step() && !net.a.sessions().directory().is_connected(net.id_b))
             ;
-        REQUIRE(net.a.is_connected(net.id_b));      // reconnect handshake complete
+        REQUIRE(net.a.sessions().directory().is_connected(net.id_b));      // reconnect handshake complete
         REQUIRE(rec.for_peer(net.id_b).ready == 1); // STILL 1 — held during the resurrection window
 
         // Drain the resurrected subscribe_responses: now the count reaches 0 and the
@@ -498,7 +498,7 @@ TEST_CASE("inproc observer: an accepted (inbound) peer fires connected/disconnec
 
         // Drop the connection from A's side: B's accepted session tears down and fires
         // disconnected, but an accepted peer owns no driver, so NEVER reconnect/dead.
-        net.a.session_for(net.id_b)->tear_down();
+        net.a.sessions().directory().session_for(net.id_b)->tear_down();
         net.drive();
         const auto &c = rec.for_peer(inbound);
         REQUIRE(c.disconnected == 1);
@@ -551,7 +551,7 @@ TEST_CASE("inproc observer: calling engine.subscribe from inside an observer cal
         net.drive(); // the nested subscribe runs on a later turn — no crash
 
         REQUIRE(obs.connected == 1);
-        REQUIRE(net.a.is_connected(net.id_b));
+        REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
         ++proven;
     }
     REQUIRE(proven == k_iterations);
@@ -600,7 +600,7 @@ TEST_CASE("inproc observer: (un)registering an observer from inside a lifecycle 
         net.drive();
 
         REQUIRE(first.connected == 1); // fired once, then unregistered
-        REQUIRE(net.a.is_connected(net.id_b));
+        REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
         REQUIRE(second.for_peer(net.id_b).connected == 1); // the co-observer is untouched
         ++proven;
     }
@@ -624,12 +624,12 @@ TEST_CASE("inproc observer: a forged subscribe_response with no outstanding matc
         net.a.note_peer(net.id_b, net.ep_b);
         net.a.links().reach_peer(net.id_b);
         net.drive();
-        REQUIRE(net.a.is_connected(net.id_b));
+        REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
         REQUIRE(rec.for_peer(net.id_b).ready == 1); // zero-subscribe ready fired
 
         // FORGE a subscribe_response with NO outstanding subscribe: the underflow
         // guard warns-and-drops it BEFORE the decrement, so the uint16_t cannot wrap.
-        auto *a_session = net.a.session_for(net.id_b);
+        auto *a_session = net.a.sessions().directory().session_for(net.id_b);
         REQUIRE(a_session != nullptr);
         auto forged = make_subscribe_response(a_session->status().peer_session_id());
         a_session->intake().receive(forged);
@@ -639,17 +639,17 @@ TEST_CASE("inproc observer: a forged subscribe_response with no outstanding matc
         // the counter was not corrupted. (ready already latched this cycle, so no new
         // ready edge fires; the proof is that the legit subscribe completes its ack
         // cycle cleanly and the session stays connected.)
-        REQUIRE(net.a.is_connected(net.id_b));
+        REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
         net.a.subscribe(net.id_b, "post-forge-topic");
         net.drive();
-        REQUIRE(net.a.is_connected(net.id_b));
+        REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
 
         // A second connection cycle proves ready is reachable again: drop+redial and
         // assert ready re-fires (count 2) — impossible if the counter had wrapped.
-        net.b.session_for(net.id_a)->tear_down();
+        net.b.sessions().directory().session_for(net.id_a)->tear_down();
         net.drive();
         net.advance(k_ceiling);
-        REQUIRE(net.a.is_connected(net.id_b));
+        REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
         REQUIRE(rec.for_peer(net.id_b).ready == 2);
         ++proven;
     }

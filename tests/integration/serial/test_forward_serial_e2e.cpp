@@ -55,7 +55,7 @@ std::string to_string(std::span<const std::byte> b)
 std::uint64_t session_epoch(relay_node &n, const node_id &proven)
 {
     std::uint64_t epoch = 0;
-    plexus::testing::inspect(n).engine().registry().for_each_connected(
+    plexus::testing::inspect(n).engine().sessions().registry().for_each_connected(
             [&](const node_id &, auto &s)
             {
                 if(s.status().peer_identity() == proven)

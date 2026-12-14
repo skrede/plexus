@@ -17,7 +17,7 @@ TEST_CASE("node_close a closed node's sessions drop at its peer and its slots ho
     close_or_fail(net.a);
     net.ex.drain();
     REQUIRE(net.b_sessions() == 0);
-    REQUIRE_FALSE(plexus::testing::inspect(net.a).engine().has_session(net.dialed_slot));
+    REQUIRE_FALSE(plexus::testing::inspect(net.a).engine().sessions().directory().has_session(net.dialed_slot));
     REQUIRE(net.live_channels() == 0);
 }
 
@@ -25,13 +25,13 @@ TEST_CASE("node_close a closed node arms no redial however long its executor run
 {
     close_net net;
     net.connect();
-    const std::uint32_t attempts = plexus::testing::inspect(net.a).engine().attempt_count(net.dialed_slot);
+    const std::uint32_t attempts = plexus::testing::inspect(net.a).engine().sessions().directory().attempt_count(net.dialed_slot);
 
     close_or_fail(net.a);
     const std::uint64_t before = net.mint_key();
     net.run_for(k_backoff * 20);
     REQUIRE(net.mint_key() == before + 1);
-    REQUIRE(plexus::testing::inspect(net.a).engine().attempt_count(net.dialed_slot) == attempts);
+    REQUIRE(plexus::testing::inspect(net.a).engine().sessions().directory().attempt_count(net.dialed_slot) == attempts);
     REQUIRE(net.b_sessions() == 0);
 }
 

@@ -77,7 +77,7 @@ public:
                     if(!reach.via)
                         fn(id);
                 });
-        m_engine.registry().for_each_connected(
+        m_engine.sessions().registry().for_each_connected(
                 [&](const plexus::node_id &id, const auto &)
                 {
                     if(std::ranges::none_of(known.candidates(id), [](const io::route_candidate &c) { return c.is_direct(); }))

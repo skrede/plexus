@@ -73,7 +73,7 @@ struct dial_pair
     int connected_count()
     {
         int n = 0;
-        a.registry().for_each_connected([&](const plexus::node_id &, auto &) { ++n; });
+        a.sessions().registry().for_each_connected([&](const plexus::node_id &, auto &) { ++n; });
         return n;
     }
 };
@@ -111,8 +111,8 @@ TEST_CASE("routing_engine_dial: dialing an endpoint builds exactly one completed
     p.a.links().dial_endpoint(ep);
     p.ex.drain();
 
-    REQUIRE(p.a.is_connected(endpoint_id(ep)));
-    REQUIRE(p.a.session_for(endpoint_id(ep))->status().session_id() != 0);
+    REQUIRE(p.a.sessions().directory().is_connected(endpoint_id(ep)));
+    REQUIRE(p.a.sessions().directory().session_for(endpoint_id(ep))->status().session_id() != 0);
     REQUIRE(p.connected_count() == 1);
 }
 
@@ -124,7 +124,7 @@ TEST_CASE("routing_engine_dial: reaching a peer whose endpoint another slot alre
     // A provisional dial slot claims the endpoint.
     p.a.links().dial_endpoint(ep);
     p.ex.drain();
-    REQUIRE(p.a.is_connected(endpoint_id(ep)));
+    REQUIRE(p.a.sessions().directory().is_connected(endpoint_id(ep)));
 
     // A discovered peer with a DIFFERENT id advertises the SAME endpoint. ensure_slot must decline
     // (the endpoint is already claimed) and reach must not touch the absent driver — before the slot
@@ -150,8 +150,8 @@ TEST_CASE("routing_engine_dial: redialing the same endpoint mints no second slot
 
     p.a.links().dial_endpoint(ep);
     p.ex.drain();
-    REQUIRE(p.a.is_connected(endpoint_id(ep)));
-    const auto epoch = p.a.session_for(endpoint_id(ep))->status().session_id();
+    REQUIRE(p.a.sessions().directory().is_connected(endpoint_id(ep)));
+    const auto epoch = p.a.sessions().directory().session_for(endpoint_id(ep))->status().session_id();
 
     // The same endpoint hashes to the same provisional id, so ensure_slot's find early-returns and
     // endpoint_claimed never trips: the persistent slot and its epoch survive the redial.
@@ -159,5 +159,5 @@ TEST_CASE("routing_engine_dial: redialing the same endpoint mints no second slot
     p.ex.drain();
 
     REQUIRE(p.connected_count() == 1);
-    REQUIRE(p.a.session_for(endpoint_id(ep))->status().session_id() == epoch);
+    REQUIRE(p.a.sessions().directory().session_for(endpoint_id(ep))->status().session_id() == epoch);
 }

@@ -119,7 +119,7 @@ TEST_CASE("relay refresh: a live-but-idle reported origin survives past awarenes
     for(int i = 0; i < 10; ++i)
         net.advance(std::chrono::milliseconds(200));
 
-    REQUIRE(net.r.is_connected(net.id_o)); // the live path never dropped
+    REQUIRE(net.r.sessions().directory().is_connected(net.id_o)); // the live path never dropped
     REQUIRE(net.downstream_sees_origin() == 1);
 }
 
@@ -134,7 +134,7 @@ TEST_CASE("relay refresh: a downstream degrades origins via a relay whose sessio
     // D's only path to O is via R. Tearing down D's session to R degrades O to UNREACHABLE-NOT-DEAD: the
     // dead relay can no longer withdraw O, but O's identity and its via edge are RETAINED (distinguishable
     // from a peer that genuinely left) so the path recovers if R returns — never conflated with disappeared.
-    net.d.session_for(net.id_r)->tear_down();
+    net.d.sessions().directory().session_for(net.id_r)->tear_down();
     net.drive();
 
     REQUIRE(net.downstream_sees_origin() == 1); // the row is kept, not retired

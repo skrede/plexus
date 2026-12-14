@@ -27,17 +27,17 @@ TEST_CASE("observer over asio: on_peer_ready over the REAL loop, then the awaite
         // so ready fires after its ack.
         a.eng.note_peer(id_b, b.listen_ep());
         a.eng.subscribe(id_b, "topic");
-        plexus::testing::pump_until(io, [&] { return a.eng.is_connected(id_b) && rec.for_peer(id_b).ready == 1; }, k_pump_bound);
-        REQUIRE(a.eng.is_connected(id_b));
+        plexus::testing::pump_until(io, [&] { return a.eng.sessions().directory().is_connected(id_b) && rec.for_peer(id_b).ready == 1; }, k_pump_bound);
+        REQUIRE(a.eng.sessions().directory().is_connected(id_b));
         REQUIRE(rec.for_peer(id_b).ready == 1);
 
         // The awaited publish: A is the subscriber; B publishes and the frame lands at
         // A's per-session sink — proving the subscribe round-trip wired the fan-out.
-        auto *a_to_b = a.eng.session_for(id_b);
+        auto *a_to_b = a.eng.sessions().directory().session_for(id_b);
         std::vector<std::string> a_received;
         plexus::testing::inspect(*a_to_b).hooks().on_message([&](std::string_view, std::span<const std::byte> d) { a_received.emplace_back(to_string(d)); });
 
-        auto *b_inbound = b.eng.session_for(make_id(0xA1));
+        auto *b_inbound = b.eng.sessions().directory().session_for(make_id(0xA1));
         REQUIRE(b_inbound != nullptr);
         settle(io); // let B's producer-side fanout settle from A's subscribe
         b.eng.messages().publisher().publish("topic", as_bytes(payload), b_inbound->status().session_id());
@@ -67,12 +67,12 @@ TEST_CASE("observer over asio: ready fires EXACTLY once per cycle across a real 
 
         a.eng.note_peer(id_b, b.listen_ep());
         a.eng.subscribe(id_b, "topic");
-        plexus::testing::pump_until(io, [&] { return a.eng.is_connected(id_b) && rec.for_peer(id_b).ready == 1; }, k_pump_bound);
+        plexus::testing::pump_until(io, [&] { return a.eng.sessions().directory().is_connected(id_b) && rec.for_peer(id_b).ready == 1; }, k_pump_bound);
         REQUIRE(rec.for_peer(id_b).ready == 1); // cycle 1
 
         // Real socket drop + re-dial: the fresh incarnation re-arms and resurrects the
         // remembered subscribe through the counted path, firing ready a SECOND time.
-        b.eng.session_for(make_id(0xA1))->tear_down();
+        b.eng.sessions().directory().session_for(make_id(0xA1))->tear_down();
         plexus::testing::pump_until(io, [&] { return rec.for_peer(id_b).ready == 2; }, k_pump_bound);
 
         const auto &c = rec.for_peer(id_b);
@@ -102,7 +102,7 @@ TEST_CASE("observer over asio: premature-ready window - ready stays 1 across the
         // the live session so each is remembered. The reconnect resurrects all N.
         a.eng.note_peer(id_b, b.listen_ep());
         a.eng.links().reach_peer(id_b);
-        plexus::testing::pump_until(io, [&] { return a.eng.is_connected(id_b) && rec.for_peer(id_b).ready == 1; }, k_pump_bound);
+        plexus::testing::pump_until(io, [&] { return a.eng.sessions().directory().is_connected(id_b) && rec.for_peer(id_b).ready == 1; }, k_pump_bound);
         REQUIRE(rec.for_peer(id_b).ready == 1); // cycle 1: zero-subscribe ready
         a.eng.subscribe(id_b, "topic-1");
         a.eng.subscribe(id_b, "topic-2");
@@ -119,7 +119,7 @@ TEST_CASE("observer over asio: premature-ready window - ready stays 1 across the
         // already have advanced to 2 by the time the reconnected predicate settles; the
         // load-bearing assertion is that it never OVERSHOOTS 2 (a bypass of the counted
         // path would fire ready more than once per resurrected cycle).
-        b.eng.session_for(make_id(0xA1))->tear_down();
+        b.eng.sessions().directory().session_for(make_id(0xA1))->tear_down();
         plexus::testing::pump_until(io, [&] { return rec.for_peer(id_b).reconnected == 1; }, k_pump_bound);
         REQUIRE(rec.for_peer(id_b).reconnected == 1);
         REQUIRE(rec.for_peer(id_b).ready <= 2); // never premature past the cycle count

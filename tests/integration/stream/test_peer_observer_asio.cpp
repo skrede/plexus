@@ -21,10 +21,10 @@ TEST_CASE("observer over asio: connected fires once and ready fires immediately 
 
         a.eng.note_peer(id_b, b.listen_ep());
         a.eng.links().reach_peer(id_b);
-        plexus::testing::pump_until(io, [&] { return a.eng.is_connected(id_b) && rec.for_peer(id_b).ready == 1; }, k_pump_bound);
+        plexus::testing::pump_until(io, [&] { return a.eng.sessions().directory().is_connected(id_b) && rec.for_peer(id_b).ready == 1; }, k_pump_bound);
 
         const auto &c = rec.for_peer(id_b);
-        REQUIRE(a.eng.is_connected(id_b));
+        REQUIRE(a.eng.sessions().directory().is_connected(id_b));
         REQUIRE(c.connected == 1);
         REQUIRE(c.reconnected == 0);
         REQUIRE(c.ready == 1);
@@ -51,17 +51,17 @@ TEST_CASE("observer over asio: a real socket drop+redial fires reconnected (NOT 
 
         a.eng.note_peer(id_b, b.listen_ep());
         a.eng.links().reach_peer(id_b);
-        plexus::testing::pump_until(io, [&] { return a.eng.is_connected(id_b); }, k_pump_bound);
+        plexus::testing::pump_until(io, [&] { return a.eng.sessions().directory().is_connected(id_b); }, k_pump_bound);
         REQUIRE(rec.for_peer(id_b).connected == 1);
 
         // A REAL transport drop: close B's accepted socket so A observes the drop and
         // re-dials over a fresh socket, re-handshaking. reconnected fires (not a second
         // connected); the dead session's tear_down fires disconnected.
-        b.eng.session_for(make_id(0xA1))->tear_down();
-        plexus::testing::pump_until(io, [&] { return rec.for_peer(id_b).reconnected == 1 && a.eng.is_connected(id_b); }, k_pump_bound);
+        b.eng.sessions().directory().session_for(make_id(0xA1))->tear_down();
+        plexus::testing::pump_until(io, [&] { return rec.for_peer(id_b).reconnected == 1 && a.eng.sessions().directory().is_connected(id_b); }, k_pump_bound);
 
         const auto &c = rec.for_peer(id_b);
-        REQUIRE(a.eng.is_connected(id_b));
+        REQUIRE(a.eng.sessions().directory().is_connected(id_b));
         REQUIRE(c.connected == 1);
         REQUIRE(c.reconnected == 1);
         REQUIRE(c.disconnected == 1);
@@ -91,7 +91,7 @@ TEST_CASE("observer over asio: dead fires once when the driver surrenders agains
         a.eng.links().reach_peer(id_b);
         plexus::testing::pump_until(io, [&] { return rec.for_peer(id_b).dead == 1; }, k_pump_bound);
 
-        REQUIRE(a.eng.is_dead(id_b));
+        REQUIRE(a.eng.sessions().directory().is_dead(id_b));
         REQUIRE(rec.for_peer(id_b).dead == 1);
         REQUIRE(rec.for_peer(id_b).connected == 0); // never connected
         REQUIRE(rec.for_peer(id_b).last_kind == peer_kind::dialed);
@@ -126,7 +126,7 @@ TEST_CASE("observer over asio: rejected fires once carrying the real refusal rea
         REQUIRE(c.rejected >= 1);
         REQUIRE(c.last_reason == handshake_outcome::reject_version);
         REQUIRE(c.connected == 0);
-        REQUIRE(!a.eng.is_connected(id_b));
+        REQUIRE(!a.eng.sessions().directory().is_connected(id_b));
         ++proven;
     }
     REQUIRE(proven == k_iterations);

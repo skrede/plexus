@@ -52,14 +52,14 @@ public:
         targets.for_each_demand_target(
                 [&](const plexus::node_id &peer)
                 {
-                    const auto *session = m_engine.registry().directory().session_for(peer);
+                    const auto *session = m_engine.sessions().directory().session_for(peer);
                     if(!target && session != nullptr && session->status().is_complete())
                         target = peer;
                 });
         if(target)
         {
             const std::optional<publisher_gid> provider{publisher_gid{*target, 0}};
-            detail::issue_direct_call(m_engine, m_id, *m_engine.registry().directory().session_for(*target), fqn, param, std::move(on_reply), provider, deadline, with_fallback);
+            detail::issue_direct_call(m_engine, m_id, *m_engine.sessions().directory().session_for(*target), fqn, param, std::move(on_reply), provider, deadline, with_fallback);
             return;
         }
         Policy::post(m_executor, [on_reply = std::move(on_reply)]() mutable { on_reply(std::nullopt, {}, std::nullopt); });

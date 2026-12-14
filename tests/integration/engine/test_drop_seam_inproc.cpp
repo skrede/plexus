@@ -412,23 +412,23 @@ TEST_CASE("inproc drop seam: a REAL partner-end close drives an automatic re-dia
         net.discovery.announce(net.a, net.id_b, net.ep_b);
         net.a.links().reach_peer(net.id_b);
         net.drive();
-        REQUIRE(net.a.is_connected(net.id_b));
-        const auto pre_epoch = net.a.session_for(net.id_b)->status().session_id();
-        const auto before    = net.a.attempt_count(net.id_b);
+        REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
+        const auto pre_epoch = net.a.sessions().directory().session_for(net.id_b)->status().session_id();
+        const auto before    = net.a.sessions().directory().attempt_count(net.id_b);
 
         // Induce a REAL transport drop by closing B's ACCEPTED end: A's dialer
         // observes on_error from its own receive path and the production drop seam
         // routes that to A's slot-B driver — no hand-injected established-drop call.
-        auto *b_inbound = net.b.session_for(net.id_a);
+        auto *b_inbound = net.b.sessions().directory().session_for(net.id_a);
         REQUIRE(b_inbound != nullptr);
         b_inbound->tear_down();
         net.drive();
-        REQUIRE(net.a.attempt_count(net.id_b) == before + 1);
+        REQUIRE(net.a.sessions().directory().attempt_count(net.id_b) == before + 1);
 
         // Drive the backoff: A re-dials and re-handshakes a strictly-later epoch.
         net.advance(k_ceiling);
-        REQUIRE(net.a.is_connected(net.id_b));
-        REQUIRE(net.a.session_for(net.id_b)->status().session_id() != pre_epoch);
+        REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
+        REQUIRE(net.a.sessions().directory().session_for(net.id_b)->status().session_id() != pre_epoch);
         ++proven;
     }
     REQUIRE(proven == k_iterations);
@@ -446,16 +446,16 @@ TEST_CASE("inproc drop seam: a clean tear_down on the dialer's OWN session drive
         net.discovery.announce(net.a, net.id_b, net.ep_b);
         net.a.links().reach_peer(net.id_b);
         net.drive();
-        REQUIRE(net.a.is_connected(net.id_b));
-        const auto before = net.a.attempt_count(net.id_b);
+        REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
+        const auto before = net.a.sessions().directory().attempt_count(net.id_b);
 
         // A clean, self-initiated tear_down on A's OWN B-session sets m_torn_down
         // before closing the channel, so the drop seam swallows its own echo: no
         // re-dial amplification.
-        net.a.session_for(net.id_b)->tear_down();
+        net.a.sessions().directory().session_for(net.id_b)->tear_down();
         net.drive();
-        REQUIRE(net.a.attempt_count(net.id_b) == before);
-        REQUIRE(!net.a.is_dead(net.id_b));
+        REQUIRE(net.a.sessions().directory().attempt_count(net.id_b) == before);
+        REQUIRE(!net.a.sessions().directory().is_dead(net.id_b));
         ++proven;
     }
     REQUIRE(proven == k_iterations);
@@ -498,14 +498,14 @@ TEST_CASE("inproc drop seam: crossing a surrender bound marks is_dead and re-dia
         a.links().reach_peer(id_b);
         a.links().reach_peer(id_c);
         ex.drain();
-        REQUIRE(a.is_connected(id_b));
-        REQUIRE(a.is_connected(id_c));
+        REQUIRE(a.sessions().directory().is_connected(id_b));
+        REQUIRE(a.sessions().directory().is_connected(id_c));
 
         // A completed re-dial resets the attempt counter, so B stops listening before
         // the one real drop: the drop and each refused re-dial advance A's slot-B
         // counter by 1, and the last refusal reports B dead and arms no backoff.
         transport_b.close();
-        auto *b_inbound = b.session_for(make_id(0xA1));
+        auto *b_inbound = b.sessions().directory().session_for(make_id(0xA1));
         REQUIRE(b_inbound != nullptr);
         b_inbound->tear_down();
         ex.drain();
@@ -515,18 +515,18 @@ TEST_CASE("inproc drop seam: crossing a surrender bound marks is_dead and re-dia
             ex.drain();
         }
 
-        REQUIRE(a.is_dead(id_b));
-        REQUIRE(a.attempt_count(id_b) == k_max_attempts);
+        REQUIRE(a.sessions().directory().is_dead(id_b));
+        REQUIRE(a.sessions().directory().attempt_count(id_b) == k_max_attempts);
 
         // No further re-dial after surrender: another advance moves nothing.
-        const auto frozen = a.attempt_count(id_b);
+        const auto frozen = a.sessions().directory().attempt_count(id_b);
         manual_clock::advance(k_ceiling);
         ex.drain();
-        REQUIRE(a.attempt_count(id_b) == frozen);
+        REQUIRE(a.sessions().directory().attempt_count(id_b) == frozen);
 
         // Surrender without collateral: C is still connected and not dead.
-        REQUIRE(a.is_connected(id_c));
-        REQUIRE(!a.is_dead(id_c));
+        REQUIRE(a.sessions().directory().is_connected(id_c));
+        REQUIRE(!a.sessions().directory().is_dead(id_c));
         ++proven;
     }
     REQUIRE(proven == k_iterations);
@@ -546,29 +546,29 @@ TEST_CASE("inproc drop seam: a SEMANTIC protocol-error close (an FSM abort from 
         net.discovery.announce(net.a, net.id_b, net.ep_b);
         net.a.links().reach_peer(net.id_b);
         net.drive();
-        REQUIRE(net.a.is_connected(net.id_b));
-        const auto before      = net.a.attempt_count(net.id_b);
+        REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
+        const auto before      = net.a.sessions().directory().attempt_count(net.id_b);
         const int warns_before = net.a_logger.warns;
 
         // Feed A's dialer session a version_incompatible handshake response: the
         // production decode + FSM path returns abort, which the close funnel routes
         // through close_for_protocol_error — ONE warn + tear_down + the latched
         // protocol-error disposition that short-circuits the transport-drop re-dial.
-        auto *a_session = net.a.session_for(net.id_b);
+        auto *a_session = net.a.sessions().directory().session_for(net.id_b);
         REQUIRE(a_session != nullptr);
         auto reject = make_handshake_response(plexus::wire::handshake_status::version_incompatible);
         a_session->intake().receive(reject);
         net.drive();
 
         REQUIRE(net.a_logger.warns == warns_before + 1); // exactly one warn, never per-byte
-        REQUIRE(!net.a.is_connected(net.id_b));          // the session was torn down
+        REQUIRE(!net.a.sessions().directory().is_connected(net.id_b));          // the session was torn down
 
         // The dial-rearm short-circuit: a protocol-error close does NOT advance the
         // dialer's attempt_count (contrast the real-drop leg's +1). Driving the
         // backoff window confirms no re-dial was armed.
-        REQUIRE(net.a.attempt_count(net.id_b) == before);
+        REQUIRE(net.a.sessions().directory().attempt_count(net.id_b) == before);
         net.advance(k_ceiling);
-        REQUIRE(net.a.attempt_count(net.id_b) == before);
+        REQUIRE(net.a.sessions().directory().attempt_count(net.id_b) == before);
         ++proven;
     }
     REQUIRE(proven == k_iterations);
@@ -588,24 +588,24 @@ TEST_CASE("inproc drop seam: a header-undecodable complete frame closes via the 
         net.discovery.announce(net.a, net.id_b, net.ep_b);
         net.a.links().reach_peer(net.id_b);
         net.drive();
-        REQUIRE(net.a.is_connected(net.id_b));
-        const auto before      = net.a.attempt_count(net.id_b);
+        REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
+        const auto before      = net.a.sessions().directory().attempt_count(net.id_b);
         const int warns_before = net.a_logger.warns;
 
         // A complete frame whose header does NOT decode is a frame-level protocol violation:
         // on_receive warns it as malformed, then close_for_protocol_error warns and tears down.
         // It is NOT routed and NOT re-dialed (the short-circuit).
-        auto *a_session = net.a.session_for(net.id_b);
+        auto *a_session = net.a.sessions().directory().session_for(net.id_b);
         REQUIRE(a_session != nullptr);
         auto bad = make_undecodable_frame();
         a_session->intake().receive(bad);
         net.drive();
 
         REQUIRE(net.a_logger.warns == warns_before + 2);
-        REQUIRE(!net.a.is_connected(net.id_b));
-        REQUIRE(net.a.attempt_count(net.id_b) == before);
+        REQUIRE(!net.a.sessions().directory().is_connected(net.id_b));
+        REQUIRE(net.a.sessions().directory().attempt_count(net.id_b) == before);
         net.advance(k_ceiling);
-        REQUIRE(net.a.attempt_count(net.id_b) == before);
+        REQUIRE(net.a.sessions().directory().attempt_count(net.id_b) == before);
         ++proven;
     }
     REQUIRE(proven == k_iterations);
@@ -625,21 +625,21 @@ TEST_CASE("inproc drop seam: a benign unknown-topic data frame reaches the forwa
         net.discovery.announce(net.a, net.id_b, net.ep_b);
         net.a.links().reach_peer(net.id_b);
         net.drive();
-        REQUIRE(net.a.is_connected(net.id_b));
-        const auto before = net.a.attempt_count(net.id_b);
+        REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
+        const auto before = net.a.sessions().directory().attempt_count(net.id_b);
 
         // A data frame for a topic nobody subscribed is the forwarder's benign
         // warn-and-drop (an unresolved topic), NOT a protocol violation: the session
         // STAYS up and no re-dial is armed. Carry the latched epoch so the staleness
         // gate passes it through to the forwarder tail rather than dropping it.
-        auto *a_session = net.a.session_for(net.id_b);
+        auto *a_session = net.a.sessions().directory().session_for(net.id_b);
         REQUIRE(a_session != nullptr);
         auto frame = make_unknown_topic_frame(a_session->status().peer_session_id());
         a_session->intake().receive(frame);
         net.drive();
 
-        REQUIRE(net.a.is_connected(net.id_b));            // the session is NOT closed
-        REQUIRE(net.a.attempt_count(net.id_b) == before); // no re-dial
+        REQUIRE(net.a.sessions().directory().is_connected(net.id_b));            // the session is NOT closed
+        REQUIRE(net.a.sessions().directory().attempt_count(net.id_b) == before); // no re-dial
         ++proven;
     }
     REQUIRE(proven == k_iterations);
@@ -714,7 +714,7 @@ TEST_CASE("inproc drop seam: an engine-installed observer sees an unroutable inp
         a.note_peer(id_b, ep_b);
         a.links().reach_peer(id_b);
         ex.drain();
-        REQUIRE(a.is_connected(id_b));
+        REQUIRE(a.sessions().directory().is_connected(id_b));
 
         // Destroy B: its accepted inproc_channel deregisters from the bus, so A's dialer's
         // resolved partner key now matches no live channel. A's slot is untouched.
@@ -723,7 +723,7 @@ TEST_CASE("inproc drop seam: an engine-installed observer sees an unroutable inp
         // A heartbeat on A's OWN live session sends a frame the bus cannot route — the
         // unmatched-partner path in deliver_one fires report_unroutable on A's channel,
         // which the engine bound to its posted drop_sink at dial time.
-        auto *a_session = a.session_for(id_b);
+        auto *a_session = a.sessions().directory().session_for(id_b);
         REQUIRE(a_session != nullptr);
         a_session->sender().emit_heartbeat();
         ex.drain(); // the bus fails to match inside the step loop, then the posted drop fans out
@@ -805,7 +805,7 @@ TEST_CASE("inproc drop seam: a congested shm send reaches an engine-installed ob
         plexus::shm::post_fn post = [&ex](plexus::detail::move_only_function<void()> fn) { ex.post(std::move(fn)); };
         auto concrete = std::make_unique<shm_bytes>(registry, post, channel, "shm-topic", plexus::node_id{}, plexus::io::endpoint{"shm", "shm-topic"}, plexus::shm::ring_role::producer);
         plexus::io::polymorphic_byte_channel erased(std::make_unique<plexus::io::channel_adapter<shm_bytes>>(std::move(concrete)));
-        erased.on_drop(eng.drop_sink());
+        erased.on_drop(eng.sessions().sinks().make_drop_sink());
 
         std::uint32_t payload = 0xFEEDFACEu;
         std::byte bytes[sizeof(payload)];

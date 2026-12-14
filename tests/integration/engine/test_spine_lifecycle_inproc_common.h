@@ -123,7 +123,7 @@ struct pair_fixture
         b.listen({"inproc", "host-b:6000"});
         drive();
         // Both dial eagerly; the higher id keeps the session it dialed, so b holds the pair under a's id.
-        REQUIRE(plexus::testing::inspect(b).engine().is_connected(id_a));
+        REQUIRE(plexus::testing::inspect(b).engine().sessions().directory().is_connected(id_a));
     }
 };
 

@@ -165,8 +165,8 @@ TEST_CASE("security refusal: nodes whose bundle hands out empty entropy or an em
     {
         emptied_pair p{which};
         p.run_for(500ms);
-        CHECK_FALSE(plexus::testing::inspect(p.a).engine().is_connected(make_id(0x0b)));
-        CHECK_FALSE(plexus::testing::inspect(p.b).engine().is_connected(make_id(0x0a)));
+        CHECK_FALSE(plexus::testing::inspect(p.a).engine().sessions().directory().is_connected(make_id(0x0b)));
+        CHECK_FALSE(plexus::testing::inspect(p.b).engine().sessions().directory().is_connected(make_id(0x0a)));
         CHECK(p.failures.count > 0);
         for(const auto &channel : seal_channel::live())
             CHECK(channel.get().engages() == 0);

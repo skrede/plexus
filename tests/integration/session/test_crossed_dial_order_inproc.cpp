@@ -16,7 +16,7 @@ constexpr auto k_past_ceiling = k_window + std::chrono::milliseconds(2000) + k_s
 
 bool closed(engine &e, const node_id &slot)
 {
-    auto *s = e.session_for(slot);
+    auto *s = e.sessions().directory().session_for(slot);
     return s == nullptr || s->pending().closing();
 }
 
@@ -39,7 +39,7 @@ void step_and_mark(crossed_net &net, step_marks &marks, std::int32_t &n)
     while(net.ex.step())
     {
         ++n;
-        if(!marks.completed && net.a.e.is_connected(endpoint_id(net.ep_b)))
+        if(!marks.completed && net.a.e.sessions().directory().is_connected(endpoint_id(net.ep_b)))
             marks.completed = n;
         if(!marks.closed && closed(net.a.e, marks.completed ? inbound_slot(2) : net.id_b))
             marks.closed = n;
@@ -53,8 +53,8 @@ TEST_CASE("crossed dial: the remote's survivor completes before the loser's clos
     manual_clock::reset();
     crossed_net net;
     dial_incumbent_loses(net);
-    const std::uint32_t dialing_a = net.a.e.attempt_count(endpoint_id(net.ep_b));
-    const std::uint32_t dialing_b = net.b.e.attempt_count(net.id_a);
+    const std::uint32_t dialing_a = net.a.e.sessions().directory().attempt_count(endpoint_id(net.ep_b));
+    const std::uint32_t dialing_b = net.b.e.sessions().directory().attempt_count(net.id_a);
 
     step_marks marks;
     std::int32_t n = 0;
@@ -73,8 +73,8 @@ TEST_CASE("crossed dial: the remote's survivor completes before the loser's clos
     CHECK(net.a.edges.for_peer(endpoint_id(net.ep_b)).disconnected == 0);
     CHECK(net.b.edges.for_peer(net.id_a).disconnected == 0);
     CHECK(net.b.edges.for_peer(inbound_slot(2)).disconnected == 0);
-    CHECK(net.a.e.attempt_count(endpoint_id(net.ep_b)) == dialing_a);
-    CHECK(net.b.e.attempt_count(net.id_a) == dialing_b);
+    CHECK(net.a.e.sessions().directory().attempt_count(endpoint_id(net.ep_b)) == dialing_a);
+    CHECK(net.b.e.sessions().directory().attempt_count(net.id_a) == dialing_b);
 }
 
 // The inproc bus is one FIFO for every channel, so a close sent after the survivor's response always arrives after
@@ -85,23 +85,23 @@ TEST_CASE("crossed dial: a loser end torn down early outside the protocol is an 
     manual_clock::reset();
     crossed_net net;
     dial_incumbent_loses(net);
-    const std::uint32_t dialing_a = net.a.e.attempt_count(endpoint_id(net.ep_b));
-    const std::uint32_t dialing_b = net.b.e.attempt_count(net.id_a);
-    while(!net.a.e.has_session(endpoint_id(net.ep_b)) && net.ex.step())
+    const std::uint32_t dialing_a = net.a.e.sessions().directory().attempt_count(endpoint_id(net.ep_b));
+    const std::uint32_t dialing_b = net.b.e.sessions().directory().attempt_count(net.id_a);
+    while(!net.a.e.sessions().directory().has_session(endpoint_id(net.ep_b)) && net.ex.step())
     {
     }
-    REQUIRE(net.a.e.has_session(endpoint_id(net.ep_b)));
-    REQUIRE(net.b.e.is_connected(net.id_a));
+    REQUIRE(net.a.e.sessions().directory().has_session(endpoint_id(net.ep_b)));
+    REQUIRE(net.b.e.sessions().directory().is_connected(net.id_a));
 
-    net.b.e.session_for(net.id_a)->tear_down();
+    net.b.e.sessions().directory().session_for(net.id_a)->tear_down();
     net.drive();
     CHECK(net.a.edges.for_peer(net.id_b).disconnected == 1);
-    CHECK(net.a.e.is_connected(endpoint_id(net.ep_b)));
+    CHECK(net.a.e.sessions().directory().is_connected(endpoint_id(net.ep_b)));
     CHECK(complete_sessions_for(net.a.e, net.id_b) == 1);
     CHECK(complete_sessions_for(net.b.e, net.id_a) == 1);
     net.advance_by(k_past_ceiling);
-    CHECK(net.a.e.attempt_count(endpoint_id(net.ep_b)) == dialing_a);
-    CHECK(net.b.e.attempt_count(net.id_a) == dialing_b);
-    CHECK(!net.a.e.has_session(inbound_slot(2)));
-    CHECK(!net.b.e.has_session(inbound_slot(2)));
+    CHECK(net.a.e.sessions().directory().attempt_count(endpoint_id(net.ep_b)) == dialing_a);
+    CHECK(net.b.e.sessions().directory().attempt_count(net.id_a) == dialing_b);
+    CHECK(!net.a.e.sessions().directory().has_session(inbound_slot(2)));
+    CHECK(!net.b.e.sessions().directory().has_session(inbound_slot(2)));
 }

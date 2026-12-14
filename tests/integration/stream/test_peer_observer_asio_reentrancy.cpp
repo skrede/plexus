@@ -32,7 +32,7 @@ TEST_CASE("observer over asio: an accepted (inbound) peer fires connected/discon
 
         // Drop from A's side: B's accepted session tears down (disconnected) but owns
         // no driver, so NEVER reconnect/dead.
-        a.eng.session_for(id_b)->tear_down();
+        a.eng.sessions().directory().session_for(id_b)->tear_down();
         plexus::testing::pump_until(io, [&] { return rec.for_peer(inbound).disconnected == 1; }, k_pump_bound);
         settle(io); // give any (erroneous) reconnect/dead a chance to fire
 
@@ -86,7 +86,7 @@ TEST_CASE("observer over asio: calling engine.subscribe from inside an observer 
         settle(io); // the nested subscribe runs on a later turn — no crash
 
         REQUIRE(obs.connected == 1);
-        REQUIRE(a.eng.is_connected(id_b));
+        REQUIRE(a.eng.sessions().directory().is_connected(id_b));
         ++proven;
     }
     REQUIRE(proven == k_iterations);

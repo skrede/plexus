@@ -29,7 +29,7 @@ TEST_CASE("dialed identity redial: a fresh card for the endpoint dials it again 
     const auto &c = t.rec.for_peer(t.advertised);
     CHECK(c.rejected == 2);
     CHECK(c.last_reason == handshake_outcome::reject_identity);
-    CHECK(!t.net.a.is_connected(t.advertised));
+    CHECK(!t.net.a.sessions().directory().is_connected(t.advertised));
 }
 
 TEST_CASE("dialed identity redial: a demand after a rejection does not dial until a fresh card", "[integration][dialed_identity]")
@@ -38,7 +38,7 @@ TEST_CASE("dialed identity redial: a demand after a rejection does not dial unti
     misdirected_card t;
     REQUIRE(t.rec.for_peer(t.advertised).rejected == 1);
     t.net.a.subscribe(t.advertised, k_topic);
-    CHECK(t.net.a.registry().slot_count() == 0);
+    CHECK(t.net.a.sessions().registry().slot_count() == 0);
     t.net.drive();
     t.net.a.links().reach_peer(t.advertised);
     t.net.drive();
@@ -47,10 +47,10 @@ TEST_CASE("dialed identity redial: a demand after a rejection does not dial unti
     CHECK(t.rec.for_peer(t.advertised).rejected == 1);
     t.net.a.note_peer(t.advertised, t.net.ep_b);
     t.net.a.subscribe(t.advertised, k_topic);
-    CHECK(t.net.a.registry().slot_count() == 1);
+    CHECK(t.net.a.sessions().registry().slot_count() == 1);
     t.net.drive();
     CHECK(t.rec.for_peer(t.advertised).rejected == 2);
-    CHECK(t.net.a.registry().slot_count() == 0);
+    CHECK(t.net.a.sessions().registry().slot_count() == 0);
 }
 
 TEST_CASE("dialed identity redial: under eager dialing each card dials once and a demand between cards dials nothing", "[integration][dialed_identity]")
@@ -101,10 +101,10 @@ TEST_CASE("dialed identity redial: a peer whose card moves to a new endpoint is 
     net.a.note_peer(net.id_b, nowhere);
     net.a.links().reach_peer(net.id_b);
     net.drive();
-    REQUIRE(!net.a.is_connected(net.id_b));
-    REQUIRE(net.a.attempt_count(net.id_b) == 1);
+    REQUIRE(!net.a.sessions().directory().is_connected(net.id_b));
+    REQUIRE(net.a.sessions().directory().attempt_count(net.id_b) == 1);
     net.a.note_peer(net.id_b, net.ep_b);
     net.a.links().reach_peer(net.id_b);
     net.advance(k_ceiling);
-    CHECK(net.a.is_connected(net.id_b));
+    CHECK(net.a.sessions().directory().is_connected(net.id_b));
 }

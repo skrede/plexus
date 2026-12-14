@@ -102,8 +102,8 @@ TEST_CASE("relay emitter: an attached origin is asserted to the downstream and h
     relay_net net;
     net.establish();
 
-    REQUIRE(net.r.is_connected(net.id_o));
-    REQUIRE(net.r.is_connected(net.id_d));
+    REQUIRE(net.r.sessions().directory().is_connected(net.id_o));
+    REQUIRE(net.r.sessions().directory().is_connected(net.id_d));
     REQUIRE(net.r.reports_origin(net.id_o));
     REQUIRE(net.r.reports_origin(net.id_d));
     REQUIRE(net.downstream_sees_origin() == 1);
@@ -116,7 +116,7 @@ TEST_CASE("relay emitter: the origin's session death withdraws it downstream and
     net.establish();
     REQUIRE(net.downstream_sees_origin() == 1);
 
-    net.r.session_for(net.id_o)->tear_down();
+    net.r.sessions().directory().session_for(net.id_o)->tear_down();
     net.drive();
 
     REQUIRE_FALSE(net.r.reports_origin(net.id_o));
@@ -149,7 +149,7 @@ TEST_CASE("relay emitter: a TTL age-out of the origin's awareness withdraws it d
 
     // Drop the origin's accepted end so the relay's dialer session sees a bare drop; with a slow redial
     // the disconnect teardown is deferred, so the awareness sweep at the next tick is the live-path loss.
-    net.o.session_for(make_id(0xA1))->tear_down();
+    net.o.sessions().directory().session_for(make_id(0xA1))->tear_down();
     net.advance(std::chrono::milliseconds(100));
 
     REQUIRE_FALSE(net.r.reports_origin(net.id_o));

@@ -93,7 +93,7 @@ TEST_CASE("liveliness.verdict: a connected heartbeating peer settles alive throu
 
     net.a.links().dial_endpoint(net.ep_b);
     net.drive();
-    REQUIRE(net.a.is_connected(net.slot_b));
+    REQUIRE(net.a.sessions().directory().is_connected(net.slot_b));
 
     net.a.note_peer(net.slot_b, net.ep_b, clock_now_ns());
     net.advance(k_tick_granularity);

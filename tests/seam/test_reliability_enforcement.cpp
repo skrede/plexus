@@ -39,5 +39,5 @@ TEST_CASE("reliability enforcement: a strict-reliable demand toward an UNKNOWN p
     rendezvous r{"tcp"}; // responder listens, but the dialer forgets it
     r.dialer.subscribe(make_id(0xCC), "topic/x", locality::any, reliability_requirement::reliable);
     r.drive();
-    REQUIRE_FALSE(r.dialer.has_session(make_id(0xCC))); // fail-closed: unknown peer refused
+    REQUIRE_FALSE(r.dialer.sessions().directory().has_session(make_id(0xCC))); // fail-closed: unknown peer refused
 }

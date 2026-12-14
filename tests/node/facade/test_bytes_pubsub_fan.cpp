@@ -42,7 +42,7 @@ TEST_CASE("bytes pub/sub: the standing fan reaches a peer discovered AFTER the s
         // with no further user action; B's publisher then reaches A's callback.
         n.b.listen({"inproc", "host-b:6000"});
         n.drive();
-        REQUIRE(plexus::testing::inspect(n.a).engine().is_connected(n.id_b));
+        REQUIRE(plexus::testing::inspect(n.a).engine().sessions().directory().is_connected(n.id_b));
 
         inproc_publisher p{n.b, "topic"};
         n.drive();

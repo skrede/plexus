@@ -182,7 +182,7 @@ struct multipeer_net
     bool all_connected()
     {
         for(auto &p : peers)
-            if(!a.is_connected(p->id))
+            if(!a.sessions().directory().is_connected(p->id))
                 return false;
         return true;
     }

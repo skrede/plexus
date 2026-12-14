@@ -14,14 +14,14 @@ TEST_CASE("inproc routing: a published message resolves to its own engine's rece
     two_node net(/*eager=*/true);
     net.discovery.announce(net.a, net.id_b, net.ep_b);
     net.drive();
-    REQUIRE(net.a.is_connected(net.id_b));
+    REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
 
-    auto *a_to_b = net.a.session_for(net.id_b);
+    auto *a_to_b = net.a.sessions().directory().session_for(net.id_b);
     REQUIRE(a_to_b != nullptr);
 
     // B accepted one session from A, filed under A's proven id; wire its sink. The inbound
     // session is the one B holds with a complete handshake.
-    auto *b_inbound = net.b.session_for(net.id_a);
+    auto *b_inbound = net.b.sessions().directory().session_for(net.id_a);
     REQUIRE(b_inbound != nullptr);
     REQUIRE(b_inbound->status().is_complete());
 
@@ -57,7 +57,7 @@ TEST_CASE("inproc routing: a publish to a known-but-unconnected peer's topic ope
         // Publish to a topic naming no connected subscriber: it must NOT dial.
         net.a.messages().publisher().publish("topic", as_bytes(std::string{"speculative"}));
         net.drive();
-        REQUIRE(!net.a.has_session(net.id_b)); // publish opened no connection
+        REQUIRE(!net.a.sessions().directory().has_session(net.id_b)); // publish opened no connection
         ++proven;
     }
     REQUIRE(proven == k_iterations);
@@ -100,24 +100,24 @@ TEST_CASE("inproc routing: a single slot's channel drop re-dials only that slot;
         a.links().reach_peer(id_b);
         a.links().reach_peer(id_c);
         ex.drain();
-        REQUIRE(a.is_connected(id_b));
-        REQUIRE(a.is_connected(id_c));
+        REQUIRE(a.sessions().directory().is_connected(id_b));
+        REQUIRE(a.sessions().directory().is_connected(id_c));
 
-        const auto b_before = a.attempt_count(id_b);
-        const auto c_before = a.attempt_count(id_c);
-        const auto b_epoch  = a.session_for(id_b)->status().session_id();
+        const auto b_before = a.sessions().directory().attempt_count(id_b);
+        const auto c_before = a.sessions().directory().attempt_count(id_c);
+        const auto b_epoch  = a.sessions().directory().session_for(id_b)->status().session_id();
 
         // Drop ONLY slot B's channel: its driver re-dials. Slot C is untouched.
-        a.registry().driver_for(id_b).on_channel_dropped();
-        REQUIRE(a.attempt_count(id_b) == b_before + 1); // B's slot advanced
-        REQUIRE(a.attempt_count(id_c) == c_before);     // C's slot did NOT (no set-wide loop)
+        a.sessions().registry().driver_for(id_b).on_channel_dropped();
+        REQUIRE(a.sessions().directory().attempt_count(id_b) == b_before + 1); // B's slot advanced
+        REQUIRE(a.sessions().directory().attempt_count(id_c) == c_before);     // C's slot did NOT (no set-wide loop)
 
         // Drive the backoff: B re-dials and re-handshakes a FRESH epoch.
         manual_clock::advance(std::chrono::milliseconds(10001));
         ex.drain();
-        REQUIRE(a.is_connected(id_b));
-        REQUIRE(a.session_for(id_b)->status().session_id() != b_epoch);
-        REQUIRE(a.is_connected(id_c)); // C never disturbed
+        REQUIRE(a.sessions().directory().is_connected(id_b));
+        REQUIRE(a.sessions().directory().session_for(id_b)->status().session_id() != b_epoch);
+        REQUIRE(a.sessions().directory().is_connected(id_c)); // C never disturbed
         ++proven;
     }
     REQUIRE(proven == k_iterations);

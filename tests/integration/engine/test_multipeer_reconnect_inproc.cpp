@@ -236,7 +236,7 @@ struct multipeer_net
     // registry wires that seam on every dialed slot, so the test injects nothing.
     void drop_peer(std::size_t i)
     {
-        auto *inbound = peers[i]->eng.session_for(make_id(0xA1));
+        auto *inbound = peers[i]->eng.sessions().directory().session_for(make_id(0xA1));
         REQUIRE(inbound != nullptr);
         inbound->tear_down();
     }
@@ -257,14 +257,14 @@ TEST_CASE("multipeer inproc: concurrent real drops re-dial each dropped slot ind
         manual_clock::reset();
         multipeer_net net(k_n);
         for(std::size_t i = 0; i < k_n; ++i)
-            REQUIRE(net.a.is_connected(net.peer(i).id));
+            REQUIRE(net.a.sessions().directory().is_connected(net.peer(i).id));
 
         std::array<std::uint32_t, k_n> before{};
         std::array<std::uint64_t, k_n> epoch{};
         for(std::size_t i = 0; i < k_n; ++i)
         {
-            before[i] = net.a.attempt_count(net.peer(i).id);
-            epoch[i]  = net.a.session_for(net.peer(i).id)->status().session_id();
+            before[i] = net.a.sessions().directory().attempt_count(net.peer(i).id);
+            epoch[i]  = net.a.sessions().directory().session_for(net.peer(i).id)->status().session_id();
         }
 
         // Concurrent drop: enqueue ALL K closes on the accepted ends, THEN drain once
@@ -276,23 +276,23 @@ TEST_CASE("multipeer inproc: concurrent real drops re-dial each dropped slot ind
         // Independence: each dropped peer's attempt_count advanced by exactly 1; every
         // survivor's is unchanged (no set-wide loop, no spurious re-dial).
         for(std::size_t i = 0; i < k_dropped; ++i)
-            REQUIRE(net.a.attempt_count(net.peer(i).id) == before[i] + 1);
+            REQUIRE(net.a.sessions().directory().attempt_count(net.peer(i).id) == before[i] + 1);
         for(std::size_t i = k_dropped; i < k_n; ++i)
-            REQUIRE(net.a.attempt_count(net.peer(i).id) == before[i]);
+            REQUIRE(net.a.sessions().directory().attempt_count(net.peer(i).id) == before[i]);
 
         // Drive the backoff: each dropped peer re-dials and re-handshakes a FRESH epoch
         // on its own slot; every survivor stays connected with its epoch unchanged.
         net.advance(k_ceiling);
         for(std::size_t i = 0; i < k_dropped; ++i)
         {
-            REQUIRE(net.a.is_connected(net.peer(i).id));
-            REQUIRE(net.a.session_for(net.peer(i).id)->status().session_id() != epoch[i]);
+            REQUIRE(net.a.sessions().directory().is_connected(net.peer(i).id));
+            REQUIRE(net.a.sessions().directory().session_for(net.peer(i).id)->status().session_id() != epoch[i]);
         }
         for(std::size_t i = k_dropped; i < k_n; ++i)
         {
-            REQUIRE(net.a.is_connected(net.peer(i).id));
-            REQUIRE(net.a.session_for(net.peer(i).id)->status().session_id() == epoch[i]);
-            REQUIRE(net.a.attempt_count(net.peer(i).id) == before[i]);
+            REQUIRE(net.a.sessions().directory().is_connected(net.peer(i).id));
+            REQUIRE(net.a.sessions().directory().session_for(net.peer(i).id)->status().session_id() == epoch[i]);
+            REQUIRE(net.a.sessions().directory().attempt_count(net.peer(i).id) == before[i]);
         }
         ++proven;
     }
@@ -315,7 +315,7 @@ TEST_CASE("multipeer inproc: one peer crossing a surrender bound is is_dead whil
         // surrender must not perturb.
         multipeer_net net(k_n, bounded_cfg(k_max_attempts));
         for(std::size_t i = 0; i < k_n; ++i)
-            REQUIRE(net.a.is_connected(net.peer(i).id));
+            REQUIRE(net.a.sessions().directory().is_connected(net.peer(i).id));
 
         // A completed re-dial resets the attempt counter, so peer 0 stops listening
         // before the one real drop: the drop and each refused re-dial advance A's
@@ -326,19 +326,19 @@ TEST_CASE("multipeer inproc: one peer crossing a surrender bound is is_dead whil
         for(std::uint32_t n = 1; n < k_max_attempts; ++n)
             net.advance(k_ceiling);
 
-        REQUIRE(net.a.is_dead(net.peer(0).id));
-        REQUIRE(net.a.attempt_count(net.peer(0).id) == k_max_attempts);
+        REQUIRE(net.a.sessions().directory().is_dead(net.peer(0).id));
+        REQUIRE(net.a.sessions().directory().attempt_count(net.peer(0).id) == k_max_attempts);
 
         // No further re-dial after surrender: another advance moves nothing on slot 0.
-        const auto frozen = net.a.attempt_count(net.peer(0).id);
+        const auto frozen = net.a.sessions().directory().attempt_count(net.peer(0).id);
         net.advance(k_ceiling);
-        REQUIRE(net.a.attempt_count(net.peer(0).id) == frozen);
+        REQUIRE(net.a.sessions().directory().attempt_count(net.peer(0).id) == frozen);
 
         // Surrender without collateral: every other peer is connected and not dead.
         for(std::size_t i = 1; i < k_n; ++i)
         {
-            REQUIRE(net.a.is_connected(net.peer(i).id));
-            REQUIRE(!net.a.is_dead(net.peer(i).id));
+            REQUIRE(net.a.sessions().directory().is_connected(net.peer(i).id));
+            REQUIRE(!net.a.sessions().directory().is_dead(net.peer(i).id));
         }
         ++proven;
     }
@@ -357,14 +357,14 @@ TEST_CASE("multipeer inproc: a reconnected peer's previous-epoch straggler is dr
         manual_clock::reset();
         multipeer_net net(k_n);
         for(std::size_t i = 0; i < k_n; ++i)
-            REQUIRE(net.a.is_connected(net.peer(i).id));
+            REQUIRE(net.a.sessions().directory().is_connected(net.peer(i).id));
 
         // Reconnect peer 0 (a real drop -> backoff -> fresh epoch) while the others
         // stay up. The staleness gate on A's slot-0 latches the PEER's epoch, so the
         // dead epoch the straggler must carry is peer 0's INBOUND session_id before the
         // drop (A's own local epoch is a separate well).
         auto &p               = net.peer(0);
-        auto *a_to_p          = net.a.session_for(p.id);
+        auto *a_to_p          = net.a.sessions().directory().session_for(p.id);
         const auto dead_local = a_to_p->status().session_id();
 
         std::vector<std::string> a_received;
@@ -374,8 +374,8 @@ TEST_CASE("multipeer inproc: a reconnected peer's previous-epoch straggler is dr
         net.drop_peer(0);
         net.drive(); // process the real drop: slot 0's driver arms its backoff
         net.advance(k_ceiling);
-        REQUIRE(net.a.is_connected(p.id));
-        a_to_p = net.a.session_for(p.id);
+        REQUIRE(net.a.sessions().directory().is_connected(p.id));
+        a_to_p = net.a.sessions().directory().session_for(p.id);
         REQUIRE(a_to_p->status().session_id() != dead_local); // A's local epoch advanced
 
         // Re-wire the sink on the reconnected slot-0 session and latch the live PEER
@@ -383,7 +383,7 @@ TEST_CASE("multipeer inproc: a reconnected peer's previous-epoch straggler is dr
         // gate compares an incoming frame's session_id against THIS latched peer epoch.
         plexus::testing::inspect(*a_to_p).hooks().on_message([&](std::string_view, std::span<const std::byte> d)
                                                              { a_received.emplace_back(std::string{reinterpret_cast<const char *>(d.data()), d.size()}); });
-        auto *p_inbound = p.eng.session_for(make_id(0xA1));
+        auto *p_inbound = p.eng.sessions().directory().session_for(make_id(0xA1));
         REQUIRE(p_inbound != nullptr);
         const auto live_epoch = p_inbound->status().session_id();
         REQUIRE(net.a.messages().attach(a_to_p->status().msg_peer(), "topic"));

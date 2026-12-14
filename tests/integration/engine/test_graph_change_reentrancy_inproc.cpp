@@ -50,24 +50,24 @@ TEST_CASE("graph change reentrancy: dropping a peer mid-redial with a graph obse
         net.a.note_peer(net.id_b, net.ep_b);
         net.a.links().reach_peer(net.id_b);
         net.drive();
-        REQUIRE(net.a.is_connected(net.id_b));
+        REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
 
         // A REAL transport drop: close B's accepted end so A observes on_error and arms its redial
         // backoff — the dialing session is mid-rebuild.
-        net.b.session_for(net.id_a)->tear_down();
+        net.b.sessions().directory().session_for(net.id_a)->tear_down();
         net.drive();
 
         // Drop the peer WHILE the redial is in flight: forget its awareness and tear down A's dialing
         // session. The posted graph wakeup must drain over a snapshot that outlives the teardown,
         // never re-entering the freed slot_block.
         net.a.forget(net.id_b);
-        if(auto *s = net.a.session_for(net.id_b))
+        if(auto *s = net.a.sessions().directory().session_for(net.id_b))
             s->tear_down();
 
         net.advance(k_ceiling); // drive the redial timers to their bound and drain to quiescence
         net.drive();
 
-        REQUIRE_FALSE(net.a.is_connected(net.id_b)); // the engine settled, no resurrection
+        REQUIRE_FALSE(net.a.sessions().directory().is_connected(net.id_b)); // the engine settled, no resurrection
         REQUIRE(known_count(net.a, net.id_b) == 0);  // the awareness snapshot reflects the removal
         ++proven;
     }

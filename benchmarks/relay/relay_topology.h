@@ -108,7 +108,7 @@ struct direct_line
             : pub(t_pub, ex, make_cfg(0xB0), k_timeout, forever_cfg(), k_seed, sink)
             , sub(t_sub, ex, make_cfg(0x5B), k_timeout, forever_cfg(), k_seed, sink)
     {
-        sub.on_message_route([this](std::string_view, std::span<const std::byte>, const plexus::io::message_info &) { ++got; });
+        sub.sessions().on_message_route([this](std::string_view, std::span<const std::byte>, const plexus::io::message_info &) { ++got; });
         pub.links().listen(ep_pub);
         sub.links().listen(ep_sub);
     }
@@ -118,7 +118,7 @@ struct direct_line
         pub.messages().declare(fqn, plexus::topic_qos{});
         sub.note_peer(id_pub, ep_pub);
         sub.subscribe(id_pub, fqn);
-        for(int i = 0; i < 1000 && !sub.is_connected(id_pub); ++i)
+        for(int i = 0; i < 1000 && !sub.sessions().directory().is_connected(id_pub); ++i)
             ex.drain();
         ex.drain();
     }
@@ -147,7 +147,7 @@ struct relay_line
             , relay(t_relay, ex, make_cfg(0x2A), k_timeout, forever_cfg(), k_seed, sink, false, plexus::io::global_default_max_message_bytes, {}, {}, {}, bench_forward_opts())
             , sub(t_sub, ex, make_cfg(0x5B), k_timeout, forever_cfg(), k_seed, sink)
     {
-        sub.on_message_route([this](std::string_view, std::span<const std::byte>, const plexus::io::message_info &) { ++got; });
+        sub.sessions().on_message_route([this](std::string_view, std::span<const std::byte>, const plexus::io::message_info &) { ++got; });
         pub.links().listen(ep_pub);
         relay.links().listen(ep_relay);
         sub.links().listen(ep_sub);
@@ -160,7 +160,7 @@ struct relay_line
         relay.links().reach_peer(id_pub);
         sub.note_peer(id_relay, ep_relay);
         sub.subscribe(id_relay, fqn);
-        for(int i = 0; i < 1000 && !sub.is_connected(id_relay); ++i)
+        for(int i = 0; i < 1000 && !sub.sessions().directory().is_connected(id_relay); ++i)
             ex.drain();
         ex.drain();
     }

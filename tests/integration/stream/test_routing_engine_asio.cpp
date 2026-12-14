@@ -22,14 +22,14 @@ TEST_CASE("routing over asio: LAZY opens no connection until a demand call, then
         // Awareness alone: no demand, so the lazy engine dials NOTHING.
         a.eng.note_peer(id_b, b.listen_ep());
         settle(io);
-        REQUIRE(!a.eng.has_session(id_b));
+        REQUIRE(!a.eng.sessions().directory().has_session(id_b));
 
         // Demand: reach the known-but-unconnected peer. NOW it dials over real TCP,
         // the inbound bootstrap accepts, and the handshake completes both ends.
         a.eng.links().reach_peer(id_b);
-        plexus::testing::pump_until(io, [&] { return a.eng.is_connected(id_b); }, k_pump_bound);
-        REQUIRE(a.eng.is_connected(id_b));
-        REQUIRE(a.eng.session_for(id_b)->status().session_id() != 0);
+        plexus::testing::pump_until(io, [&] { return a.eng.sessions().directory().is_connected(id_b); }, k_pump_bound);
+        REQUIRE(a.eng.sessions().directory().is_connected(id_b));
+        REQUIRE(a.eng.sessions().directory().session_for(id_b)->status().session_id() != 0);
         ++proven;
     }
     REQUIRE(proven == k_iterations);
@@ -51,21 +51,21 @@ TEST_CASE("routing over asio: a demand subscribe carries a real published messag
 
         a.eng.note_peer(id_b, b.listen_ep());
         a.eng.subscribe(id_b, "topic");
-        plexus::testing::pump_until(io, [&] { return a.eng.is_connected(id_b); }, k_pump_bound);
-        REQUIRE(a.eng.is_connected(id_b));
+        plexus::testing::pump_until(io, [&] { return a.eng.sessions().directory().is_connected(id_b); }, k_pump_bound);
+        REQUIRE(a.eng.sessions().directory().is_connected(id_b));
 
         // A's demand subscribe closes the loop over the real path: the resurrected
         // subscribe reaches B, whose on_subscribe attaches B's producer-side fanout to
         // A (so the manual attach is no longer needed — the loop is genuinely closed).
         // B publishes; the frame resolves through A's own node-shared forwarder to A's
         // per-session sink carrying B's minted epoch.
-        auto *a_to_b = a.eng.session_for(id_b);
+        auto *a_to_b = a.eng.sessions().directory().session_for(id_b);
         REQUIRE(a_to_b != nullptr);
         std::vector<std::string> a_received;
         plexus::testing::inspect(*a_to_b).hooks().on_message([&](std::string_view, std::span<const std::byte> d) { a_received.emplace_back(to_string(d)); });
 
         const auto inbound = make_id(0xA1);
-        auto *b_inbound    = b.eng.session_for(inbound);
+        auto *b_inbound    = b.eng.sessions().directory().session_for(inbound);
         REQUIRE(b_inbound != nullptr);
         settle(io); // drain the subscribe round-trip so B's fanout to A is wired
 
@@ -94,9 +94,9 @@ TEST_CASE("routing over asio: EAGER dials and completes off note_peer ALONE with
 
         // No reach/subscribe/call: awareness ALONE triggers the dial+handshake.
         a.eng.note_peer(id_b, b.listen_ep());
-        plexus::testing::pump_until(io, [&] { return a.eng.is_connected(id_b); }, k_pump_bound);
-        REQUIRE(a.eng.is_connected(id_b));
-        REQUIRE(a.eng.session_for(id_b)->status().session_id() != 0);
+        plexus::testing::pump_until(io, [&] { return a.eng.sessions().directory().is_connected(id_b); }, k_pump_bound);
+        REQUIRE(a.eng.sessions().directory().is_connected(id_b));
+        REQUIRE(a.eng.sessions().directory().session_for(id_b)->status().session_id() != 0);
         ++proven;
     }
     REQUIRE(proven == k_iterations);

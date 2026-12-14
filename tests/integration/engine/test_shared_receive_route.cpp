@@ -166,7 +166,7 @@ struct route_net
     plexus::io::peer_session<manual_policy> *b_live_inbound()
     {
         plexus::io::peer_session<manual_policy> *found = nullptr;
-        b.registry().for_each_connected([&](const plexus::node_id &, plexus::io::peer_session<manual_policy> &s) { found = &s; });
+        b.sessions().registry().for_each_connected([&](const plexus::node_id &, plexus::io::peer_session<manual_policy> &s) { found = &s; });
         return found;
     }
 
@@ -175,8 +175,8 @@ struct route_net
     {
         a.note_peer(id_b, ep_b);
         drive();
-        REQUIRE(a.is_connected(id_b));
-        REQUIRE(a.messages().attach(a.session_for(id_b)->status().msg_peer(), topic));
+        REQUIRE(a.sessions().directory().is_connected(id_b));
+        REQUIRE(a.messages().attach(a.sessions().directory().session_for(id_b)->status().msg_peer(), topic));
         rewire_fanout(topic);
     }
 
@@ -185,7 +185,7 @@ struct route_net
     // route under test, so it is re-established for the freshly built sessions.
     void rewire_fanout(const std::string &topic)
     {
-        auto *a_to_b    = a.session_for(id_b);
+        auto *a_to_b    = a.sessions().directory().session_for(id_b);
         auto *b_inbound = b_live_inbound();
         REQUIRE(a_to_b != nullptr);
         REQUIRE(b_inbound != nullptr);
@@ -221,7 +221,7 @@ TEST_CASE("shared receive route: a route installed via the engine delivers a pub
 
         std::vector<std::string> received;
         std::vector<message_info> infos;
-        net.a.on_message_route(
+        net.a.sessions().on_message_route(
                 [&](std::string_view, std::span<const std::byte> d, const message_info &mi)
                 {
                     received.emplace_back(to_string(d));
@@ -253,7 +253,7 @@ TEST_CASE("shared receive route: the route survives a forced reconnect rebuild w
 
     // Install the shared route ONCE, before any session exists.
     std::vector<std::string> received;
-    net.a.on_message_route([&](std::string_view, std::span<const std::byte> d, const message_info &) { received.emplace_back(to_string(d)); });
+    net.a.sessions().on_message_route([&](std::string_view, std::span<const std::byte> d, const message_info &) { received.emplace_back(to_string(d)); });
 
     net.connect_and_wire(topic);
     net.publish(topic, "before-reconnect");
@@ -265,14 +265,14 @@ TEST_CASE("shared receive route: the route survives a forced reconnect rebuild w
     // the registry on the rebuild, must STILL deliver with NO re-install.
     for(int r = 0; r < k_reconnects; ++r)
     {
-        const auto epoch_before = net.a.session_for(net.id_b)->status().session_id();
+        const auto epoch_before = net.a.sessions().directory().session_for(net.id_b)->status().session_id();
 
-        net.a.registry().driver_for(net.id_b).on_channel_dropped();
+        net.a.sessions().registry().driver_for(net.id_b).on_channel_dropped();
         manual_clock::advance(std::chrono::milliseconds(10001));
         net.ex.drain();
 
-        REQUIRE(net.a.is_connected(net.id_b));
-        REQUIRE(net.a.session_for(net.id_b)->status().session_id() != epoch_before);
+        REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
+        REQUIRE(net.a.sessions().directory().session_for(net.id_b)->status().session_id() != epoch_before);
 
         // Re-wire the producer-side fanout for the freshly rebuilt slot (the fanout
         // attachment is per-session demand, NOT the route under test), then publish.
@@ -297,13 +297,13 @@ TEST_CASE("shared receive route: a per-session on_message takes precedence over 
         route_net net;
 
         std::vector<std::string> via_route;
-        net.a.on_message_route([&](std::string_view, std::span<const std::byte> d, const message_info &) { via_route.emplace_back(to_string(d)); });
+        net.a.sessions().on_message_route([&](std::string_view, std::span<const std::byte> d, const message_info &) { via_route.emplace_back(to_string(d)); });
 
         net.connect_and_wire(topic);
 
         // Install a per-session seam on the live A->B session: it must win.
         std::vector<std::string> via_session;
-        plexus::testing::inspect(*net.a.session_for(net.id_b)).hooks().on_message([&](std::string_view, std::span<const std::byte> d) { via_session.emplace_back(to_string(d)); });
+        plexus::testing::inspect(*net.a.sessions().directory().session_for(net.id_b)).hooks().on_message([&](std::string_view, std::span<const std::byte> d) { via_session.emplace_back(to_string(d)); });
 
         net.publish(topic, payload);
 

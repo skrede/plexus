@@ -64,7 +64,7 @@ TEST_CASE("crossed dial: a session that loses on completion fires no lifecycle e
     CHECK(fired_nothing(net.b.edges.for_peer(endpoint_id(net.ep_a))));
     CHECK(net.a.edges.for_peer(net.id_b).connected == 1);
     CHECK(net.b.edges.for_peer(net.id_a).connected == 1);
-    CHECK(net.b.e.registry().driver_for(inbound_slot(2)).redial_denied());
+    CHECK(net.b.e.sessions().registry().driver_for(inbound_slot(2)).redial_denied());
 }
 
 TEST_CASE("crossed dial: an incumbent that loses closes with its retired id reported down once and its demand moves to the survivor", "[integration][crossed_dial]")
@@ -73,13 +73,13 @@ TEST_CASE("crossed dial: an incumbent that loses closes with its retired id repo
     crossed_net net;
     net.cross(crossing::incumbent_loses);
 
-    CHECK(!net.b.e.is_connected(inbound_slot(2)));
-    CHECK(!net.a.e.is_connected(inbound_slot(2)));
+    CHECK(!net.b.e.sessions().directory().is_connected(inbound_slot(2)));
+    CHECK(!net.a.e.sessions().directory().is_connected(inbound_slot(2)));
     CHECK(net.b.edges.for_peer(net.id_a).disconnected == 0);
     CHECK(net.a.edges.for_peer(net.id_b).disconnected == 1);
-    CHECK(net.b.e.registry().driver_for(inbound_slot(2)).redial_denied());
+    CHECK(net.b.e.sessions().registry().driver_for(inbound_slot(2)).redial_denied());
 
-    auto *survivor = net.b.e.session_for(net.id_a);
+    auto *survivor = net.b.e.sessions().directory().session_for(net.id_a);
     REQUIRE(survivor != nullptr);
     REQUIRE(survivor->status().is_complete());
     const auto &demands = net.b.e.messages().demand().remembered_topics(survivor->status().msg_peer().node_name);

@@ -94,8 +94,8 @@ TEST_CASE("peer_report admission: a valid in-universe report admits a via-only r
 
     // Reported is via-only: it neither surfaces as a direct participant nor opens a session (no dial).
     REQUIRE_FALSE(direct_has(f.node.eng, f.origin));
-    REQUIRE_FALSE(f.node.eng.is_connected(f.origin));
-    REQUIRE_FALSE(f.node.eng.has_session(f.origin));
+    REQUIRE_FALSE(f.node.eng.sessions().directory().is_connected(f.origin));
+    REQUIRE_FALSE(f.node.eng.sessions().directory().has_session(f.origin));
 }
 
 TEST_CASE("peer_report admission: a foreign-origin-universe report is a zero-awareness no-op", "[graph][peer_report][admission]")

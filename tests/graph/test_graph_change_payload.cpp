@@ -130,7 +130,7 @@ struct relay_downstream
 
     void drop_relay_session()
     {
-        d.registry().for_each_connected(
+        d.sessions().registry().for_each_connected(
                 [&](const plexus::node_id &, auto &s)
                 {
                     if(s.status().peer_identity() == id_b)

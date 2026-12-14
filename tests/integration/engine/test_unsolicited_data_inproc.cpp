@@ -69,7 +69,7 @@ struct unsolicited_pair
             , payload("data")
     {
         net.b.add_observer(at_b);
-        net.b.on_message_route([this](std::string_view, std::span<const std::byte>, const plexus::io::message_info &) { ++received; });
+        net.b.sessions().on_message_route([this](std::string_view, std::span<const std::byte>, const plexus::io::message_info &) { ++received; });
     }
 
     void subscribe()
@@ -77,7 +77,7 @@ struct unsolicited_pair
         net.b.note_peer(net.id_a, net.ep_a);
         net.b.subscribe(net.id_a, k_topic);
         net.ex.drain();
-        REQUIRE(net.b.is_connected(net.id_a));
+        REQUIRE(net.b.sessions().directory().is_connected(net.id_a));
         REQUIRE(a_holds_b());
     }
 
@@ -182,9 +182,9 @@ TEST_CASE("unsolicited data: a rebuilt session starts with an empty re-send tabl
     p.publish(1);
     REQUIRE(p.unsubscribes() == 2);
 
-    p.net.b.session_for(p.net.id_a)->tear_down();
+    p.net.b.sessions().directory().session_for(p.net.id_a)->tear_down();
     p.net.transport_b.silence(mute::none);
-    p.net.tick_until([&p] { return p.net.b.is_connected(p.net.id_a); }, std::chrono::milliseconds(500));
+    p.net.tick_until([&p] { return p.net.b.sessions().directory().is_connected(p.net.id_a); }, std::chrono::milliseconds(500));
     p.subscribe();
     p.unsubscribe_lost();
     REQUIRE(p.unsubscribes() == 3);

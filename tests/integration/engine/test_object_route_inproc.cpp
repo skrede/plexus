@@ -172,7 +172,7 @@ struct object_net
     plexus::io::peer_session<manual_policy> *b_live_inbound()
     {
         plexus::io::peer_session<manual_policy> *found = nullptr;
-        b.registry().for_each_connected([&](const plexus::node_id &, plexus::io::peer_session<manual_policy> &s) { found = &s; });
+        b.sessions().registry().for_each_connected([&](const plexus::node_id &, plexus::io::peer_session<manual_policy> &s) { found = &s; });
         return found;
     }
 
@@ -180,7 +180,7 @@ struct object_net
     {
         a.note_peer(id_b, ep_b);
         drive();
-        REQUIRE(a.is_connected(id_b));
+        REQUIRE(a.sessions().directory().is_connected(id_b));
         rewire_fanout(topic);
     }
 
@@ -194,7 +194,7 @@ struct object_net
     void rewire_fanout(const std::string &topic)
     {
         b.messages().declare(topic, plexus::topic_qos{}, k_tag);
-        a.session_for(id_b)->subscribe(topic, plexus::io::subscriber_qos{}, k_tag);
+        a.sessions().directory().session_for(id_b)->subscribe(topic, plexus::io::subscriber_qos{}, k_tag);
         drive();
     }
 
@@ -225,7 +225,7 @@ TEST_CASE("object route: an object published on B reaches A's object route with 
         std::vector<const void *> object_addrs;
         std::vector<std::uint64_t> tags;
         std::vector<std::uint64_t> seqs;
-        net.a.on_object_route(
+        net.a.sessions().on_object_route(
                 [&](std::string_view fqn, const object_carrier &c)
                 {
                     fqns.emplace_back(fqn);
@@ -263,7 +263,7 @@ TEST_CASE("object route: an unresolvable topic_hash releases and never delivers"
     object_net net;
 
     int fires = 0;
-    net.a.on_object_route([&](std::string_view, const object_carrier &) { ++fires; });
+    net.a.sessions().on_object_route([&](std::string_view, const object_carrier &) { ++fires; });
 
     net.connect_and_wire("topic");
 
@@ -294,7 +294,7 @@ TEST_CASE("object route: the route survives a forced reconnect rebuild without r
 
     // Install the shared object route ONCE, before any session exists.
     std::vector<const void *> addrs;
-    net.a.on_object_route([&](std::string_view, const object_carrier &c) { addrs.push_back(c.slot->object); });
+    net.a.sessions().on_object_route([&](std::string_view, const object_carrier &c) { addrs.push_back(c.slot->object); });
 
     net.connect_and_wire(topic);
 
@@ -308,14 +308,14 @@ TEST_CASE("object route: the route survives a forced reconnect rebuild without r
     std::vector<counted_payload> payloads(k_reconnects);
     for(int r = 0; r < k_reconnects; ++r)
     {
-        const auto epoch_before = net.a.session_for(net.id_b)->status().session_id();
+        const auto epoch_before = net.a.sessions().directory().session_for(net.id_b)->status().session_id();
 
-        net.a.registry().driver_for(net.id_b).on_channel_dropped();
+        net.a.sessions().registry().driver_for(net.id_b).on_channel_dropped();
         manual_clock::advance(std::chrono::milliseconds(10001));
         net.ex.drain();
 
-        REQUIRE(net.a.is_connected(net.id_b));
-        REQUIRE(net.a.session_for(net.id_b)->status().session_id() != epoch_before);
+        REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
+        REQUIRE(net.a.sessions().directory().session_for(net.id_b)->status().session_id() != epoch_before);
 
         net.rewire_fanout(topic);
         payloads[r].value = "after-reconnect-" + std::to_string(r);

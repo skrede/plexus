@@ -94,7 +94,7 @@ struct trio : net
         connect();
         c.listen({"inproc", "host-c:7000"});
         drive();
-        REQUIRE(plexus::testing::inspect(c).engine().is_connected(id_b));
+        REQUIRE(plexus::testing::inspect(c).engine().sessions().directory().is_connected(id_b));
 
         m_imu    = std::make_unique<imu_publisher>(a, k_imu_topic, plexus::typed_publisher_options{}, imu_codec{});
         m_rival  = std::make_unique<pose_publisher>(c, k_imu_topic, plexus::typed_publisher_options{}, pose_codec{});

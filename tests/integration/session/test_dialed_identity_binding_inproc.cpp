@@ -83,11 +83,11 @@ TEST_CASE("dialed identity binding: a card for the identity now at the endpoint 
     t.net.a.note_peer(t.net.id_b, t.net.ep_b);
     t.net.a.links().reach_peer(t.net.id_b);
     t.net.drive();
-    REQUIRE(t.net.a.is_connected(t.net.id_b));
+    REQUIRE(t.net.a.sessions().directory().is_connected(t.net.id_b));
     t.net.a.subscribe(t.advertised, k_topic);
     t.net.drive();
     CHECK(t.rec.for_peer(t.advertised).rejected == 1);
-    CHECK(t.net.a.is_connected(t.net.id_b));
+    CHECK(t.net.a.sessions().directory().is_connected(t.net.id_b));
     CHECK(t.rec.for_peer(t.net.id_b).disconnected == 0);
 }
 
@@ -103,7 +103,7 @@ TEST_CASE("dialed identity binding: a session proving the id serves demand and i
     t.net.a.subscribe(t.advertised, k_topic);
     t.net.drive();
     CHECK(t.rec.for_peer(t.advertised).rejected == 1);
-    CHECK(t.net.a.registry().directory().live_session_for(t.advertised) != nullptr);
+    CHECK(t.net.a.sessions().directory().live_session_for(t.advertised) != nullptr);
     c.links().hang_up_endpoint(t.net.ep_a);
     t.net.drive();
     t.net.a.subscribe(t.advertised, k_topic);
@@ -118,21 +118,21 @@ TEST_CASE("dialed identity binding: a slot rejected for its identity is erased o
     recording_observer rec;
     net.a.add_observer(rec);
     const auto stale        = make_id(0xC3);
-    const std::size_t slots = net.a.registry().slot_count();
+    const std::size_t slots = net.a.sessions().registry().slot_count();
     net.a.note_peer(stale, net.ep_b);
     net.a.links().reach_peer(stale);
     net.drive();
     REQUIRE(rec.for_peer(stale).rejected == 1);
-    CHECK(net.a.registry().slot_count() == slots);
+    CHECK(net.a.sessions().registry().slot_count() == slots);
 
     net.a.subscribe(stale, k_topic);
     net.drive();
     CHECK(rec.for_peer(stale).rejected == 1);
-    CHECK(net.a.registry().slot_count() == slots);
+    CHECK(net.a.sessions().registry().slot_count() == slots);
 
     net.a.note_peer(stale, net.ep_b);
     net.a.links().reach_peer(stale);
     net.drive();
     CHECK(rec.for_peer(stale).rejected == 2);
-    CHECK(net.a.registry().slot_count() == slots);
+    CHECK(net.a.sessions().registry().slot_count() == slots);
 }

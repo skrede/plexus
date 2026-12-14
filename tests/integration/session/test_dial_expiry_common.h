@@ -126,7 +126,7 @@ struct expiry_pair
     std::size_t complete_for(stale_engine &e, const plexus::node_id &id)
     {
         std::size_t n = 0;
-        e.registry().for_each_connected([&](const plexus::node_id &, stale_engine::session_type &s) { n += s.status().peer_identity() == id ? 1 : 0; });
+        e.sessions().registry().for_each_connected([&](const plexus::node_id &, stale_engine::session_type &s) { n += s.status().peer_identity() == id ? 1 : 0; });
         return n;
     }
 

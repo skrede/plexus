@@ -90,7 +90,7 @@ struct idle_pair : guarded_pair
 
     void drop_from_b()
     {
-        b.session_for(id_a)->tear_down();
+        b.sessions().directory().session_for(id_a)->tear_down();
         ex.drain();
     }
 

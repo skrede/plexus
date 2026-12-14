@@ -90,7 +90,7 @@ template<typename Node>
 std::int32_t live_sessions(Node &node)
 {
     std::int32_t live = 0;
-    plexus::testing::inspect(node).engine().registry().for_each_connected([&live](const plexus::node_id &, auto &) { ++live; });
+    plexus::testing::inspect(node).engine().sessions().registry().for_each_connected([&live](const plexus::node_id &, auto &) { ++live; });
     return live;
 }
 

@@ -96,7 +96,7 @@ proven_net::proven_net()
     a.links().listen(ep_a);
     b.links().listen(ep_b);
     b.add_observer(seen);
-    b.on_message_route([this](std::string_view, std::span<const std::byte>, const plexus::io::message_info &mi)
+    b.sessions().on_message_route([this](std::string_view, std::span<const std::byte>, const plexus::io::message_info &mi)
                        { sources.push_back(mi.source_identity ? mi.source_identity->node_id() : node_id{}); });
     a.messages().declare(k_topic, plexus::topic_qos{}, std::nullopt, true);
 }
@@ -127,7 +127,7 @@ void proven_net::publish()
 engine::session_type *proven_net::accepted_from_a()
 {
     engine::session_type *found = nullptr;
-    b.registry().for_each_connected(
+    b.sessions().registry().for_each_connected(
             [&](const node_id &, engine::session_type &s)
             {
                 if(s.status().peer_identity() == id_a)

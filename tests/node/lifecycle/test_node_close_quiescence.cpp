@@ -170,6 +170,6 @@ TEST_CASE("node_close a node destroyed inside its on_closed leaves its peer runn
         net.ex.step();
     }
     std::size_t sessions = 0;
-    plexus::testing::inspect(net.b).engine().registry().for_each_connected([&sessions](const plexus::node_id &, auto &) { ++sessions; });
+    plexus::testing::inspect(net.b).engine().sessions().registry().for_each_connected([&sessions](const plexus::node_id &, auto &) { ++sessions; });
     REQUIRE(sessions == 0);
 }

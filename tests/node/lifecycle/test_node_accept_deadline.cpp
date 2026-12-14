@@ -146,6 +146,6 @@ TEST_CASE("accept deadline: an accepted connection that sends no attach request 
 
     listener_node b{ex, disc_b, make_id(0x0B), tb, make_opts()};
     b.dial(ep_a);
-    REQUIRE(step_until(ex, [&] { return plexus::testing::inspect(b).engine().is_connected(plexus::io::endpoint_id(ep_a)); }, clock_type::now() + k_margin));
+    REQUIRE(step_until(ex, [&] { return plexus::testing::inspect(b).engine().sessions().directory().is_connected(plexus::io::endpoint_id(ep_a)); }, clock_type::now() + k_margin));
     CHECK(edges.connected == 1);
 }

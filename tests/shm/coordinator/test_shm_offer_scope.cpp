@@ -54,7 +54,7 @@ bool switches_on_next_publish(co_host_node &publisher, const co_host_node &subsc
 {
     auto &engine           = plexus::testing::inspect(publisher.node).engine();
     const std::string name = plexus::io::node_name_of(subscriber.node.id());
-    const auto *session    = engine.registry().directory().session_for_name(name);
+    const auto *session    = engine.sessions().directory().session_for_name(name);
     return session != nullptr && engine.coordinator().companion_for(name, fqn, 0).lane != nullptr && session->status().msg_peer().channel.backpressured() == 0;
 }
 

@@ -20,7 +20,7 @@ TEST_CASE("typed interop: a typed publisher reaches a bytes subscriber with the 
     sub_node.listen({"inproc", "host-b:6000"});
     pub_node.listen({"inproc", "host-a:5000"});
     ex.drain();
-    REQUIRE(plexus::testing::inspect(sub_node).engine().is_connected(pub_node.id()));
+    REQUIRE(plexus::testing::inspect(sub_node).engine().sessions().directory().is_connected(pub_node.id()));
 
     std::vector<std::vector<std::byte>> got;
     bytes_subscriber s{sub_node, "topic", [&](std::span<const std::byte> b) { got.emplace_back(b.begin(), b.end()); }};
@@ -74,7 +74,7 @@ TEST_CASE("typed interop: garbage from a bytes producer drops+counts by default,
 
         REQUIRE(got.empty());
         REQUIRE(s.decode_failed() == 1);
-        REQUIRE(plexus::testing::inspect(n.a).engine().is_connected(n.id_b));
+        REQUIRE(plexus::testing::inspect(n.a).engine().sessions().directory().is_connected(n.id_b));
     }
 
     SECTION("opt-in escape: the raw bytes + errc surface")

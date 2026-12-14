@@ -187,9 +187,9 @@ struct capture_net
         b.links().listen(ep_b);
         a.note_peer(id_b, ep_b);
         ex.drain();
-        REQUIRE(a.is_connected(id_b));
+        REQUIRE(a.sessions().directory().is_connected(id_b));
         b.messages().declare(k_topic, plexus::topic_qos{}, k_tag);
-        a.session_for(id_b)->subscribe(k_topic, plexus::io::subscriber_qos{}, k_tag);
+        a.sessions().directory().session_for(id_b)->subscribe(k_topic, plexus::io::subscriber_qos{}, k_tag);
         ex.drain();
     }
 
@@ -201,7 +201,7 @@ struct capture_net
     plexus::io::peer_session<manual_policy> *b_live_inbound()
     {
         plexus::io::peer_session<manual_policy> *found = nullptr;
-        b.registry().for_each_connected([&](const plexus::node_id &, plexus::io::peer_session<manual_policy> &s) { found = &s; });
+        b.sessions().registry().for_each_connected([&](const plexus::node_id &, plexus::io::peer_session<manual_policy> &s) { found = &s; });
         return found;
     }
 

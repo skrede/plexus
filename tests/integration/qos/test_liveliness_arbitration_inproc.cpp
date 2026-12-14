@@ -73,7 +73,7 @@ struct arb_net
     // A REAL transport drop: close B's accepted end so A observes on_error from its own receive path.
     void drop_b()
     {
-        auto *inbound = b->session_for(make_id(0xA1));
+        auto *inbound = b->sessions().directory().session_for(make_id(0xA1));
         REQUIRE(inbound != nullptr);
         inbound->tear_down();
         ex.drain();
@@ -91,7 +91,7 @@ TEST_CASE("liveliness.arbitration: a transport drop while heartbeating reads los
     // every live signal (awareness would deliberately outlive a drop until the TTL under this policy).
     net.a.links().dial_endpoint(net.ep_b);
     net.drive();
-    REQUIRE(net.a.is_connected(net.slot_b));
+    REQUIRE(net.a.sessions().directory().is_connected(net.slot_b));
 
     net.advance(k_tick_granularity);
     REQUIRE(net.obs.count(alive) == 1);
@@ -114,7 +114,7 @@ TEST_CASE("liveliness.arbitration: an awareness loss while a session heartbeats 
     net.a.note_peer(id_b, net.ep_b, clock_now_ns());
     net.a.links().reach_peer(id_b);
     net.drive();
-    REQUIRE(net.a.is_connected(id_b));
+    REQUIRE(net.a.sessions().directory().is_connected(id_b));
 
     net.advance(k_tick_granularity);
     REQUIRE(net.obs.count(alive) == 1);
@@ -134,16 +134,16 @@ TEST_CASE("liveliness.arbitration: post-drop silence stays lost and a stale pre-
 
     net.a.links().dial_endpoint(net.ep_b);
     net.drive();
-    REQUIRE(net.a.is_connected(net.slot_b));
+    REQUIRE(net.a.sessions().directory().is_connected(net.slot_b));
     net.advance(k_tick_granularity);
     REQUIRE(net.obs.count(alive) == 1);
 
     // Drop the session on the dialer's own end so it settles down with no automatic re-dial: the
     // channel closes, the drop stamp lands, and the just-taken heartbeat becomes stale evidence.
-    net.a.session_for(net.slot_b)->tear_down();
+    net.a.sessions().directory().session_for(net.slot_b)->tear_down();
     net.drive();
     REQUIRE(net.obs.count(lost) == 1);
-    REQUIRE_FALSE(net.a.is_connected(net.slot_b));
+    REQUIRE_FALSE(net.a.sessions().directory().is_connected(net.slot_b));
 
     // Silence: no reconnect and no new heartbeat, so the stale pre-drop heartbeat can never re-earn
     // alive — the verdict holds lost across many ticks with no flap.
@@ -165,7 +165,7 @@ TEST_CASE("liveliness.arbitration: a rejected handshake settles the peer lost un
     net.a.links().reach_peer(id_b);
     net.drive();
 
-    REQUIRE_FALSE(net.a.is_connected(id_b));
+    REQUIRE_FALSE(net.a.sessions().directory().is_connected(id_b));
     REQUIRE(net.obs.count(alive) == 0);
     REQUIRE(net.obs.count(lost) == 1);
 }

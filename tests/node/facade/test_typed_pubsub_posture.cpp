@@ -22,7 +22,7 @@ TEST_CASE("typed pub/sub: a decode failure is dropped and counted by default, es
 
         REQUIRE(got.empty());
         REQUIRE(s.decode_failed() == 1);
-        REQUIRE(plexus::testing::inspect(n.a).engine().is_connected(n.id_b)); // never a teardown
+        REQUIRE(plexus::testing::inspect(n.a).engine().sessions().directory().is_connected(n.id_b)); // never a teardown
     }
 
     SECTION("opt-in escape callback receives the raw bytes + errc")

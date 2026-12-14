@@ -78,17 +78,17 @@ TEST_CASE("slot reclaim: an accepted session's slot is erased once its dialer dr
     two_node net;
     recording_observer rec;
     net.b.add_observer(rec);
-    const std::size_t slots    = net.b.registry().slot_count();
+    const std::size_t slots    = net.b.sessions().registry().slot_count();
     const std::size_t retiring = net.transport_b.retiring_size();
 
     net.a.links().dial_endpoint(net.ep_b);
     net.drive();
-    REQUIRE(net.b.registry().slot_count() == slots + 1);
+    REQUIRE(net.b.sessions().registry().slot_count() == slots + 1);
     REQUIRE(rec.only_peer().connected == 1);
 
     net.a.links().hang_up_endpoint(net.ep_b);
     net.drive();
-    CHECK(net.b.registry().slot_count() == slots);
+    CHECK(net.b.sessions().registry().slot_count() == slots);
     CHECK(net.transport_b.retiring_size() == retiring);
     CHECK(rec.only_peer().disconnected == 1);
     net.b.remove_observer(rec);
@@ -100,14 +100,14 @@ TEST_CASE("slot reclaim: an accepted session refused before its handshake comple
     two_node net;
     recording_observer rec;
     net.b.add_observer(rec);
-    const std::size_t slots = net.b.registry().slot_count();
+    const std::size_t slots = net.b.sessions().registry().slot_count();
     transport_t transport_c{net.ex, net.bus};
     engine c(transport_c, net.ex, older_cfg(0xC3), k_long_timeout, forever_cfg(), k_seed, net.sink, false);
 
     c.links().dial_endpoint(net.ep_b);
     net.drive();
     REQUIRE(rec.only_peer().rejected == 1);
-    CHECK(net.b.registry().slot_count() == slots);
+    CHECK(net.b.sessions().registry().slot_count() == slots);
     CHECK(rec.only_peer().connected == 0);
     CHECK(rec.only_peer().disconnected == 0);
     net.b.remove_observer(rec);
@@ -121,13 +121,13 @@ TEST_CASE("slot reclaim: a dialed channel no slot claims is erased with no edge 
     two_node net;
     edge_count seen;
     net.a.add_observer(seen);
-    const std::size_t slots_a = net.a.registry().slot_count();
-    const std::size_t slots_b = net.b.registry().slot_count();
+    const std::size_t slots_a = net.a.sessions().registry().slot_count();
+    const std::size_t slots_b = net.b.sessions().registry().slot_count();
 
     net.transport_a.dial(net.ep_b);
     net.drive();
-    CHECK(net.a.registry().slot_count() == slots_a);
-    CHECK(net.b.registry().slot_count() == slots_b);
+    CHECK(net.a.sessions().registry().slot_count() == slots_a);
+    CHECK(net.b.sessions().registry().slot_count() == slots_b);
     CHECK(seen.edges == 0);
     net.a.remove_observer(seen);
 }
@@ -138,7 +138,7 @@ TEST_CASE("slot reclaim: closing the engine while an accepted session is live dr
     two_node net;
     net.a.links().dial_endpoint(net.ep_b);
     net.drive();
-    REQUIRE(net.b.registry().slot_count() == 1);
+    REQUIRE(net.b.sessions().registry().slot_count() == 1);
 
     SECTION("with the session live")
     {

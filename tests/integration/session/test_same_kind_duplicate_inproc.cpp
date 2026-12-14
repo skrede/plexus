@@ -64,7 +64,7 @@ std::optional<peer_kind> kept_kind_of(engine &e, const node_id &proven)
 {
     std::optional<peer_kind> kind;
     std::size_t n = 0;
-    e.registry().for_each_connected(
+    e.sessions().registry().for_each_connected(
             [&](const node_id &, engine::session_type &s)
             {
                 if(s.status().peer_identity() != proven)
@@ -82,7 +82,7 @@ TEST_CASE("same-kind duplicate: a second accepted session for one identity repla
     manual_clock::reset();
     crossed_net net;
     const node_id restarted   = make_id(k_restarted);
-    const std::size_t slots_b = net.b.e.registry().slot_count();
+    const std::size_t slots_b = net.b.e.sessions().registry().slot_count();
     incarnation first{net};
     first.e.links().dial_endpoint(net.ep_b);
     net.drive();
@@ -94,14 +94,14 @@ TEST_CASE("same-kind duplicate: a second accepted session for one identity repla
     CHECK(complete_sessions_for(net.b.e, restarted) == 1);
     CHECK(duplicate_lines(net.b.log) == 1);
     net.advance_by(k_past_window);
-    CHECK(second.e.is_connected(endpoint_id(net.ep_b)));
-    CHECK(first.e.is_dead(endpoint_id(net.ep_b)));
-    CHECK(!second.e.is_dead(endpoint_id(net.ep_b)));
-    CHECK(net.b.e.is_connected(restarted));
+    CHECK(second.e.sessions().directory().is_connected(endpoint_id(net.ep_b)));
+    CHECK(first.e.sessions().directory().is_dead(endpoint_id(net.ep_b)));
+    CHECK(!second.e.sessions().directory().is_dead(endpoint_id(net.ep_b)));
+    CHECK(net.b.e.sessions().directory().is_connected(restarted));
     CHECK(net.b.edges.for_peer(restarted).disconnected == 0);
     CHECK(lost_for(net.b.verdicts, restarted) == 0);
     CHECK(last_alive(net.b.verdicts, restarted));
-    CHECK(net.b.e.registry().slot_count() == slots_b + 1);
+    CHECK(net.b.e.sessions().registry().slot_count() == slots_b + 1);
 }
 
 TEST_CASE("same-kind duplicate: a dial to a second endpoint of a host reached by card replaces the card's session", "[integration][same_kind]")
@@ -110,12 +110,12 @@ TEST_CASE("same-kind duplicate: a dial to a second endpoint of a host reached by
     crossed_net net;
     const endpoint ep_b2{"inproc", "crossed-b-second"};
     net.b.e.links().listen(ep_b2);
-    const std::size_t slots_a = net.a.e.registry().slot_count();
-    const std::size_t slots_b = net.b.e.registry().slot_count();
+    const std::size_t slots_a = net.a.e.sessions().registry().slot_count();
+    const std::size_t slots_b = net.b.e.sessions().registry().slot_count();
     net.a.e.note_peer(net.id_b, net.ep_b);
     net.a.e.subscribe(net.id_b, k_topic);
     net.drive();
-    REQUIRE(net.a.e.is_connected(net.id_b));
+    REQUIRE(net.a.e.sessions().directory().is_connected(net.id_b));
 
     net.a.e.links().dial_endpoint(ep_b2);
     net.drive();
@@ -124,9 +124,9 @@ TEST_CASE("same-kind duplicate: a dial to a second endpoint of a host reached by
     CHECK(duplicate_lines(net.a.log) == 1);
     CHECK(duplicate_lines(net.b.log) == 1);
     net.advance_by(k_past_window);
-    CHECK(net.a.e.registry().slot_count() == slots_a + 1);
-    CHECK(net.b.e.registry().slot_count() == slots_b + 1);
-    CHECK(net.a.e.is_connected(endpoint_id(ep_b2)));
+    CHECK(net.a.e.sessions().registry().slot_count() == slots_a + 1);
+    CHECK(net.b.e.sessions().registry().slot_count() == slots_b + 1);
+    CHECK(net.a.e.sessions().directory().is_connected(endpoint_id(ep_b2)));
     CHECK(net.a.edges.for_peer(endpoint_id(ep_b2)).disconnected == 0);
     CHECK(net.a.edges.for_peer(net.id_b).disconnected == 1);
     net.publish_from(net.b);

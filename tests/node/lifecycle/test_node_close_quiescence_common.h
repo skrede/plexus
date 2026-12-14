@@ -120,7 +120,7 @@ struct owned_net
         b.listen(ep_b);
         a->dial(ep_b);
         ex.drain();
-        REQUIRE(plexus::testing::inspect(*a).engine().is_connected(plexus::io::endpoint_id(ep_b)));
+        REQUIRE(plexus::testing::inspect(*a).engine().sessions().directory().is_connected(plexus::io::endpoint_id(ep_b)));
     }
 };
 

@@ -140,14 +140,14 @@ struct net
         a.listen({"inproc", "host-a:5000"});
         b.listen({"inproc", "host-b:6000"});
         drive();
-        REQUIRE(plexus::testing::inspect(a).engine().is_connected(id_b));
+        REQUIRE(plexus::testing::inspect(a).engine().sessions().directory().is_connected(id_b));
     }
 
     // A real drop of the dialed session, driven from A's side; B's accepted end follows through
     // the channel close, so both peers observe the teardown the transport would deliver.
     void tear_down()
     {
-        plexus::testing::inspect(a).engine().session_for(id_b)->tear_down();
+        plexus::testing::inspect(a).engine().sessions().directory().session_for(id_b)->tear_down();
         drive();
     }
 
@@ -155,7 +155,7 @@ struct net
     {
         plexus::testing::inspect(a).engine().links().reach_peer(id_b);
         drive();
-        REQUIRE(plexus::testing::inspect(a).engine().is_connected(id_b));
+        REQUIRE(plexus::testing::inspect(a).engine().sessions().directory().is_connected(id_b));
     }
 };
 

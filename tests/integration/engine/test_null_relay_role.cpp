@@ -25,11 +25,11 @@ TEST_CASE("leaf engine: connects, ticks and forgets a declining peer while holdi
     net.discovery.announce(net.b, net.id_a, net.ep_a);
     net.a.links().reach_peer(net.id_b);
     net.drive();
-    REQUIRE(net.a.is_connected(net.id_b));
+    REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
 
     net.b.set_route_usage(plexus::io::route_usage::never);
     net.advance(std::chrono::milliseconds(250));
-    REQUIRE(net.a.is_connected(net.id_b));
+    REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
     REQUIRE_FALSE(net.a.peer_declines(net.id_b));
     REQUIRE_FALSE(net.a.reports_origin(net.id_b));
     REQUIRE(net.a.reported_origin_count() == 0);

@@ -14,7 +14,7 @@ TEST_CASE("integration.spine the wire unsubscribe (refcount 1->0) surfaces on_qo
     recording_observer rec;
     plexus::testing::inspect(fx.b).engine().add_observer(rec); // the subscriber node owns the demand-side wire edge
     fx.connect();
-    REQUIRE(plexus::testing::inspect(fx.b).engine().is_connected(fx.id_a));
+    REQUIRE(plexus::testing::inspect(fx.b).engine().sessions().directory().is_connected(fx.id_a));
 
     {
         // The subscriber lives on B; its demand emits a wire subscribe toward A (the

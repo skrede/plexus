@@ -17,10 +17,10 @@ TEST_CASE("deadline liveliness: a heartbeat refreshes the lease but not the dead
         // heartbeats keep presence alive while data lapses past the deadline.
         n.a.subscribe(n.id_b, "topic", subscriber_qos{.requested_deadline_ns = ns_of(k_period), .requested_lease_ns = ns_of(k_lease)});
         n.drive();
-        REQUIRE(n.a.is_connected(n.id_b));
+        REQUIRE(n.a.sessions().directory().is_connected(n.id_b));
 
         const plexus::node_id b_inbound = n.id_a;
-        auto *b_to_a                    = n.b.session_for(b_inbound);
+        auto *b_to_a                    = n.b.sessions().directory().session_for(b_inbound);
         REQUIRE(b_to_a != nullptr);
 
         // One data frame stamps the deadline; then ONLY heartbeats flow (the tick emits

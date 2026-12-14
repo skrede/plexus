@@ -99,7 +99,7 @@ struct soak_net
 
     bool connected() const
     {
-        return a.is_connected(id_b) && b.is_connected(id_a);
+        return a.sessions().directory().is_connected(id_b) && b.sessions().directory().is_connected(id_a);
     }
 
     void connect()
@@ -120,14 +120,14 @@ struct soak_net
         step_until([until] { return manual_clock::now() >= until; });
 
         REQUIRE(connected());
-        REQUIRE(!plexus::testing::inspect(*a.session_for(id_b)).lifecycle().silent(live.heartbeat_interval));
+        REQUIRE(!plexus::testing::inspect(*a.sessions().directory().session_for(id_b)).lifecycle().silent(live.heartbeat_interval));
         REQUIRE(!plexus::testing::inspect(*accepted_from_a()).lifecycle().silent(live.heartbeat_interval));
     }
 
     engine::session_type *accepted_from_a()
     {
         engine::session_type *found = nullptr;
-        b.registry().for_each_connected(
+        b.sessions().registry().for_each_connected(
                 [&](const plexus::node_id &, engine::session_type &s)
                 {
                     if(s.status().peer_identity() == id_a)

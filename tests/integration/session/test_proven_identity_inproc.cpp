@@ -14,12 +14,12 @@ TEST_CASE("proven identity: three inbound reconnects report every edge, verdict 
 {
     manual_clock::reset();
     proven_net net;
-    const std::size_t slots = net.b.registry().slot_count();
+    const std::size_t slots = net.b.sessions().registry().slot_count();
     net.connect();
     for(std::int32_t cycle = 0; cycle < 4; ++cycle)
     {
-        CHECK(net.b.is_connected(net.id_a));
-        CHECK(net.b.registry().slot_count() == slots + 1);
+        CHECK(net.b.sessions().directory().is_connected(net.id_a));
+        CHECK(net.b.sessions().registry().slot_count() == slots + 1);
         net.b.subscribe(net.id_a, k_topic);
         net.ex.drain();
         net.publish();
@@ -78,6 +78,6 @@ TEST_CASE("proven identity: a reach for a dialer whose accepted slot is still dr
     net.b.note_peer(net.id_a, net.ep_a);
     net.b.links().reach_peer(net.id_a);
     net.ex.drain();
-    CHECK(net.b.is_connected(net.id_a));
-    CHECK(net.b.registry().slot_count() == 1);
+    CHECK(net.b.sessions().directory().is_connected(net.id_a));
+    CHECK(net.b.sessions().registry().slot_count() == 1);
 }

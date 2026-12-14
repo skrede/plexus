@@ -23,15 +23,15 @@ TEST_CASE("multipeer asio: one peer crossing a surrender bound is is_dead while 
         // advances slot 0's attempt_count until it crosses the bound and is_dead latches.
         net.peer(0).transport.close();
         net.peer(0).drop();
-        net.pump_until([&] { return net.a.is_dead(net.peer(0).id); });
-        REQUIRE(net.a.is_dead(net.peer(0).id));
+        net.pump_until([&] { return net.a.sessions().directory().is_dead(net.peer(0).id); });
+        REQUIRE(net.a.sessions().directory().is_dead(net.peer(0).id));
 
         // Surrender without collateral: every other peer stays connected and not dead.
         net.settle();
         for(std::size_t i = 1; i < k_n; ++i)
         {
-            REQUIRE(net.a.is_connected(net.peer(i).id));
-            REQUIRE(!net.a.is_dead(net.peer(i).id));
+            REQUIRE(net.a.sessions().directory().is_connected(net.peer(i).id));
+            REQUIRE(!net.a.sessions().directory().is_dead(net.peer(i).id));
         }
         ++proven;
     }

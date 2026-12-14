@@ -134,7 +134,7 @@ struct host_bridge
         a.listen({"inproc", "host-a:5000"});
         b.listen({"inproc", "host-b:6000"});
         pump();
-        REQUIRE(plexus::testing::inspect(a).engine().is_connected(id_b));
+        REQUIRE(plexus::testing::inspect(a).engine().sessions().directory().is_connected(id_b));
     }
 };
 

@@ -19,7 +19,6 @@
 #include "plexus/io/procedure_forwarder.h"
 #include "plexus/io/upgrade_coordinator.h"
 #include "plexus/io/peer_session_registry.h"
-#include "plexus/io/session_build_context.h"
 #include "plexus/io/reliability_requirement.h"
 #include "plexus/io/subscribe_retry_options.h"
 #include "plexus/io/null_peer_report_emitter.h"
@@ -27,7 +26,6 @@
 #include "plexus/policy.h"
 #include "plexus/node_id.h"
 
-#include "plexus/detail/fail_closed.h"
 #include "plexus/detail/inspection_key.h"
 
 #include "plexus/graph/graph_change.h"
@@ -43,10 +41,10 @@
 #include "plexus/io/detail/forward_splice.h"
 #include "plexus/io/detail/upgrade_bridge.h"
 #include "plexus/io/detail/awareness_sweep.h"
+#include "plexus/io/detail/engine_sessions.h"
 #include "plexus/io/detail/null_relay_role.h"
 #include "plexus/io/detail/session_edge_fan.h"
 #include "plexus/io/detail/forward_sequencer.h"
-#include "plexus/io/detail/observation_sinks.h"
 #include "plexus/io/detail/engine_observation.h"
 
 #include "plexus/log/logger.h"
@@ -79,6 +77,7 @@ template<typename Policy, typename Transport, typename Clock = std::chrono::stea
 class routing_engine
 {
     using observation_type = detail::engine_observation<Policy, GraphChangeLog, typename LivelinessStorage::arbiter>;
+    using sessions_type    = detail::engine_sessions<Policy, Transport, Clock>;
     using graph_hub_type   = typename observation_type::graph_hub_type;
     using links_type       = detail::peer_links<Policy, Transport, peer_session_registry<Policy, Transport, Clock>, detail::route_table<PeerStorage, TopicStorage>>;
     using relay_type       = std::conditional_t<
@@ -94,7 +93,7 @@ public:
     using session_type             = peer_session<Policy>;
     using executor_type            = typename Policy::executor_type;
     using channel_type             = typename Policy::byte_channel_type;
-    using registry_type            = peer_session_registry<Policy, Transport, Clock>;
+    using registry_type            = typename sessions_type::registry_type;
 
     routing_engine(Transport &transport, executor_type executor, const handshake_fsm_config &fsm_cfg, std::chrono::nanoseconds handshake_timeout, const reconnect_options &redial,
                    std::uint64_t redial_seed, log::logger &logger, bool dial_eagerly = false, std::size_t global_default = io::global_default_max_message_bytes,
@@ -106,21 +105,19 @@ public:
             , m_observation(executor, m_ops, live)
             , m_messages(logger, global_default)
             , m_procedures(executor, handshake_timeout, logger)
-            , m_build(make_session_build_context(executor, fsm_cfg, handshake_timeout, m_messages, m_procedures, redial, redial_seed, logger, routes.usage == route_usage::never,
-                                                 m_observation.fanout().security_observer(), subscribe_retry))
-            , m_sinks(m_observation.fanout(), m_observation.capture(), m_build)
-            , m_registry(transport, m_build)
+            , m_sessions(transport, executor, fsm_cfg, handshake_timeout, m_messages, m_procedures, redial, redial_seed, logger, routes.usage == route_usage::never, subscribe_retry,
+                         m_observation)
             , m_routes(m_report)
-            , m_links(transport, m_registry, m_routes, m_sinks, m_messages, dial_eagerly)
-            , m_sequencer(*this, m_build)
-            , m_report_intake(m_routes, m_messages, m_registry.directory(), m_observation.graph(), m_report, m_route_options, m_build.fsm_cfg.self_id)
-            , m_relay(m_messages, m_registry, m_routes, m_report, m_ops, m_build.fsm_cfg.self_id, io::make_forward_ctx(forward))
+            , m_links(transport, m_sessions.registry(), m_routes, m_sessions.sinks(), m_messages, dial_eagerly)
+            , m_sequencer(*this, m_sessions.build())
+            , m_report_intake(m_routes, m_messages, m_sessions.directory(), m_observation.graph(), m_report, m_route_options, m_sessions.build().fsm_cfg.self_id)
+            , m_relay(m_messages, m_sessions.registry(), m_routes, m_report, m_ops, m_sessions.build().fsm_cfg.self_id, io::make_forward_ctx(forward))
             , m_monitor(executor)
-            , m_coordinator(m_registry.directory())
-            , m_session_edge_fan(m_monitor, m_coordinator, m_observation.arbiter(), m_observation.announcer(), m_relay, m_routes, m_build, m_registry.directory(), m_report_intake,
-                                 m_observation.graph())
-            , m_upgrade(executor, m_ops, m_coordinator, m_messages, m_registry.directory(), m_relay)
-            , m_awareness_sweep(m_registry, m_relay, m_routes, m_observation.arbiter(), m_monitor, m_observation.graph(), live, m_build, m_observation.fanout())
+            , m_coordinator(m_sessions.directory())
+            , m_session_edge_fan(m_monitor, m_coordinator, m_observation.arbiter(), m_observation.announcer(), m_relay, m_routes, m_sessions.build(), m_sessions.directory(),
+                                 m_report_intake, m_observation.graph())
+            , m_upgrade(executor, m_ops, m_coordinator, m_messages, m_sessions.directory(), m_relay)
+            , m_awareness_sweep(m_sessions.registry(), m_relay, m_routes, m_observation.arbiter(), m_monitor, m_observation.graph(), live, m_sessions.build(), m_observation.fanout())
     {
         m_messages.intake().set_options(forward);
         m_messages.intake().set_consume(routes.usage != route_usage::never);
@@ -143,33 +140,9 @@ public:
         m_observation.fanout().remove(o);
     }
 
-    auto drop_sink()
-    {
-        return m_sinks.make_drop_sink();
-    }
-
     void on_liveness(plexus::detail::move_only_function<void(const liveness_event &)> cb)
     {
         m_awareness_sweep.on_liveness(std::move(cb));
-    }
-
-    void on_message_route(plexus::detail::move_only_function<void(std::string_view, std::span<const std::byte>, const message_info &)> route)
-    {
-        m_build.on_message = std::move(route);
-    }
-
-    void on_object_route(plexus::detail::move_only_function<void(std::string_view, const object_carrier &)> route)
-    {
-        m_build.on_object = std::move(route);
-    }
-
-    // A slot builds and redials its sessions from the build context, so credentials arriving after one exists would leave
-    // its sessions on a different posture. The credentials must outlive the engine.
-    void set_security(const security::attach_credentials &creds)
-    {
-        if(m_registry.slot_count() != 0)
-            plexus::detail::fail_closed("routing_engine: security credentials must be set before the first peer slot");
-        detail::install_session_security(m_build, creds);
     }
 
     // Detaches from the transport, closes its timers and pending calls, then every slot and the transport without arming
@@ -190,7 +163,7 @@ public:
         detail::hold_until_settled(m_ops, m_procedures.pending());
         m_procedures.close();
         m_upgrade.cancel_retry();
-        m_registry.close(m_ops);
+        m_sessions.registry().close(m_ops);
         m_links.close_transport();
         m_ops.end();
     }
@@ -231,7 +204,7 @@ public:
     {
         m_routes.release_all_reporter_load(id);
         const bool changed = m_routes.peers().forget(id);
-        m_registry.deny_redial(id);
+        m_sessions.registry().deny_redial(id);
         m_messages.intake().dedup().reset_origin(id);
         m_relay.withdraw(id);
         m_relay.clear_decline(id);
@@ -243,7 +216,7 @@ public:
 
     void ingest_peer_report(const node_id &reporter, const wire::peer_report &pr)
     {
-        m_report_intake.ingest(m_build.fsm_cfg.self_id, reporter, pr);
+        m_report_intake.ingest(m_sessions.build().fsm_cfg.self_id, reporter, pr);
     }
 
     void subscribe(const node_id &id, std::string_view fqn, locality reach_mask = locality::any, reliability_requirement require = reliability_requirement::any)
@@ -261,7 +234,7 @@ public:
         m_links.reach_peer(id);
 
         m_messages.demand().record(node_name_of(id), fqn, qos, type_id, type_name);
-        auto *session = m_registry.directory().live_session_for(id);
+        auto *session = m_sessions.directory().live_session_for(id);
         if(session != nullptr)
             session->subscribe(fqn, qos, type_id, type_name);
     }
@@ -270,7 +243,7 @@ public:
               std::optional<std::chrono::nanoseconds> deadline = std::nullopt)
     {
         m_links.reach_peer(id);
-        auto *session = m_registry.directory().live_session_for(id);
+        auto *session = m_sessions.directory().live_session_for(id);
         if(session != nullptr)
             m_procedures.call(session->status().rpc_peer(), fqn, param, std::move(on_response), deadline, session->status().session_id());
         else
@@ -280,7 +253,7 @@ public:
     void unsubscribe(const node_id &id, std::string_view fqn)
     {
         m_messages.demand().forget(node_name_of(id), fqn);
-        auto *session = m_registry.directory().live_session_for(id);
+        auto *session = m_sessions.directory().live_session_for(id);
         if(session != nullptr)
             session->unsubscribe(fqn);
     }
@@ -289,39 +262,14 @@ public:
     // disagreement included, answers for the whole graph. No wire verb rides this: peers learn it from declare/subscribe.
     void note_local_topic(std::string_view fqn, std::string_view type_name, std::optional<std::uint64_t> type_id, graph::topic_role role)
     {
-        const bool changed = m_routes.topics().upsert(graph::topic_edge{m_build.fsm_cfg.self_id, fqn, type_name, type_id, role}).changed;
-        m_observation.graph().bump(changed, m_build.fsm_cfg.self_id, graph::change_kind::appeared);
+        const bool changed = m_routes.topics().upsert(graph::topic_edge{m_sessions.build().fsm_cfg.self_id, fqn, type_name, type_id, role}).changed;
+        m_observation.graph().bump(changed, m_sessions.build().fsm_cfg.self_id, graph::change_kind::appeared);
     }
 
     void forget_local_topic(std::string_view fqn, graph::topic_role role)
     {
-        const bool changed = m_routes.topics().remove_edge(m_build.fsm_cfg.self_id, fqn, role);
-        m_observation.graph().bump(changed, m_build.fsm_cfg.self_id, graph::change_kind::disappeared);
-    }
-
-    bool is_connected(const node_id &id) const
-    {
-        return m_registry.directory().is_connected(id);
-    }
-
-    bool is_dead(const node_id &id) const
-    {
-        return m_registry.directory().is_dead(id);
-    }
-
-    bool has_session(const node_id &id) const
-    {
-        return m_registry.directory().has_session(id);
-    }
-
-    std::uint32_t attempt_count(const node_id &id) const
-    {
-        return m_registry.directory().attempt_count(id);
-    }
-
-    session_type *session_for(const node_id &id)
-    {
-        return m_registry.directory().session_for(id);
+        const bool changed = m_routes.topics().remove_edge(m_sessions.build().fsm_cfg.self_id, fqn, role);
+        m_observation.graph().bump(changed, m_sessions.build().fsm_cfg.self_id, graph::change_kind::disappeared);
     }
 
     const basic_known_peers<PeerStorage> &known() const noexcept
@@ -339,16 +287,13 @@ public:
         return m_route_options;
     }
 
-    // Re-point the node's route-usage knob at runtime: the single switch drives the local relayed-use
-    // gate AND the cooperative decline posture stamped on every live session's next heartbeat, so an
-    // un-decline restores lift and offer for free on the level carrier.
+    // Re-points the route-usage knob at runtime: the local relayed-use gate and the decline posture every session stamps.
     void set_route_usage(route_usage usage)
     {
-        m_route_options.usage  = usage;
-        const bool declines    = usage == route_usage::never;
-        m_build.declines_relay = declines;
+        m_route_options.usage = usage;
+        const bool declines   = usage == route_usage::never;
         m_messages.intake().set_consume(!declines);
-        m_registry.for_each_connected([declines](const node_id &, session_type &s) { s.sender().set_declines_relay(declines); });
+        m_sessions.set_declines_relay(declines);
     }
 
     std::size_t reported_origin_count() const noexcept
@@ -384,11 +329,6 @@ public:
         return m_coordinator.fallbacks();
     }
 
-    io::host_fingerprint local_fingerprint() const noexcept
-    {
-        return m_build.fsm_cfg.local_fingerprint;
-    }
-
     links_type &links() noexcept
     {
         return m_links;
@@ -404,9 +344,14 @@ public:
         return m_procedures;
     }
 
-    registry_type &registry() noexcept
+    sessions_type &sessions() noexcept
     {
-        return m_registry;
+        return m_sessions;
+    }
+
+    const sessions_type &sessions() const noexcept
+    {
+        return m_sessions;
     }
 
     upgrade_coordinator<typename registry_type::directory_type, channel_type> &coordinator() noexcept
@@ -416,7 +361,7 @@ public:
 
     void inject_upgrade_receive(std::string_view node_name, std::span<const std::byte> frame)
     {
-        if(session_type *s = m_registry.directory().session_for_name(node_name))
+        if(session_type *s = m_sessions.directory().session_for_name(node_name))
             s->intake().receive(frame);
     }
 
@@ -442,9 +387,7 @@ private:
     observation_type m_observation;
     message_forwarder<Policy> m_messages;
     procedure_forwarder<Policy> m_procedures;
-    session_build_context<Policy> m_build;
-    detail::observation_sinks<Policy> m_sinks;
-    registry_type m_registry;
+    sessions_type m_sessions;
     detail::route_table<PeerStorage, TopicStorage> m_routes;
     links_type m_links;
     detail::forward_sequencer m_sequencer;

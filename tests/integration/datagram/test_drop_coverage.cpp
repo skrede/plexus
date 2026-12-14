@@ -171,7 +171,7 @@ struct drop_fixture
 
     auto sink()
     {
-        return engine.drop_sink();
+        return engine.sessions().sinks().make_drop_sink();
     }
     void drain()
     {

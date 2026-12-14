@@ -160,19 +160,19 @@ TEST_CASE("reconnect_observer inproc: an observer installed once survives a reco
         net.a.note_peer(net.id_b, net.ep_b);
         net.a.links().reach_peer(net.id_b);
         net.drive();
-        REQUIRE(net.a.is_connected(net.id_b));
+        REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
         REQUIRE(rec.for_peer(net.id_b).connected == 1);
         REQUIRE(rec.for_peer(net.id_b).ready == 1); // a zero-subscribe peer is ready on complete
 
         // A REAL transport drop: close B's accepted end so A observes on_error. Driving
         // the backoff tears down the dead session and re-handshakes through the SAME
         // build context the single add_observer wired.
-        net.b.session_for(make_id(0xA1))->tear_down();
+        net.b.sessions().directory().session_for(make_id(0xA1))->tear_down();
         net.drive();
         net.advance(k_ceiling);
 
         const auto &c = rec.for_peer(net.id_b);
-        REQUIRE(net.a.is_connected(net.id_b));
+        REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
         REQUIRE(c.connected == 1);   // still exactly one connect (not a second)
         REQUIRE(c.reconnected == 1); // the post-reconnect lifecycle edge reached the observer
         REQUIRE(c.ready == 2);       // ready re-armed across the reconnect

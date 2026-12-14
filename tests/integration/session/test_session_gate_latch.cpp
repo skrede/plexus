@@ -130,5 +130,5 @@ TEST_CASE("session gate latch: an engine observer counts a frame refused before 
 
     REQUIRE(recorder.seen.size() == 1);
     CHECK(recorder.seen.front().cause == drop_cause::unestablished);
-    CHECK(nodes.a.session_for(recorder.seen.front().peer) != nullptr);
+    CHECK(nodes.a.sessions().directory().session_for(recorder.seen.front().peer) != nullptr);
 }

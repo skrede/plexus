@@ -11,13 +11,13 @@ TEST_CASE("known_peers_aging: aging removes AWARENESS only - an active session s
 
     p.a.links().dial_endpoint(ep);
     p.ex.drain();
-    REQUIRE(p.a.is_connected(slot_id));
+    REQUIRE(p.a.sessions().directory().is_connected(slot_id));
 
     // Drive far past the TTL: the per-tick heartbeat keeps the slot present and the sweep never
     // tears down the registry session.
     p.advance(k_ttl * 2 + k_tick_granularity);
-    REQUIRE(p.a.is_connected(slot_id));
-    REQUIRE(p.a.session_for(slot_id) != nullptr);
+    REQUIRE(p.a.sessions().directory().is_connected(slot_id));
+    REQUIRE(p.a.sessions().directory().session_for(slot_id) != nullptr);
 
     // A separately-noted SILENT peer (no session) ages out on the SAME sweep that left the live
     // session untouched — proving the sweep is awareness-only.
@@ -25,8 +25,8 @@ TEST_CASE("known_peers_aging: aging removes AWARENESS only - an active session s
     p.a.note_peer(silent, endpoint{"inproc", "ghost"}, clock_now_ns());
     p.advance(k_ttl + k_tick_granularity);
     REQUIRE_FALSE(p.a.known().contains(silent));
-    REQUIRE(p.a.is_connected(slot_id));
-    REQUIRE(p.a.session_for(slot_id) != nullptr);
+    REQUIRE(p.a.sessions().directory().is_connected(slot_id));
+    REQUIRE(p.a.sessions().directory().session_for(slot_id) != nullptr);
 }
 
 TEST_CASE("known_peers_aging: a heartbeating peer never ages out even with no re-announce", "[io][known_peers_aging]")
@@ -38,7 +38,7 @@ TEST_CASE("known_peers_aging: a heartbeating peer never ages out even with no re
 
     p.a.links().dial_endpoint(ep);
     p.ex.drain();
-    REQUIRE(p.a.is_connected(slot_id));
+    REQUIRE(p.a.sessions().directory().is_connected(slot_id));
 
     // Record awareness for the connected slot, then go far past the TTL WITHOUT any re-announce.
     // The per-tick heartbeat from B refreshes A's awareness of the slot, so it survives.

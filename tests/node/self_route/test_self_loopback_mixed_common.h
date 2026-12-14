@@ -134,7 +134,7 @@ struct mixed_net
         a.listen({"tcp", "host-a:5000"});
         b.listen({"tcp", "host-b:6000"});
         drive();
-        REQUIRE(plexus::testing::inspect(a).engine().is_connected(id_b));
+        REQUIRE(plexus::testing::inspect(a).engine().sessions().directory().is_connected(id_b));
     }
 };
 

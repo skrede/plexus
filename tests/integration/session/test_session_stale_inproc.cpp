@@ -57,15 +57,15 @@ TEST_CASE("session stale: a dialed peer that falls silent is torn down within th
     recording_observer rec;
     net.a.add_observer(rec);
     net.connect();
-    REQUIRE(net.a.is_connected(net.id_b));
-    const auto attempts = net.a.attempt_count(net.id_b);
+    REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
+    const auto attempts = net.a.sessions().directory().attempt_count(net.id_b);
     net.transport_b.silence(mute::all);
     const auto elapsed = net.tick_until([&] { return rec.for_peer(net.id_b).disconnected > 0; }, 4 * miss_window());
     CHECK(rec.for_peer(net.id_b).disconnected == 1);
     CHECK(elapsed <= miss_window() + k_tick_granularity);
-    CHECK_FALSE(net.a.is_connected(net.id_b));
-    net.tick_until([&] { return net.a.attempt_count(net.id_b) > attempts; }, miss_window());
-    CHECK(net.a.attempt_count(net.id_b) > attempts);
+    CHECK_FALSE(net.a.sessions().directory().is_connected(net.id_b));
+    net.tick_until([&] { return net.a.sessions().directory().attempt_count(net.id_b) > attempts; }, miss_window());
+    CHECK(net.a.sessions().directory().attempt_count(net.id_b) > attempts);
     CHECK(rec.for_peer(net.id_b).disconnected == 1);
 }
 
@@ -75,17 +75,17 @@ TEST_CASE("session stale: an accepted peer that falls silent is torn down and it
     stale_pair net(teardown_at_miss_window());
     recording_observer rec;
     net.b.add_observer(rec);
-    const auto baseline = net.b.registry().slot_count();
+    const auto baseline = net.b.sessions().registry().slot_count();
     net.connect();
-    REQUIRE(net.b.is_connected(net.id_a));
+    REQUIRE(net.b.sessions().directory().is_connected(net.id_a));
     net.a.forget(net.id_b);
     net.transport_a.silence(mute::all);
     const auto elapsed = net.tick_until([&] { return rec.for_peer(net.id_a).disconnected > 0; }, 4 * miss_window());
     CHECK(rec.for_peer(net.id_a).disconnected == 1);
     CHECK(elapsed <= miss_window() + k_tick_granularity);
-    CHECK_FALSE(net.b.is_connected(net.id_a));
+    CHECK_FALSE(net.b.sessions().directory().is_connected(net.id_a));
     net.advance(k_tick_granularity);
-    CHECK(net.b.registry().slot_count() == baseline);
+    CHECK(net.b.sessions().registry().slot_count() == baseline);
 }
 
 TEST_CASE("session stale: every fusion policy reads the silent peer lost once it is torn down", "[integration][session_stale]")
@@ -101,7 +101,7 @@ TEST_CASE("session stale: every fusion policy reads the silent peer lost once it
         net.a.add_observer(rec);
         net.a.links().dial_endpoint(net.ep_b);
         net.ex.drain();
-        REQUIRE(net.a.is_connected(key));
+        REQUIRE(net.a.sessions().directory().is_connected(key));
         net.transport_b.silence(mute::all);
         net.tick_until([&] { return probe.lost > 0 && rec.for_peer(key).disconnected > 0; }, 4 * miss_window());
         CHECK(rec.for_peer(key).disconnected == 1);
@@ -118,11 +118,11 @@ TEST_CASE("session stale: a peer that keeps sending data but whose heartbeats ar
     recording_observer rec;
     std::int32_t received = 0;
     net.a.add_observer(rec);
-    net.a.on_message_route([&received](std::string_view, std::span<const std::byte>, const plexus::io::message_info &) { ++received; });
+    net.a.sessions().on_message_route([&received](std::string_view, std::span<const std::byte>, const plexus::io::message_info &) { ++received; });
     net.a.note_peer(net.id_b, net.ep_b);
     net.a.subscribe(net.id_b, k_topic);
     net.ex.drain();
-    REQUIRE(net.a.is_connected(net.id_b));
+    REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
     net.transport_b.silence(mute::heartbeats);
     const std::string payload = "tick";
     for(std::int32_t tick = 0; tick < 8 * miss_window() / k_tick_granularity; ++tick)
@@ -130,7 +130,7 @@ TEST_CASE("session stale: a peer that keeps sending data but whose heartbeats ar
         net.b.messages().publisher().publish(k_topic, as_bytes(payload));
         net.advance(k_tick_granularity);
     }
-    CHECK(net.a.is_connected(net.id_b));
+    CHECK(net.a.sessions().directory().is_connected(net.id_b));
     CHECK(rec.for_peer(net.id_b).disconnected == 0);
     CHECK(received >= 8 * miss_window() / k_tick_granularity);
 }

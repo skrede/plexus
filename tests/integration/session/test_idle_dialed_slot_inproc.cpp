@@ -15,13 +15,13 @@ TEST_CASE("idle dialed slot: a slot that surrenders on the drop of a complete se
     manual_clock::reset();
     idle_pair net(bounded_cfg(std::uint32_t{1}, std::nullopt));
     net.connect();
-    REQUIRE(net.a.is_connected(net.id_b));
+    REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
 
     net.drop_from_b();
-    CHECK(net.a.is_dead(net.id_b));
-    CHECK_FALSE(net.a.is_connected(net.id_b));
+    CHECK(net.a.sessions().directory().is_dead(net.id_b));
+    CHECK_FALSE(net.a.sessions().directory().is_connected(net.id_b));
     CHECK(net.log.edges() == std::vector{edge::connected, edge::disconnected, edge::dead});
-    auto *s = net.a.session_for(net.id_b);
+    auto *s = net.a.sessions().directory().session_for(net.id_b);
     CHECK((s == nullptr || s->pending().closing()));
 }
 
@@ -30,13 +30,13 @@ TEST_CASE("idle dialed slot: a forgotten slot whose session drops tears that ses
     manual_clock::reset();
     idle_pair net;
     net.connect();
-    REQUIRE(net.a.is_connected(net.id_b));
-    const auto attempts = net.a.attempt_count(net.id_b);
+    REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
+    const auto attempts = net.a.sessions().directory().attempt_count(net.id_b);
 
     net.a.forget(net.id_b);
     net.drop_from_b();
     net.advance(k_ceiling);
-    CHECK_FALSE(net.a.is_connected(net.id_b));
+    CHECK_FALSE(net.a.sessions().directory().is_connected(net.id_b));
     CHECK(net.log.edges() == std::vector{edge::connected, edge::disconnected});
-    CHECK(net.a.attempt_count(net.id_b) == attempts);
+    CHECK(net.a.sessions().directory().attempt_count(net.id_b) == attempts);
 }

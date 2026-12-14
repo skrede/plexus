@@ -53,7 +53,7 @@ public:
         const std::size_t idx = route_select(cands, e.route_opts().usage);
         if(idx == route_select_npos)
         {
-            if(session_type *direct = e.registry().directory().session_by_identity(destination))
+            if(session_type *direct = e.sessions().directory().session_by_identity(destination))
                 return send(*direct, origin, destination, hop, inner_frame), true;
             return (void)++m_dropped, false;
         }
@@ -86,7 +86,7 @@ private:
         {
             if(!c.is_direct() && !c.reach.via)
                 continue;
-            session_type *s = e.registry().directory().session_by_identity(c.is_direct() ? destination : *c.reach.via);
+            session_type *s = e.sessions().directory().session_by_identity(c.is_direct() ? destination : *c.reach.via);
             if(s != nullptr && (chosen == nullptr || route_outranks(c, *chosen)))
                 chosen = &c, best_session = s;
         }
@@ -107,7 +107,7 @@ private:
         const route_candidate &c = cands[idx];
         if(!c.is_direct() && !c.reach.via)
             return nullptr;
-        return e.registry().directory().session_by_identity(c.is_direct() ? destination : *c.reach.via);
+        return e.sessions().directory().session_by_identity(c.is_direct() ? destination : *c.reach.via);
     }
 
     template<typename Session>

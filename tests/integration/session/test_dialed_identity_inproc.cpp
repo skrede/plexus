@@ -16,8 +16,8 @@ TEST_CASE("dialed identity: a dialed peer that proves another identity is reject
     CHECK(c.rejected == 1);
     CHECK(c.last_reason == handshake_outcome::reject_identity);
     CHECK(c.connected == 0);
-    CHECK(!t.net.a.is_connected(t.advertised));
-    CHECK(!t.net.a.is_connected(t.net.id_b));
+    CHECK(!t.net.a.sessions().directory().is_connected(t.advertised));
+    CHECK(!t.net.a.sessions().directory().is_connected(t.net.id_b));
 }
 
 TEST_CASE("dialed identity: a rejected dialed slot is not redialed by its backoff", "[integration][dialed_identity]")
@@ -25,10 +25,10 @@ TEST_CASE("dialed identity: a rejected dialed slot is not redialed by its backof
     manual_clock::reset();
     misdirected_card t;
     REQUIRE(t.rec.for_peer(t.advertised).rejected == 1);
-    CHECK(t.net.a.registry().slot_count() == 0);
+    CHECK(t.net.a.sessions().registry().slot_count() == 0);
     t.net.advance(k_ceiling);
     t.net.advance(k_ceiling);
-    CHECK(t.net.a.registry().slot_count() == 0);
+    CHECK(t.net.a.sessions().registry().slot_count() == 0);
     CHECK(t.rec.for_peer(t.advertised).rejected == 1);
 }
 
@@ -44,7 +44,7 @@ TEST_CASE("dialed identity: a dialed peer that proves the advertised identity co
     const auto &c = rec.for_peer(net.id_b);
     CHECK(c.connected == 1);
     CHECK(c.rejected == 0);
-    CHECK(net.a.is_connected(net.id_b));
+    CHECK(net.a.sessions().directory().is_connected(net.id_b));
 }
 
 TEST_CASE("dialed identity: a rejected slot releases its endpoint to the identity now answering there", "[integration][dialed_identity]")
@@ -58,8 +58,8 @@ TEST_CASE("dialed identity: a rejected slot releases its endpoint to the identit
     const auto &c = t.rec.for_peer(t.net.id_b);
     CHECK(c.connected == 1);
     CHECK(c.rejected == 0);
-    CHECK(t.net.a.is_connected(t.net.id_b));
-    CHECK(t.net.a.registry().slot_count() == 1);
+    CHECK(t.net.a.sessions().directory().is_connected(t.net.id_b));
+    CHECK(t.net.a.sessions().registry().slot_count() == 1);
 }
 
 TEST_CASE("dialed identity: a fresh card for the rejected identity at an endpoint another identity holds dials nothing and leaves that session alone", "[integration][dialed_identity]")
@@ -69,7 +69,7 @@ TEST_CASE("dialed identity: a fresh card for the rejected identity at an endpoin
     t.net.a.note_peer(t.net.id_b, t.net.ep_b);
     t.net.a.links().reach_peer(t.net.id_b);
     t.net.drive();
-    REQUIRE(t.net.a.is_connected(t.net.id_b));
+    REQUIRE(t.net.a.sessions().directory().is_connected(t.net.id_b));
     t.net.a.note_peer(t.advertised, t.net.ep_b);
     t.net.a.links().reach_peer(t.advertised);
     t.net.drive();
@@ -78,7 +78,7 @@ TEST_CASE("dialed identity: a fresh card for the rejected identity at an endpoin
     CHECK(c.connected == 1);
     CHECK(c.disconnected == 0);
     CHECK(c.reconnected == 0);
-    CHECK(t.net.a.is_connected(t.net.id_b));
+    CHECK(t.net.a.sessions().directory().is_connected(t.net.id_b));
 }
 
 TEST_CASE("dialed identity: a dial that fails at a released endpoint is reported to the slot that dialed it", "[integration][dialed_identity]")
@@ -99,7 +99,7 @@ TEST_CASE("dialed identity: a dial that fails at a released endpoint is reported
     net.transport_b.listen(net.ep_b);
     net.advance(k_ceiling);
     CHECK(rec.for_peer(net.id_b).connected == 1);
-    CHECK(net.a.is_connected(net.id_b));
+    CHECK(net.a.sessions().directory().is_connected(net.id_b));
 }
 
 TEST_CASE("dialed identity: an endpoint dialed after a rejection hangs up the slot that dialed it", "[integration][dialed_identity]")
@@ -117,10 +117,10 @@ TEST_CASE("dialed identity: an endpoint dialed after a rejection hangs up the sl
     REQUIRE(rec.for_peer(stale).rejected == 1);
     net.a.links().dial_endpoint(net.ep_b);
     net.drive();
-    REQUIRE(net.a.is_connected(slot));
+    REQUIRE(net.a.sessions().directory().is_connected(slot));
     net.a.links().hang_up_endpoint(net.ep_b);
     net.drive();
-    CHECK(!net.a.is_connected(slot));
+    CHECK(!net.a.sessions().directory().is_connected(slot));
 }
 
 TEST_CASE("dialed identity: a released slot that completes again takes its endpoint back", "[integration][dialed_identity]")
@@ -135,11 +135,11 @@ TEST_CASE("dialed identity: a released slot that completes again takes its endpo
     t.net.a.note_peer(t.advertised, t.net.ep_b);
     t.net.a.links().reach_peer(t.advertised);
     t.net.drive();
-    REQUIRE(t.net.a.is_connected(t.advertised));
+    REQUIRE(t.net.a.sessions().directory().is_connected(t.advertised));
     const auto other = make_id(0xD4);
     t.net.a.note_peer(other, t.net.ep_b);
     t.net.a.links().reach_peer(other);
     t.net.drive();
     CHECK(t.rec.for_peer(other).rejected == 0);
-    CHECK(t.net.a.is_connected(t.advertised));
+    CHECK(t.net.a.sessions().directory().is_connected(t.advertised));
 }

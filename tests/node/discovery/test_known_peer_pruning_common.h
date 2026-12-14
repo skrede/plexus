@@ -125,7 +125,7 @@ struct host
 
     bool a_sees_b() const
     {
-        return plexus::testing::inspect(a).engine().is_connected(id_b);
+        return plexus::testing::inspect(a).engine().sessions().directory().is_connected(id_b);
     }
 };
 

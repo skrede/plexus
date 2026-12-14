@@ -44,7 +44,7 @@ public:
     void install(Engine &engine, const node_options &opts) const
     {
         if(opts.security != nullptr)
-            engine.set_security(*opts.security);
+            engine.sessions().set_security(*opts.security);
     }
 
 private:

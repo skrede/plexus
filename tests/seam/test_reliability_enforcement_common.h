@@ -134,7 +134,7 @@ struct rendezvous
     bool connected()
     {
         drive();
-        return dialer.has_session(peer);
+        return dialer.sessions().directory().has_session(peer);
     }
 };
 

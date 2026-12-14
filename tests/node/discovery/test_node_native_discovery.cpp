@@ -75,8 +75,8 @@ TEST_CASE("node_native_discovery: two nodes discover each other over the wired d
     REQUIRE(ep_a->address == "127.0.1.1:18801");
 
     // Discovery records awareness only; it never dials. A noted peer carries no live session.
-    REQUIRE(plexus::testing::inspect(a).engine().session_for(id_b) == nullptr);
-    REQUIRE(plexus::testing::inspect(b).engine().session_for(id_a) == nullptr);
+    REQUIRE(plexus::testing::inspect(a).engine().sessions().directory().session_for(id_b) == nullptr);
+    REQUIRE(plexus::testing::inspect(b).engine().sessions().directory().session_for(id_a) == nullptr);
 }
 
 // A goodbye flushes awareness immediately: after both nodes discover each other, node A's
@@ -108,7 +108,7 @@ TEST_CASE("node_native_discovery: a goodbye flushes the leaver from a peer's awa
 
     plexus::testing::pump_until(io, [&] { return plexus::testing::inspect(b).engine().known().contains(id_a); }, k_pump_bound);
     REQUIRE(plexus::testing::inspect(b).engine().known().contains(id_a));
-    REQUIRE(plexus::testing::inspect(b).engine().session_for(id_a) == nullptr);
+    REQUIRE(plexus::testing::inspect(b).engine().sessions().directory().session_for(id_a) == nullptr);
 
     disc_a.stop();
 
@@ -116,7 +116,7 @@ TEST_CASE("node_native_discovery: a goodbye flushes the leaver from a peer's awa
     REQUIRE_FALSE(plexus::testing::inspect(b).engine().known().contains(id_a));
     // B's own identity is untouched, and no session was ever torn down (none existed).
     REQUIRE(plexus::testing::inspect(b).engine().known().contains(id_b) == false);
-    REQUIRE(plexus::testing::inspect(b).engine().session_for(id_a) == nullptr);
+    REQUIRE(plexus::testing::inspect(b).engine().sessions().directory().session_for(id_a) == nullptr);
 }
 
 // The live multicast test over the real udp_multicast_socket. Hidden behind [.multicast]: same-host

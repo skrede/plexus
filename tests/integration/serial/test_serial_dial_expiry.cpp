@@ -87,7 +87,7 @@ TEST_CASE("serial dial expiry: a serial dialer that opens its port before its pe
     a.dial({"serial", std::string{::ttyname(pty.slave)} + "@115200"});
     REQUIRE(plexus::testing::pump_until(io, [&] { return seen_a.rejected >= 1; }, 2s));
     REQUIRE(::tcflush(pty.master, TCIFLUSH) == 0);
-    plexus::testing::inspect(b).engine().registry().accept_session(adopt_channel(io, pty.take_master()));
+    plexus::testing::inspect(b).engine().sessions().registry().accept_session(adopt_channel(io, pty.take_master()));
     CHECK(plexus::testing::pump_until(io, [&] { return seen_a.connected >= 1 && seen_b.connected >= 1; }, 3s));
 
     plexus::testing::inspect(a).engine().remove_observer(seen_a);
