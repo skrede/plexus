@@ -18,6 +18,16 @@ plexus_add_catch_test(test_engine_unreachable
     SOURCES test_engine_unreachable.cpp
     LINKS plexus::plexus plexus::inproc plexus::discovery)
 
+# Each owns the single replaceable operator new (support/alloc_counter.h) for its zero-alloc query proof, so each is
+# its own executable.
+plexus_add_catch_test(test_node_peer_status
+    SOURCES test_node_peer_status.cpp
+    LINKS plexus::plexus plexus::inproc plexus::discovery)
+
+plexus_add_catch_test(test_node_statistics
+    SOURCES test_node_statistics.cpp
+    LINKS plexus::plexus plexus::inproc plexus::discovery)
+
 plexus_add_catch_test(test_handles
     SOURCES test_handles.cpp test_handles_retire.cpp
     LINKS plexus::plexus plexus::inproc plexus::discovery)

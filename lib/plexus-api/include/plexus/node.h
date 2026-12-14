@@ -6,9 +6,11 @@
 #include "plexus/node_id.h"
 #include "plexus/recorder.h"
 #include "plexus/topic_qos.h"
+#include "plexus/peer_status.h"
 #include "plexus/node_options.h"
 #include "plexus/relay_posture.h"
 #include "plexus/target_profile.h"
+#include "plexus/node_statistics.h"
 #include "plexus/graph_change_handle.h"
 #include "plexus/typed_publisher_options.h"
 
@@ -64,6 +66,7 @@
 #include "plexus/detail/function_traits.h"
 #include "plexus/detail/call_origination.h"
 #include "plexus/detail/discovery_binding.h"
+#include "plexus/detail/peer_status_sweep.h"
 #include "plexus/detail/node_subscriptions.h"
 #include "plexus/detail/node_upgrade_wiring.h"
 #include "plexus/detail/node_options_resolve.h"
@@ -361,6 +364,19 @@ public:
         return detail::sweep_participants(m_engine.awareness().routes().peers(), out);
     }
 
+    // One record per peer participants() lists, each field read in the same executor turn.
+    graph::snapshot_result peers(std::span<peer_status> out) const
+    {
+        affine("peers");
+        return detail::sweep_peer_status(m_engine.awareness().routes().peers(), m_engine.sessions().directory(), out);
+    }
+
+    std::optional<peer_status> peer(const plexus::node_id &id) const
+    {
+        affine("peer");
+        return detail::lookup_peer_status(m_engine.awareness().routes().peers(), m_engine.sessions().directory(), id);
+    }
+
     // Non-blocking; sweeps engine state with no lock and no allocation (the participants() shape) and discloses the
     // posture through the logger at least once so relay involvement is never silent (the default_discovery::self_check()
     // warn-once precedent). offering_relay is decided at COMPILE time off the emitter twin: a node not spelled relay<>
@@ -454,6 +470,19 @@ public:
     {
         affine("object_dispatch_mismatch");
         return m_object_dispatch_mismatch;
+    }
+
+    node_statistics statistics() const noexcept
+    {
+        affine("statistics");
+        const auto &awareness = m_engine.awareness();
+        return node_statistics{.topic_truncations        = awareness.routes().topics().truncations(),
+                               .topics_dropped           = awareness.routes().topics().dropped(),
+                               .same_host_fallbacks      = m_engine.upgrade().coordinator().fallbacks(),
+                               .object_dispatch_mismatch = m_object_dispatch_mismatch,
+                               .graph_generation         = m_engine.observation().graph().generation(),
+                               .reported_dropped         = awareness.routes().dropped(),
+                               .forward_rpc_dropped      = awareness.sequencer().dropped()};
     }
 
     // The codec FAMILY is spelled explicitly (Family is NON-defaulted, sidestepping the MSVC
