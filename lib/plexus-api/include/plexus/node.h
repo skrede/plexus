@@ -32,9 +32,6 @@
 #include "plexus/io/polymorphic_byte_channel.h"
 #include "plexus/io/process_loopback_channel.h"
 
-#include "plexus/io/detail/pending_ops.h"
-#include "plexus/io/detail/close_notification.h"
-
 #include "plexus/log/logger.h"
 
 #include "plexus/discovery/discovery.h"
@@ -64,8 +61,11 @@
 #include "plexus/detail/call_origination.h"
 #include "plexus/detail/discovery_binding.h"
 #include "plexus/detail/peer_status_sweep.h"
+#include "plexus/detail/node_relay_posture.h"
 #include "plexus/detail/node_subscriptions.h"
+#include "plexus/detail/node_close_sequence.h"
 #include "plexus/detail/node_upgrade_wiring.h"
+#include "plexus/detail/node_object_dispatch.h"
 #include "plexus/detail/node_options_resolve.h"
 
 #include <span>
@@ -132,18 +132,17 @@ public:
             : m_id(id)
             , m_executor(executor)
             , m_logger(detail::resolve_logger(opts, m_default_logger))
-            , m_relay_posture_warned(false)
+            , m_relay_posture()
             , m_service_name(opts.name.empty() ? io::node_name_of(id) : opts.name)
             , m_max_message_bytes(opts.max_message_bytes)
             , m_wire_crypto_position(opts.wire.position)
-            , m_ops()
-            , m_close_notification()
+            , m_close_sequence(executor)
             // The leaves are borrowed, never consumed: resolve_hook captures them by reference and engine_leaf reads
             // them again, so the mux constructor must not move from them.
             , m_glue(transports..., io::transport_selector{}, detail::resolve_hook(transports...))
             , m_leaf(detail::engine_leaf(m_glue, transports...))
             , m_peer_watch(*this, m_discovery)
-            , m_object_dispatch_mismatch()
+            , m_dispatch(m_subscriptions)
             , m_presence()
             , m_self_route(executor, m_service_name)
             , m_security(detail::checked_security<engine_channel, Transports...>(opts))
@@ -156,8 +155,8 @@ public:
         (detail::apply_dial_timeout(transports, opts.dial_timeout), ...);
         (detail::apply_handshake_timeout(transports, opts.handshake_timeout), ...);
         // Set before listen: the routes are installed in the constructor's turn, before any session is built.
-        m_engine.sessions().on_message_route([this](std::string_view fqn, std::span<const std::byte> bytes, const io::message_info &info) { dispatch_message(fqn, bytes, info); });
-        m_engine.sessions().on_object_route([this](std::string_view fqn, const io::object_carrier &carrier) { dispatch_object(fqn, carrier); });
+        m_engine.sessions().on_message_route([this](std::string_view fqn, std::span<const std::byte> bytes, const io::message_info &info) { m_dispatch.deliver(fqn, bytes, info); });
+        m_engine.sessions().on_object_route([this](std::string_view fqn, const io::object_carrier &carrier) { m_dispatch.deliver(fqn, carrier, m_logger); });
         m_engine.observation().fanout().add(m_peer_watch);
         m_security.install(m_engine, opts);
         m_discovery.start();
@@ -177,23 +176,10 @@ public:
     basic_node(basic_node &&)                 = delete;
     basic_node &operator=(basic_node &&)      = delete;
 
-    // A destructor must not throw, so the post is wrapped; a closed node posted its destroyed edge when it closed.
     ~basic_node()
     {
         detail::check_not_delivering(m_subscriptions.dispatching());
-#if defined(__cpp_exceptions)
-        try
-        {
-            if(!m_engine.pending().closing())
-                post_destroyed_edge();
-        }
-        catch(...)
-        {
-        }
-#else
-        if(!m_engine.pending().closing())
-            post_destroyed_edge();
-#endif
+        m_close_sequence.announce_destroyed(m_engine, m_peer_watch, m_id);
         withdraw_fallback_counting();
     }
 
@@ -202,15 +188,14 @@ public:
     void close()
     {
         affine("close");
-        close_node();
+        m_close_sequence.close(m_engine, m_peer_watch, m_discovery, m_self_route, m_id);
     }
 
     // A handler installed after the node settled is posted when installed; a delivered notification never repeats.
     void on_closed(plexus::detail::move_only_function<void()> cb)
     {
         affine("on_closed");
-        m_close_notification.install(std::move(cb));
-        notify_node_closed();
+        m_close_sequence.on_closed(std::move(cb));
     }
 
     // An advertised listen needs an explicit port: a port-0 listen binds but advertises none (no bound-port accessor).
@@ -295,9 +280,7 @@ public:
     relay_posture self_check() const
     {
         affine("self_check");
-        const relay_posture posture = compute_relay_posture();
-        disclose_relay_posture_once(posture);
-        return posture;
+        return m_relay_posture.check(m_engine, m_id, m_logger);
     }
 
     // One record per (participant, topic, role) edge, so a topic with a publisher and a subscriber yields both; a
@@ -352,7 +335,7 @@ public:
         return node_statistics{.topic_truncations        = awareness.routes().topics().truncations(),
                                .topics_dropped           = awareness.routes().topics().dropped(),
                                .same_host_fallbacks      = m_engine.upgrade().coordinator().fallbacks(),
-                               .object_dispatch_mismatch = m_object_dispatch_mismatch,
+                               .object_dispatch_mismatch = m_dispatch.mismatches(),
                                .graph_generation         = m_engine.observation().graph().generation(),
                                .reported_dropped         = awareness.routes().dropped(),
                                .forward_rpc_dropped      = awareness.sequencer().dropped()};
@@ -431,20 +414,17 @@ private:
 
     using registration_id = std::uint64_t;
 
-    static constexpr std::size_t k_relay_routes_disclosure_threshold = 1;
-
     plexus::node_id m_id;
     executor_type m_executor;
     // Declared immediately ABOVE m_logger so it is fully constructed before resolve_logger binds
     // either reference in the init list when no logger is supplied.
     log::null_logger m_default_logger;
     log::logger &m_logger;
-    mutable bool m_relay_posture_warned;
+    detail::node_relay_posture<engine_type> m_relay_posture;
     std::string m_service_name;
     std::size_t m_max_message_bytes;
     wire_crypto_position m_wire_crypto_position;
-    io::detail::pending_ops m_ops;
-    io::detail::close_notification m_close_notification;
+    detail::node_close_sequence<policy_type, engine_type> m_close_sequence;
 
     // The non-movable mux is never a prvalue, so the empty single-transport glue keeps its
     // zero-size overlap as an empty member.
@@ -452,11 +432,11 @@ private:
 
     engine_transport &m_leaf;
 
-    // The engine's fan-out holds this watch, which calls m_discovery; post_destroyed_edge removes it, in the destructor
-    // body or in close_node, before any member is destroyed.
+    // The engine's fan-out holds this watch, which calls m_discovery; the close sequence removes it, on close or in the
+    // destructor body, before any member is destroyed.
     peer_watch m_peer_watch;
     detail::subscription_table m_subscriptions;
-    std::size_t m_object_dispatch_mismatch;
+    detail::node_object_dispatch m_dispatch;
 
     detail::local_presence<engine_type> m_presence;
 
@@ -557,56 +537,6 @@ private:
         return qos.requested_max_message_bytes != 0 ? static_cast<std::size_t>(qos.requested_max_message_bytes) : m_max_message_bytes;
     }
 
-    void dispatch_message(std::string_view fqn, std::span<const std::byte> bytes, const io::message_info &info)
-    {
-        detail::subscription_table::dispatch_guard guard{m_subscriptions};
-        for(auto &[rid, sub] : m_subscriptions.entries())
-            if(sub.fqn == fqn && !m_subscriptions.pending_removed(rid))
-                sub.cb(bytes, info);
-    }
-
-    // The receive clock is read once, on first need, and shared across the fan; a subscriber wanting no info gets 0.
-    static io::message_info object_info_for(const subscription &sub, const io::object_carrier &carrier, std::uint64_t &reception, bool &reception_read)
-    {
-        io::message_info info{};
-        info.publication_sequence = carrier.sequence;
-        info.from_intra_process   = true;
-        if(sub.qos.wants_message_info)
-        {
-            if(!reception_read)
-            {
-                reception      = wire::now_timestamp_ns();
-                reception_read = true;
-            }
-            info.source_timestamp    = carrier.source_timestamp;
-            info.reception_timestamp = reception;
-        }
-        return info;
-    }
-
-    // A native_key MATCH dispatches the concrete T for the callback's duration only (the session
-    // releases the slot right after); a MISMATCH is counted and warn-and-dropped, never a cast.
-    void dispatch_object(std::string_view fqn, const io::object_carrier &carrier)
-    {
-        detail::subscription_table::dispatch_guard guard{m_subscriptions};
-
-        std::uint64_t reception = 0;
-        bool reception_read     = false;
-
-        for(auto &[rid, sub] : m_subscriptions.entries())
-        {
-            if(sub.fqn != fqn || sub.obj.native_key == nullptr || m_subscriptions.pending_removed(rid))
-                continue;
-            if(sub.obj.native_key != carrier.native_key)
-            {
-                ++m_object_dispatch_mismatch;
-                m_logger.warn("plexus: node object_native_key_mismatch");
-                continue;
-            }
-            sub.obj.dispatch(carrier, object_info_for(sub, carrier, reception, reception_read));
-        }
-    }
-
     void install_self_loopback()
     {
         if constexpr(k_has_self_loopback)
@@ -619,7 +549,7 @@ private:
     {
         const std::string_view fqn = m_engine.messages().registry().fqn_for(carrier.topic_hash);
         if(!fqn.empty())
-            dispatch_object(fqn, carrier);
+            m_dispatch.deliver(fqn, carrier, m_logger);
     }
 
     void loopback_bytes(std::span<const std::byte> framed)
@@ -634,7 +564,7 @@ private:
             io::message_info info{};
             info.from_intra_process = true;
             m_engine.messages().delivery().deliver(inner, info, m_id, has_source_identity,
-                                                   [this](std::string_view fqn, std::span<const std::byte> data, const io::message_info &mi) { dispatch_message(fqn, data, mi); });
+                                                   [this](std::string_view fqn, std::span<const std::byte> data, const io::message_info &mi) { m_dispatch.deliver(fqn, data, mi); });
         }
     }
 
@@ -674,13 +604,13 @@ private:
         m_self_route.add_carrier(fqn, std::move(reader));
         auto replay = [this, fqn](std::span<const std::byte> framed)
         {
-            if(m_ops.settled())
+            if(m_close_sequence.ops().settled())
                 return;
-            m_ops.begin();
+            m_close_sequence.ops().begin();
             policy_type::post(m_executor,
                               [this, fqn, owned = std::vector<std::byte>(framed.begin(), framed.end())]
                               {
-                                  m_ops.end();
+                                  m_close_sequence.ops().end();
                                   self_carrier_bytes(fqn, owned);
                               });
         };
@@ -718,7 +648,7 @@ private:
             io::message_info info{};
             info.from_intra_process = true;
             m_engine.messages().delivery().deliver(inner, info, m_id, has_source_identity,
-                                                   [this](std::string_view fqn, std::span<const std::byte> data, const io::message_info &mi) { dispatch_message(fqn, data, mi); });
+                                                   [this](std::string_view fqn, std::span<const std::byte> data, const io::message_info &mi) { m_dispatch.deliver(fqn, data, mi); });
         }
     }
 
@@ -789,86 +719,6 @@ private:
         { affine(ctx, "call").call_seam(fqn, param, std::move(on_reply), deadline); };
         s.affine = [](void *ctx, const char *member) { affine(ctx, member); };
         return s;
-    }
-
-    // The peer watcher is deregistered first, so the destroyed edge's observer snapshot (captured in place of the engine,
-    // which may be destroyed before the executor runs the closure) holds only externally-owned observers.
-    void post_destroyed_edge()
-    {
-        m_engine.observation().fanout().remove(m_peer_watch);
-        m_engine.observation().fanout().post_participant_teardown({io::participant_edge::destroyed, m_id});
-    }
-
-    void notify_node_closed()
-    {
-        if(m_ops.settled())
-            m_close_notification.notify([this](auto notify) { policy_type::post(m_executor, std::move(notify)); });
-    }
-
-    void close_self_route()
-    {
-        m_self_route.close(m_engine, m_ops);
-    }
-
-    // The sequence is itself one operation of the node, so the node settles only after it and after its engine and self
-    // channel have; a callback that closes again finds the node closing.
-    void close_node()
-    {
-        if(m_ops.closing())
-            return;
-        m_ops.begin();
-        m_ops.close();
-        m_ops.on_settled([this] { notify_node_closed(); });
-        m_discovery.stop();
-        post_destroyed_edge();
-        close_self_route();
-        io::detail::hold_until_settled(m_ops, m_engine.pending());
-        m_engine.close();
-        m_ops.end();
-    }
-
-    std::size_t count_routes_via_relays() const
-    {
-        std::size_t via = 0;
-        m_engine.awareness().routes().peers().for_each_candidate(
-                [&](const plexus::node_id &id, const graph::route &reach, const graph::provenance &)
-                {
-                    if(reach.via.has_value() && id != m_id)
-                        ++via;
-                });
-        return via;
-    }
-
-    relay_posture compute_relay_posture() const
-    {
-        relay_posture posture{};
-        if constexpr(!std::is_same_v<typename engine_type::peer_report_emitter_type, io::null_peer_report_emitter>)
-        {
-            posture.offering_relay   = true;
-            posture.reported_origins = m_engine.awareness().relay().reported_count();
-        }
-        posture.routes_via_relays = count_routes_via_relays();
-        posture.declining         = m_engine.awareness().route_options().usage == io::route_usage::never;
-        return posture;
-    }
-
-    static std::string_view relay_posture_line(const relay_posture &posture) noexcept
-    {
-        if(posture.offering_relay)
-            return "plexus: node offers a cooperative relay path for its reported origins (self_check)";
-        if(posture.declining)
-            return "plexus: node cooperatively declines relayed use — a request to peers, not a security boundary (self_check)";
-        return "plexus: node reaches one or more destinations via a relay (self_check)";
-    }
-
-    void disclose_relay_posture_once(const relay_posture &posture) const
-    {
-        if(m_relay_posture_warned)
-            return;
-        if(!posture.offering_relay && posture.routes_via_relays < k_relay_routes_disclosure_threshold && !posture.declining)
-            return;
-        m_logger.warn(relay_posture_line(posture));
-        m_relay_posture_warned = true;
     }
 };
 
