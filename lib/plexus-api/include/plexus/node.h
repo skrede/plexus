@@ -452,8 +452,8 @@ private:
 
     engine_transport &m_leaf;
 
-    // Declared BEFORE the engine (which captures &m_peer_watch and a `this`-bound route) so the
-    // engine is destroyed FIRST, leaving no dangling observer/route reference during teardown.
+    // The engine's fan-out holds this watch, which calls m_discovery; post_destroyed_edge removes it, in the destructor
+    // body or in close_node, before any member is destroyed.
     peer_watch m_peer_watch;
     detail::subscription_table m_subscriptions;
     std::size_t m_object_dispatch_mismatch;
