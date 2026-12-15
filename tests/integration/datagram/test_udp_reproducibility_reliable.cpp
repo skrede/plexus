@@ -16,14 +16,7 @@ TEST_CASE("integration udp reproducibility: reliable-ARQ delivers in order over 
 
         std::unique_ptr<pasio::udp_channel> accepted, dialed;
         std::vector<std::string> delivered;
-        server.on_accepted(
-                [&](std::unique_ptr<pasio::udp_channel> ch)
-                {
-                    accepted = std::move(ch);
-                    accepted->on_data([&](std::span<const std::byte> b) { delivered.push_back(str_of(b)); });
-                });
-        server.listen({"udp", "127.0.0.1:0"});
-        plexus::testing::pump_until(io, [&] { return server.port() != 0; });
+        udp_loopback::accept_on_loopback(io, server, accepted, [&](std::span<const std::byte> b) { delivered.push_back(str_of(b)); });
 
         relay link{io, server.port()};
         client.on_dialed([&](std::unique_ptr<pasio::udp_channel> ch, const pio::endpoint &) { dialed = std::move(ch); });

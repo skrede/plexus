@@ -76,6 +76,46 @@ ptls::tls_credential make_cred(const identity_fixture &self, const spki_digest &
     return ptls::load_credential(self.cert_path.string(), self.key_path.string(), policy);
 }
 
+// A cross-pinned mutual-TLS server and client over loopback. The credential is required; every
+// SIZE/back-pressure knob keeps its shipped default.
+struct tls_pair
+{
+    tls_pair(::asio::io_context &io, const identity_fixture &server_id, const identity_fixture &client_id)
+            : server_cred{make_cred(server_id, client_id.digest)}
+            , client_cred{make_cred(client_id, server_id.digest)}
+            , server{io, server_cred}
+            , client{io, client_cred}
+            , accepted{}
+            , dialed{}
+            , got{}
+            , closed{}
+            , dial_failed{false}
+    {
+        server.on_accepted(
+                [this](std::unique_ptr<ptls::tls_channel> ch)
+                {
+                    accepted = std::move(ch);
+                    accepted->on_data([this](std::span<const std::byte> d) { got.assign(d.begin(), d.end()); });
+                    accepted->on_protocol_close([this](wire::close_cause c) { closed = c; });
+                });
+        client.on_dialed([this](std::unique_ptr<ptls::tls_channel> ch, const pio::endpoint &) { dialed = std::move(ch); });
+        client.on_dial_failed([this](const pio::endpoint &, pio::io_error) { dial_failed = true; });
+
+        server.listen({"tls", "127.0.0.1:0"});
+        client.dial({"tls", "127.0.0.1:" + std::to_string(server.port())});
+    }
+
+    ptls::tls_credential server_cred;
+    ptls::tls_credential client_cred;
+    ptls::tls_transport server;
+    ptls::tls_transport client;
+    std::unique_ptr<ptls::tls_channel> accepted;
+    std::unique_ptr<ptls::tls_channel> dialed;
+    std::vector<std::byte> got;
+    std::optional<wire::close_cause> closed;
+    bool dial_failed;
+};
+
 }
 
 TEST_CASE("outofbox: an 8 MiB message round-trips over mutual-TLS at shipped defaults, looped", "[outofbox][envelope8]")
@@ -91,39 +131,18 @@ TEST_CASE("outofbox: an 8 MiB message round-trips over mutual-TLS at shipped def
     for(int iter = 0; iter < iterations; ++iter)
     {
         ::asio::io_context io;
-        auto server_cred = make_cred(server_id, client_id.digest);
-        auto client_cred = make_cred(client_id, server_id.digest);
-        // The credential is required; every SIZE/back-pressure knob keeps its shipped default.
-        ptls::tls_transport server{io, server_cred};
-        ptls::tls_transport client{io, client_cred};
+        tls_pair p{io, server_id, client_id};
 
-        std::unique_ptr<ptls::tls_channel> accepted, dialed;
-        std::vector<std::byte> got;
-        std::optional<wire::close_cause> closed;
-        bool dial_failed = false;
-        server.on_accepted(
-                [&](std::unique_ptr<ptls::tls_channel> ch)
-                {
-                    accepted = std::move(ch);
-                    accepted->on_data([&](std::span<const std::byte> d) { got.assign(d.begin(), d.end()); });
-                    accepted->on_protocol_close([&](wire::close_cause c) { closed = c; });
-                });
-        client.on_dialed([&](std::unique_ptr<ptls::tls_channel> ch, const pio::endpoint &) { dialed = std::move(ch); });
-        client.on_dial_failed([&](const pio::endpoint &, pio::io_error) { dial_failed = true; });
+        plexus::testing::pump_until(io, [&] { return (p.accepted && p.dialed) || p.dial_failed; }, ms{8000});
+        REQUIRE_FALSE(p.dial_failed);
+        REQUIRE(p.accepted != nullptr);
+        REQUIRE(p.dialed != nullptr);
 
-        server.listen({"tls", "127.0.0.1:0"});
-        client.dial({"tls", "127.0.0.1:" + std::to_string(server.port())});
-
-        plexus::testing::pump_until(io, [&] { return (accepted && dialed) || dial_failed; }, ms{8000});
-        REQUIRE_FALSE(dial_failed);
-        REQUIRE(accepted != nullptr);
-        REQUIRE(dialed != nullptr);
-
-        dialed->send(std::span<const std::byte>{frame});
-        plexus::testing::pump_until(io, [&] { return got.size() == frame.size() || closed.has_value(); }, k_pump_bound);
-        REQUIRE_FALSE(closed.has_value()); // the default receive ceiling admitted the 8 MiB frame
-        REQUIRE(got.size() == frame.size());
-        REQUIRE(equal_bytes(got, frame)); // byte-equal at the shipped ceiling, default caps
+        p.dialed->send(std::span<const std::byte>{frame});
+        plexus::testing::pump_until(io, [&] { return p.got.size() == frame.size() || p.closed.has_value(); }, k_pump_bound);
+        REQUIRE_FALSE(p.closed.has_value()); // the default receive ceiling admitted the 8 MiB frame
+        REQUIRE(p.got.size() == frame.size());
+        REQUIRE(equal_bytes(p.got, frame)); // byte-equal at the shipped ceiling, default caps
         ++proven;
     }
     REQUIRE(proven == iterations);

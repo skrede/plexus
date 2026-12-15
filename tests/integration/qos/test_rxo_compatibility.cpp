@@ -14,35 +14,20 @@ TEST_CASE("rxo compatibility: a strict incompatible reliability pair is refused,
         // requests reliable -> refused with incompatible_qos, NO data delivered.
         {
             session_link l;
-            l.drive();
-            REQUIRE(l.complete());
-            l.prod_messages.declare("topic", plexus::topic_qos{.reliability = reliability::best_effort});
-            l.subscriber->subscribe("topic", subscriber_qos{.durability_mode = durability::none, .requested_reliability_reliable = true, .rxo = rxo_mode::strict});
-            l.drive();
-            REQUIRE(l.refusals.size() == 1);
-            REQUIRE(l.refusals[0] == subscribe_status::incompatible_qos);
-            REQUIRE(l.degraded.empty());
-
-            l.prod_messages.publisher().publish("topic", as_bytes("payload"), l.producer->status().session_id());
-            l.drive();
-            REQUIRE(l.received.empty()); // refused: no fan-out entry, no data
+            l.negotiate(plexus::topic_qos{.reliability = reliability::best_effort},
+                        subscriber_qos{.durability_mode = durability::none, .requested_reliability_reliable = true, .rxo = rxo_mode::strict});
+            require_refused_without_data(l);
         }
         // The compatible leg: the producer offers reliable, the same strict subscriber
         // is admitted and a publish DELIVERS, with no refusal/degraded fire.
         {
             session_link l;
-            l.drive();
-            REQUIRE(l.complete());
-            l.prod_messages.declare("topic", plexus::topic_qos{.reliability = reliability::reliable});
-            l.subscriber->subscribe("topic", subscriber_qos{.durability_mode = durability::none, .requested_reliability_reliable = true, .rxo = rxo_mode::strict});
-            l.drive();
+            l.negotiate(plexus::topic_qos{.reliability = reliability::reliable},
+                        subscriber_qos{.durability_mode = durability::none, .requested_reliability_reliable = true, .rxo = rxo_mode::strict});
             REQUIRE(l.refusals.empty());
             REQUIRE(l.degraded.empty());
 
-            l.prod_messages.publisher().publish("topic", as_bytes("payload"), l.producer->status().session_id());
-            l.drive();
-            REQUIRE(l.received.size() == 1);
-            REQUIRE(l.received[0] == "payload");
+            require_payload_delivered(l);
         }
         ++proven;
     }
@@ -56,21 +41,15 @@ TEST_CASE("rxo compatibility: the same incompatible reliability pair connects un
     for(int iter = 0; iter < k_loops; ++iter)
     {
         session_link l;
-        l.drive();
-        REQUIRE(l.complete());
-        l.prod_messages.declare("topic", plexus::topic_qos{.reliability = reliability::best_effort});
         // The SAME best_effort/reliable mismatch under permissive: connect + surface.
-        l.subscriber->subscribe("topic", subscriber_qos{.durability_mode = durability::none, .requested_reliability_reliable = true, .rxo = rxo_mode::permissive});
-        l.drive();
+        l.negotiate(plexus::topic_qos{.reliability = reliability::best_effort},
+                    subscriber_qos{.durability_mode = durability::none, .requested_reliability_reliable = true, .rxo = rxo_mode::permissive});
         REQUIRE(l.refusals.empty());
         REQUIRE(l.degraded.size() == 1);                         // the observable FIRED
         REQUIRE(l.degraded[0] != 0);                             // NON-EMPTY (non-silent)
         REQUIRE((l.degraded[0] & k_rxo_field_reliability) != 0); // names the right field
 
-        l.prod_messages.publisher().publish("topic", as_bytes("payload"), l.producer->status().session_id());
-        l.drive();
-        REQUIRE(l.received.size() == 1); // permissive: data flows
-        REQUIRE(l.received[0] == "payload");
+        require_payload_delivered(l); // permissive: data flows
         ++proven;
     }
     REQUIRE(proven == k_loops);
@@ -85,21 +64,13 @@ TEST_CASE("rxo compatibility: a strict incompatible durability pair is refused a
         // A non-latching producer offers `none`; a durability::all request is incompatible.
         {
             session_link l;
-            l.drive();
-            REQUIRE(l.complete());
-            l.prod_messages.declare("topic", plexus::topic_qos{.latch = false});
-            l.subscriber->subscribe("topic", subscriber_qos{.durability_mode = durability::all, .rxo = rxo_mode::strict});
-            l.drive();
+            l.negotiate(plexus::topic_qos{.latch = false}, subscriber_qos{.durability_mode = durability::all, .rxo = rxo_mode::strict});
             REQUIRE(l.refusals.size() == 1);
             REQUIRE(l.refusals[0] == subscribe_status::incompatible_qos);
         }
         {
             session_link l;
-            l.drive();
-            REQUIRE(l.complete());
-            l.prod_messages.declare("topic", plexus::topic_qos{.latch = false});
-            l.subscriber->subscribe("topic", subscriber_qos{.durability_mode = durability::all, .rxo = rxo_mode::permissive});
-            l.drive();
+            l.negotiate(plexus::topic_qos{.latch = false}, subscriber_qos{.durability_mode = durability::all, .rxo = rxo_mode::permissive});
             REQUIRE(l.refusals.empty());
             REQUIRE(l.degraded.size() == 1);
             REQUIRE((l.degraded[0] & k_rxo_field_durability) != 0);
@@ -107,11 +78,7 @@ TEST_CASE("rxo compatibility: a strict incompatible durability pair is refused a
         // A latching producer + the same request is admitted with no degraded fire.
         {
             session_link l;
-            l.drive();
-            REQUIRE(l.complete());
-            l.prod_messages.declare("topic", plexus::topic_qos{.latch = true});
-            l.subscriber->subscribe("topic", subscriber_qos{.durability_mode = durability::all, .rxo = rxo_mode::permissive});
-            l.drive();
+            l.negotiate(plexus::topic_qos{.latch = true}, subscriber_qos{.durability_mode = durability::all, .rxo = rxo_mode::permissive});
             REQUIRE(l.refusals.empty());
             REQUIRE(l.degraded.empty());
         }

@@ -175,6 +175,29 @@ struct net
         drive();
     }
 
+    void subscribe_to_b(const subscriber_qos &qos)
+    {
+        a.subscribe(id_b, "topic", qos);
+        drive();
+        REQUIRE(a.sessions().directory().is_connected(id_b));
+    }
+
+    // A's subscribe already drove B's on_subscribe -> attach_for_fanout, so B fans "topic" back to A through the
+    // slot it accepted from A.
+    engine::session_type &b_to_a()
+    {
+        const plexus::node_id b_inbound = id_a;
+        auto *b_to_a                    = b.sessions().directory().session_for(b_inbound);
+        REQUIRE(b_to_a != nullptr);
+        return *b_to_a;
+    }
+
+    void publish_from_b(engine::session_type &b_to_a, const std::string &payload)
+    {
+        b.messages().publisher().publish("topic", as_bytes(payload), b_to_a.status().session_id());
+        drive();
+    }
+
     int count(liveness_kind kind) const
     {
         int n = 0;

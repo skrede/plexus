@@ -13,28 +13,19 @@ TEST_CASE("deadline liveliness: a data gap beyond the requested deadline fires e
         manual_clock::reset();
         net n;
 
-        // A subscribes to B's topic with its OWN requested deadline (the new overload).
-        n.a.subscribe(n.id_b, "topic", subscriber_qos{.requested_deadline_ns = ns_of(k_period)});
-        n.drive();
-        REQUIRE(n.a.sessions().directory().is_connected(n.id_b));
-
-        // A's subscribe already drove B's on_subscribe -> attach_for_fanout, so B fans
-        // "topic" back to A. Resolve B's accepted slot to drive the publishes.
-        const plexus::node_id b_inbound = n.id_a;
-        auto *b_to_a                    = n.b.sessions().directory().session_for(b_inbound);
-        REQUIRE(b_to_a != nullptr);
+        // A subscribes to B's topic with its OWN requested deadline.
+        n.subscribe_to_b(subscriber_qos{.requested_deadline_ns = ns_of(k_period)});
+        engine::session_type &b_to_a = n.b_to_a();
 
         // A first data frame stamps the deadline clock.
-        n.b.messages().publisher().publish("topic", as_bytes("d0"), b_to_a->status().session_id());
-        n.drive();
+        n.publish_from_b(b_to_a, "d0");
 
         // A short gap (under the period) fires nothing.
         n.advance(k_tick_granularity);
         REQUIRE(n.count(liveness_kind::missed_deadline) == 0);
 
         // Resume, then lapse past the period: exactly one missed-deadline.
-        n.b.messages().publisher().publish("topic", as_bytes("d1"), b_to_a->status().session_id());
-        n.drive();
+        n.publish_from_b(b_to_a, "d1");
         n.advance(k_period + k_tick_granularity);
         REQUIRE(n.count(liveness_kind::missed_deadline) == 1);
 
@@ -43,8 +34,7 @@ TEST_CASE("deadline liveliness: a data gap beyond the requested deadline fires e
         REQUIRE(n.count(liveness_kind::missed_deadline) == 1);
 
         // Resume clears the latch; a second lapse re-fires.
-        n.b.messages().publisher().publish("topic", as_bytes("d2"), b_to_a->status().session_id());
-        n.drive();
+        n.publish_from_b(b_to_a, "d2");
         n.advance(k_period + k_tick_granularity);
         REQUIRE(n.count(liveness_kind::missed_deadline) == 2);
 
@@ -63,9 +53,7 @@ TEST_CASE("deadline liveliness: a heartbeat lapse beyond the lease fires exactly
         net n;
 
         // A subscribes with only a lease requested (no deadline).
-        n.a.subscribe(n.id_b, "topic", subscriber_qos{.requested_lease_ns = ns_of(k_lease)});
-        n.drive();
-        REQUIRE(n.a.sessions().directory().is_connected(n.id_b));
+        n.subscribe_to_b(subscriber_qos{.requested_lease_ns = ns_of(k_lease)});
 
         // With the tick emitting keepalive heartbeats across the live connection,
         // advancing several lease windows must NOT expire the lease (presence asserted).
@@ -79,10 +67,7 @@ TEST_CASE("deadline liveliness: a heartbeat lapse beyond the lease fires exactly
 
         // Now silence the peer: tear B's accepted slot down so no heartbeat AND no data
         // reaches A. (A's own tick keeps firing but stamps nothing for B once silent.)
-        const plexus::node_id b_inbound = n.id_a;
-        auto *b_to_a                    = n.b.sessions().directory().session_for(b_inbound);
-        REQUIRE(b_to_a != nullptr);
-        b_to_a->tear_down();
+        n.b_to_a().tear_down();
         n.drive();
 
         // A presence gap beyond the lease: exactly one lease-expiry. A's registration of

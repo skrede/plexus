@@ -102,6 +102,34 @@ inline std::vector<std::byte> ceiling_frame(const std::vector<std::byte> &body)
     return wire::encode_frame(hdr, std::span<const std::byte>{body});
 }
 
+// A listening server and a dialing client of one stream transport at full defaults, with the
+// accepted end's latest delivery recorded.
+template<typename Transport, typename Channel>
+struct stream_pair
+{
+    explicit stream_pair(::asio::io_context &io)
+            : server{io}
+            , client{io}
+            , accepted{}
+            , dialed{}
+            , got{}
+    {
+        server.on_accepted(
+                [this](std::unique_ptr<Channel> ch)
+                {
+                    accepted = std::move(ch);
+                    accepted->on_data([this](std::span<const std::byte> d) { got.assign(d.begin(), d.end()); });
+                });
+        client.on_dialed([this](std::unique_ptr<Channel> ch, const pio::endpoint &) { dialed = std::move(ch); });
+    }
+
+    Transport server;
+    Transport client;
+    std::unique_ptr<Channel> accepted;
+    std::unique_ptr<Channel> dialed;
+    std::vector<std::byte> got;
+};
+
 }
 
 #endif

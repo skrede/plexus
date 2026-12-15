@@ -4,11 +4,11 @@
 
 using namespace udp_large_payload_fixture;
 
+// Two schedulers with the SAME config + seed must produce a byte-identical drop/emit
+// sequence over a fixed datagram stream — the reproducibility law the empirical sweeps
+// and the lossy benchmark cell rely on (no std::random anywhere in the path).
 TEST_CASE("loss_shim drops a fixed-seed fraction deterministically across two runs", "[loss_shim]")
 {
-    // Two schedulers with the SAME config + seed must produce a byte-identical drop/emit
-    // sequence over a fixed datagram stream — the reproducibility law the empirical sweeps
-    // and the lossy benchmark cell rely on (no std::random anywhere in the path).
     ptest::loss_reorder_config cfg{.loss_num = 30, .loss_den = 100, .reorder_depth = 4, .seed = 0xABCDEF01u};
 
     auto run_once = [&]

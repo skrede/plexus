@@ -1,3 +1,4 @@
+#include "udp_loopback_common.h"
 #include "test_udp_large_payload_common.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -19,14 +20,7 @@ int roundtrip_clean(const char *scheme, std::size_t budget, std::size_t payload_
 
         std::unique_ptr<pasio::udp_channel> accepted, dialed;
         std::vector<std::vector<std::byte>> got;
-        server.on_accepted(
-                [&](std::unique_ptr<pasio::udp_channel> ch)
-                {
-                    accepted = std::move(ch);
-                    accepted->on_data([&](std::span<const std::byte> b) { got.emplace_back(b.begin(), b.end()); });
-                });
-        server.listen({"udp", "127.0.0.1:0"});
-        plexus::testing::pump_until(io, [&] { return server.port() != 0; }, k_pump_bound);
+        udp_loopback::accept_on_loopback(io, server, accepted, [&](std::span<const std::byte> b) { got.emplace_back(b.begin(), b.end()); }, k_pump_bound);
 
         client.on_dialed([&](std::unique_ptr<pasio::udp_channel> ch, const pio::endpoint &) { dialed = std::move(ch); });
         client.dial({scheme, "127.0.0.1:" + std::to_string(server.port())});
@@ -44,6 +38,61 @@ int roundtrip_clean(const char *scheme, std::size_t budget, std::size_t payload_
         ++proven;
     }
     return proven;
+}
+
+struct loss_leg
+{
+    std::int32_t deliveries;
+    std::vector<std::byte> last;
+    std::vector<std::byte> payload;
+    std::size_t dropped;
+};
+
+// Drive a large message through the deterministic loss shim at a fixed loss fraction and
+// RECORD the measured loss policy of the scheme:
+//   * best_effort ("udp"): a lost fragment is never recovered, so the per-message
+//     reassembly times out and the WHOLE message is dropped — NO delivery.
+//   * reliable ("udpr"): each lost fragment is selectively retransmitted, so the
+//     message reassembles byte-equal despite the same injected loss.
+// A size that fits the kernel receive buffer so the ONLY loss is the shim's (an
+// overrun-driven drop would confound the attribution): ~55 fragments at a 1200-byte
+// budget, each subject to the deterministic 8% drop.
+loss_leg run_loss_leg(const char *scheme)
+{
+    constexpr std::size_t budget       = 1200;
+    constexpr std::size_t payload_size = 64u * 1024;
+    const ptest::loss_reorder_config loss{.loss_num = 8, .loss_den = 100, .reorder_depth = 0, .seed = 0x5151ull};
+
+    ::asio::io_context io;
+    pasio::udp_transport server{io, budget, pasio::udp_transport::arq_type::default_ladder, large_arq()};
+    pasio::udp_transport client{io, budget, fast_hs, large_arq()};
+
+    std::unique_ptr<pasio::udp_channel> accepted, dialed;
+    std::int32_t deliveries = 0;
+    std::vector<std::byte> last;
+    udp_loopback::accept_on_loopback(
+            io, server, accepted,
+            [&](std::span<const std::byte> b)
+            {
+                ++deliveries;
+                last.assign(b.begin(), b.end());
+            },
+            k_pump_bound);
+
+    ptest::loss_reorder_relay link{io, server.port(), loss};
+    client.on_dialed([&](std::unique_ptr<pasio::udp_channel> ch, const pio::endpoint &) { dialed = std::move(ch); });
+    client.dial({scheme, "127.0.0.1:" + std::to_string(link.port())});
+    plexus::testing::pump_until(io, [&] { return dialed && accepted; }, k_pump_bound);
+    REQUIRE(dialed != nullptr);
+    REQUIRE(accepted != nullptr);
+
+    auto payload = make_payload(payload_size, 0x4D);
+    dialed->send(payload);
+
+    // Pump well past the reassembly timeout so the best-effort drop-whole verdict settles
+    // and the reliable retransmits complete.
+    plexus::testing::pump_until(io, [&] { return deliveries > 0; }, ms{8000});
+    return {deliveries, std::move(last), std::move(payload), link.dropped()};
 }
 
 }
@@ -98,61 +147,9 @@ TEST_CASE("udp_large_payload: the injected-loss policy is recorded as measured -
           "whole message, udpr reassembles",
           "[udp_large_payload]")
 {
-    // Drive a large message through the deterministic loss shim at a fixed loss fraction on
-    // BOTH legs and RECORD the measured loss policy (DGRAM-01's loss-policy recording):
-    //   * best_effort ("udp"): a lost fragment is never recovered, so the per-message
-    //     reassembly times out and the WHOLE message is dropped — NO delivery.
-    //   * reliable ("udpr"): each lost fragment is selectively retransmitted, so the
-    //     message reassembles byte-equal despite the same injected loss.
-    // A size that fits the kernel receive buffer so the ONLY loss is the shim's (an
-    // overrun-driven drop would confound the attribution): ~55 fragments at a 1200-byte
-    // budget, each subject to the deterministic 8% drop.
-    constexpr std::size_t budget       = 1200;
-    constexpr std::size_t payload_size = 64u * 1024;
-    const ptest::loss_reorder_config loss{.loss_num = 8, .loss_den = 100, .reorder_depth = 0, .seed = 0x5151ull};
-
-    auto run_leg = [&](const char *scheme)
-    {
-        ::asio::io_context io;
-        pasio::udp_transport server{io, budget, pasio::udp_transport::arq_type::default_ladder, large_arq()};
-        pasio::udp_transport client{io, budget, fast_hs, large_arq()};
-
-        std::unique_ptr<pasio::udp_channel> accepted, dialed;
-        int deliveries = 0;
-        std::vector<std::byte> last;
-        server.on_accepted(
-                [&](std::unique_ptr<pasio::udp_channel> ch)
-                {
-                    accepted = std::move(ch);
-                    accepted->on_data(
-                            [&](std::span<const std::byte> b)
-                            {
-                                ++deliveries;
-                                last.assign(b.begin(), b.end());
-                            });
-                });
-        server.listen({"udp", "127.0.0.1:0"});
-        plexus::testing::pump_until(io, [&] { return server.port() != 0; }, k_pump_bound);
-
-        ptest::loss_reorder_relay link{io, server.port(), loss};
-        client.on_dialed([&](std::unique_ptr<pasio::udp_channel> ch, const pio::endpoint &) { dialed = std::move(ch); });
-        client.dial({scheme, "127.0.0.1:" + std::to_string(link.port())});
-        plexus::testing::pump_until(io, [&] { return dialed && accepted; }, k_pump_bound);
-        REQUIRE(dialed != nullptr);
-        REQUIRE(accepted != nullptr);
-
-        auto payload = make_payload(payload_size, 0x4D);
-        dialed->send(payload);
-
-        // Pump well past the reassembly timeout so the best-effort drop-whole verdict settles
-        // and the reliable retransmits complete.
-        plexus::testing::pump_until(io, [&] { return deliveries > 0; }, ms{8000});
-        return std::tuple{deliveries, std::move(last), std::move(payload), link.dropped()};
-    };
-
     // RECORDED MEASUREMENT (best-effort): a lost fragment drops the whole message.
     {
-        auto [deliveries, last, payload, dropped] = run_leg("udp");
+        auto [deliveries, last, payload, dropped] = run_loss_leg("udp");
         REQUIRE(dropped > 0);     // the shim genuinely lost fragments
         REQUIRE(deliveries == 0); // drop-whole-message — no partial delivery
         WARN("measured loss policy [udp best-effort]: " << dropped << " datagram(s) dropped by the shim -> whole-message drop, deliveries=" << deliveries);
@@ -160,7 +157,7 @@ TEST_CASE("udp_large_payload: the injected-loss policy is recorded as measured -
 
     // RECORDED MEASUREMENT (reliable): the same loss is retransmitted and the message arrives.
     {
-        auto [deliveries, last, payload, dropped] = run_leg("udpr");
+        auto [deliveries, last, payload, dropped] = run_loss_leg("udpr");
         REQUIRE(dropped > 0);                // the same injected loss engaged
         REQUIRE(deliveries == 1);            // reliably reassembled via retransmit
         REQUIRE(equal_bytes(last, payload)); // byte-equal despite the loss

@@ -15,59 +15,84 @@ TEST_CASE("locality confinement: the synthetic inproc scheme is anchored to the 
     REQUIRE(tier_of("tcp") == locality::remote);
 }
 
+namespace {
+
+using forwarder = plexus::io::message_forwarder<tagged_policy>;
+
+struct reach_delta
+{
+    std::size_t local;
+    std::size_t remote;
+};
+
+// The realistic subscriber set: a node fans toward WIRE peers only — a same-host
+// AF_UNIX peer (local tier) and an off-host TCP peer (remote tier). No process-tier
+// subscriber exists, because the process tier currently ships as the BIT +
+// CONFINEMENT only (no in-process positive-delivery sink yet) — so a process-confined
+// topic reaches NO channel here, the pure-isolation property.
+struct wire_subscribers
+{
+    wire_subscribers()
+            : fqn{"demo.confined.topic"}
+            , payload{"confined-bytes"}
+            , local_ch{"unix"}
+            , remote_ch{"tcp"}
+            , sink{}
+            , fwd{sink}
+    {
+        REQUIRE(fwd.admission().attach_for_fanout(forwarder::peer{local_ch, "local-node"}, fqn));
+        REQUIRE(fwd.admission().attach_for_fanout(forwarder::peer{remote_ch, "remote-node"}, fqn));
+    }
+
+    // Declares the topic with the reach mask, publishes once, and returns how many sends each channel took.
+    reach_delta publish_under(locality reach)
+    {
+        fwd.declare(fqn, plexus::topic_qos{.reach = reach});
+        const auto l0 = local_ch.sends, r0 = remote_ch.sends;
+        fwd.publisher().publish(fqn, as_bytes(payload));
+        return {local_ch.sends - l0, remote_ch.sends - r0};
+    }
+
+    const std::string fqn;
+    const std::string payload;
+    tagged_channel local_ch;
+    tagged_channel remote_ch;
+    plexus::log::null_logger sink;
+    forwarder fwd;
+};
+
+}
+
 TEST_CASE("locality confinement: the fan-out gate delivers a topic only to its in-mask tiers (full "
           "matrix), looped",
           "[integration][locality][confinement]")
 {
-    using forwarder = plexus::io::message_forwarder<tagged_policy>;
-
     constexpr int k_iterations = 100;
-    const std::string fqn      = "demo.confined.topic";
-    const std::string payload  = "confined-bytes";
 
-    // The realistic subscriber set: a node fans toward WIRE peers only — a same-host
-    // AF_UNIX peer (local tier) and an off-host TCP peer (remote tier). No process-tier
-    // subscriber exists, because the process tier currently ships as the BIT +
-    // CONFINEMENT only (no in-process positive-delivery sink yet) — so a process-confined
-    // topic reaches NO channel here, the pure-isolation property.
     int proven = 0;
     for(int iter = 0; iter < k_iterations; ++iter)
     {
-        tagged_channel local_ch{"unix"};
-        tagged_channel remote_ch{"tcp"};
-
-        plexus::log::null_logger sink;
-        forwarder fwd{sink};
-        REQUIRE(fwd.admission().attach_for_fanout(forwarder::peer{local_ch, "local-node"}, fqn));
-        REQUIRE(fwd.admission().attach_for_fanout(forwarder::peer{remote_ch, "remote-node"}, fqn));
+        wire_subscribers s;
 
         // process-only: reaches NO wire channel (process ships as confinement-only).
-        fwd.declare(fqn, plexus::topic_qos{.reach = locality::process});
-        const auto l0 = local_ch.sends, r0 = remote_ch.sends;
-        fwd.publisher().publish(fqn, as_bytes(payload));
-        REQUIRE(local_ch.sends - l0 == 0); // a process-only topic touches no off-process transport
-        REQUIRE(remote_ch.sends - r0 == 0);
+        const reach_delta process_only = s.publish_under(locality::process);
+        REQUIRE(process_only.local == 0); // a process-only topic touches no off-process transport
+        REQUIRE(process_only.remote == 0);
 
         // process|local: reaches the local channel, NEVER the remote one.
-        fwd.declare(fqn, plexus::topic_qos{.reach = locality::process | locality::local});
-        const auto l1 = local_ch.sends, r1 = remote_ch.sends;
-        fwd.publisher().publish(fqn, as_bytes(payload));
-        REQUIRE(local_ch.sends - l1 == 1);  // the local AF_UNIX-tier peer receives
-        REQUIRE(remote_ch.sends - r1 == 0); // process|local NEVER goes remote
+        const reach_delta process_local = s.publish_under(locality::process | locality::local);
+        REQUIRE(process_local.local == 1);  // the local AF_UNIX-tier peer receives
+        REQUIRE(process_local.remote == 0); // process|local NEVER goes remote
 
         // remote-only: reaches only the remote channel.
-        fwd.declare(fqn, plexus::topic_qos{.reach = locality::remote});
-        const auto l2 = local_ch.sends, r2 = remote_ch.sends;
-        fwd.publisher().publish(fqn, as_bytes(payload));
-        REQUIRE(local_ch.sends - l2 == 0); // a local peer is NEVER reached by a remote topic
-        REQUIRE(remote_ch.sends - r2 == 1);
+        const reach_delta remote_only = s.publish_under(locality::remote);
+        REQUIRE(remote_only.local == 0); // a local peer is NEVER reached by a remote topic
+        REQUIRE(remote_only.remote == 1);
 
         // any (default): reaches all wire channels.
-        fwd.declare(fqn, plexus::topic_qos{.reach = locality::any});
-        const auto l3 = local_ch.sends, r3 = remote_ch.sends;
-        fwd.publisher().publish(fqn, as_bytes(payload));
-        REQUIRE(local_ch.sends - l3 == 1);
-        REQUIRE(remote_ch.sends - r3 == 1);
+        const reach_delta any = s.publish_under(locality::any);
+        REQUIRE(any.local == 1);
+        REQUIRE(any.remote == 1);
 
         ++proven;
     }

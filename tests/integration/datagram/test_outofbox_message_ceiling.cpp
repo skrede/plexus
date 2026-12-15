@@ -6,6 +6,23 @@
 
 using namespace outofbox_ceiling_fixture;
 
+namespace {
+
+template<typename Pair>
+void require_ceiling_round_trip(::asio::io_context &io, Pair &p, const std::vector<std::byte> &frame)
+{
+    plexus::testing::pump_until(io, [&] { return p.accepted && p.dialed; }, ms{8000});
+    REQUIRE(p.accepted != nullptr);
+    REQUIRE(p.dialed != nullptr);
+
+    p.dialed->send(std::span<const std::byte>{frame});
+    plexus::testing::pump_until(io, [&] { return p.got.size() == frame.size(); }, k_pump_bound);
+    REQUIRE(p.got.size() == frame.size());
+    REQUIRE(equal_bytes(p.got, frame)); // byte-equal at the shipped ceiling, default caps
+}
+
+}
+
 TEST_CASE("outofbox: an 8 MiB message round-trips over TCP at shipped defaults, looped", "[outofbox][envelope8]")
 {
     const auto body  = ramp_payload(k_shipped_ceiling);
@@ -16,29 +33,11 @@ TEST_CASE("outofbox: an 8 MiB message round-trips over TCP at shipped defaults, 
     for(int iter = 0; iter < iterations; ++iter)
     {
         ::asio::io_context io;
-        pasio::asio_transport server{io}; // NO size/back-pressure knobs — full defaults
-        pasio::asio_transport client{io};
+        stream_pair<pasio::asio_transport, pasio::asio_channel> p{io}; // NO size/back-pressure knobs — full defaults
 
-        std::unique_ptr<pasio::asio_channel> accepted, dialed;
-        std::vector<std::byte> got;
-        server.on_accepted(
-                [&](std::unique_ptr<pasio::asio_channel> ch)
-                {
-                    accepted = std::move(ch);
-                    accepted->on_data([&](std::span<const std::byte> d) { got.assign(d.begin(), d.end()); });
-                });
-        client.on_dialed([&](std::unique_ptr<pasio::asio_channel> ch, const pio::endpoint &) { dialed = std::move(ch); });
-
-        server.listen({"tcp", "127.0.0.1:0"});
-        client.dial({"tcp", "127.0.0.1:" + std::to_string(server.port())});
-        plexus::testing::pump_until(io, [&] { return accepted && dialed; }, ms{8000});
-        REQUIRE(accepted != nullptr);
-        REQUIRE(dialed != nullptr);
-
-        dialed->send(std::span<const std::byte>{frame});
-        plexus::testing::pump_until(io, [&] { return got.size() == frame.size(); }, k_pump_bound);
-        REQUIRE(got.size() == frame.size());
-        REQUIRE(equal_bytes(got, frame)); // byte-equal at the shipped ceiling, default caps
+        p.server.listen({"tcp", "127.0.0.1:0"});
+        p.client.dial({"tcp", "127.0.0.1:" + std::to_string(p.server.port())});
+        require_ceiling_round_trip(io, p, frame);
         ++proven;
     }
     REQUIRE(proven == iterations);
@@ -57,29 +56,11 @@ TEST_CASE("outofbox: an 8 MiB message round-trips over AF_UNIX at shipped defaul
         const std::string path          = (dir / "s").string();
 
         ::asio::io_context io;
-        pasio::unix_transport server{io}; // full defaults
-        pasio::unix_transport client{io};
+        stream_pair<pasio::unix_transport, pasio::unix_channel> p{io}; // full defaults
 
-        std::unique_ptr<pasio::unix_channel> accepted, dialed;
-        std::vector<std::byte> got;
-        server.on_accepted(
-                [&](std::unique_ptr<pasio::unix_channel> ch)
-                {
-                    accepted = std::move(ch);
-                    accepted->on_data([&](std::span<const std::byte> d) { got.assign(d.begin(), d.end()); });
-                });
-        client.on_dialed([&](std::unique_ptr<pasio::unix_channel> ch, const pio::endpoint &) { dialed = std::move(ch); });
-
-        server.listen({"unix", path});
-        client.dial({"unix", path});
-        plexus::testing::pump_until(io, [&] { return accepted && dialed; }, ms{8000});
-        REQUIRE(accepted != nullptr);
-        REQUIRE(dialed != nullptr);
-
-        dialed->send(std::span<const std::byte>{frame});
-        plexus::testing::pump_until(io, [&] { return got.size() == frame.size(); }, k_pump_bound);
-        REQUIRE(got.size() == frame.size());
-        REQUIRE(equal_bytes(got, frame));
+        p.server.listen({"unix", path});
+        p.client.dial({"unix", path});
+        require_ceiling_round_trip(io, p, frame);
         ++proven;
 
         plexus::testing::remove_socket_path(path);

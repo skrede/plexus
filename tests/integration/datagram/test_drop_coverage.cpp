@@ -315,8 +315,7 @@ TEST_CASE("integration.drop_coverage replay / too_old / tamper post through the 
         bad.back() ^= std::byte{0xff};
         recv_wire.feed(std::span<const std::byte>{bad});
 
-        // too_old: advance the window past the width with the last sealed seq, then replay
-        // seq 0 — now below the floor, rejected as reject_old.
+        // too_old: advance the window past the width with the last sealed seq, then replay seq 0 — now below the floor, rejected as reject_old.
         recv_wire.feed(std::span<const std::byte>{wire[batch - 1]});
         recv_wire.feed(std::span<const std::byte>{wire[0]});
 

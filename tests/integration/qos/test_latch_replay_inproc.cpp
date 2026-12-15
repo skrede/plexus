@@ -6,15 +6,15 @@
 
 using namespace latch_replay_fixture;
 
+// Deterministic by construction (virtual clock + drain): a fresh
+// bus/executor/forwarder per iteration surfaces any flake as a mismatch on some
+// iteration rather than a one-off pass. The subscriber routes the replayed frame
+// through a real frame_router::on_unidirectional, so the assertion proves the
+// retained bytes survive the production demux byte-identical, not a hand-strip.
 TEST_CASE("inproc latch replay delivers the late joiner the retained value through frame_router, "
           "looped",
           "[integration][latch][inproc]")
 {
-    // Deterministic by construction (virtual clock + drain): a fresh
-    // bus/executor/forwarder per iteration surfaces any flake as a mismatch on some
-    // iteration rather than a one-off pass. The subscriber routes the replayed frame
-    // through a real frame_router::on_unidirectional, so the assertion proves the
-    // retained bytes survive the production demux byte-identical, not a hand-strip.
     constexpr int k_iterations = 100;
     const std::string payload  = "retained-opaque-value";
     int delivered              = 0;

@@ -155,7 +155,46 @@ struct session_link
     {
         return subscriber->status().is_complete() && producer->status().is_complete();
     }
+
+    void settle()
+    {
+        drive();
+        REQUIRE(complete());
+    }
+
+    // The producer declares "topic" with what it offers, then the subscriber demands it with what it requests.
+    void negotiate(const plexus::topic_qos &offered, const subscriber_qos &requested)
+    {
+        settle();
+        prod_messages.declare("topic", offered);
+        subscriber->subscribe("topic", requested);
+        drive();
+    }
+
+    void publish_payload()
+    {
+        prod_messages.publisher().publish("topic", as_bytes("payload"), producer->status().session_id());
+        drive();
+    }
 };
+
+// A strict incompatible pair: refused with incompatible_qos, nothing degraded, and a later publish delivers nothing.
+inline void require_refused_without_data(session_link &l)
+{
+    REQUIRE(l.refusals.size() == 1);
+    REQUIRE(l.refusals[0] == subscribe_status::incompatible_qos);
+    REQUIRE(l.degraded.empty());
+
+    l.publish_payload();
+    REQUIRE(l.received.empty()); // refused: no fan-out entry, no data
+}
+
+inline void require_payload_delivered(session_link &l)
+{
+    l.publish_payload();
+    REQUIRE(l.received.size() == 1);
+    REQUIRE(l.received[0] == "payload");
+}
 
 }
 

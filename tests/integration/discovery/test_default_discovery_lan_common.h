@@ -13,6 +13,7 @@
 #include "plexus/discovery/discovery_options.h"
 
 #include "plexus/testing/pump.h"
+#include "plexus/testing/inspect.h"
 
 #include <asio/io_context.hpp>
 
@@ -49,6 +50,23 @@ inline std::int64_t median_ms(std::vector<std::int64_t> xs)
 {
     std::sort(xs.begin(), xs.end());
     return xs.empty() ? 0 : xs[xs.size() / 2];
+}
+
+inline std::int64_t elapsed_ms(std::chrono::steady_clock::time_point t0)
+{
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+}
+
+inline bool mutually_aware(::asio::io_context &io, asio_node &a, const plexus::node_id &id_a, asio_node &b, const plexus::node_id &id_b, std::chrono::milliseconds bound)
+{
+    return plexus::testing::pump_until(
+            io,
+            [&]
+            {
+                return plexus::testing::inspect(a).engine().awareness().routes().peers().contains(id_b) &&
+                        plexus::testing::inspect(b).engine().awareness().routes().peers().contains(id_a);
+            },
+            bound);
 }
 
 }

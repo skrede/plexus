@@ -1,3 +1,4 @@
+#include "udp_loopback_common.h"
 #include "test_udp_large_payload_common.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -91,53 +92,44 @@ struct fragment_observer
     }
 };
 
+// A transport whose fragment budget, per-message ceiling and reassembly budget the test sets; every other knob is
+// its default.
+pasio::udp_transport wide_udp(::asio::io_context &io, std::size_t budget, pasio::udp_transport::arq_type::schedule hs_ladder, std::size_t ceiling, std::size_t reassembly)
+{
+    return pasio::udp_transport{io,
+                                budget,
+                                hs_ladder,
+                                large_arq(),
+                                pio::congestion::block,
+                                pasio::detail::udp_inbound_demux::default_max_peers,
+                                pasio::udp_server::default_so_sndbuf,
+                                pasio::udp_server::default_so_rcvbuf,
+                                pasio::udp_server::default_send_queue_bytes,
+                                ceiling,
+                                reassembly};
 }
+
+}
+
+// At the smallest fragment budget a 16 MiB message spans more fragments than a uint16 can count, so the uint32
+// frag_cnt is load-bearing while msg_id still advances once per message. The relay reads the headers on the wire,
+// so loss does not matter.
 
 TEST_CASE("udp_large_payload: a 16 MB datagram message spans many uint32 fragments under ONE "
           "uint16 msg_id; consecutive messages advance the msg_id by one without wrapping",
           "[udp_large_payload][envelope16][msgid]")
 {
-    // At the smallest fragment budget a 16 MiB message spans more fragments than a uint16 can count, so the uint32
-    // frag_cnt is load-bearing while msg_id still advances once per message. The relay reads the headers on the wire,
-    // so loss does not matter.
     constexpr std::size_t budget     = 142u; // the smallest budget a transport admits
     constexpr std::size_t payload    = 16u * 1024u * 1024u;
     constexpr std::size_t ceiling    = 20u * 1024u * 1024u;
     constexpr std::size_t reassembly = 48u * 1024u * 1024u;
 
     ::asio::io_context io;
-    pasio::udp_transport server{io,
-                                budget,
-                                pasio::udp_transport::arq_type::default_ladder,
-                                large_arq(),
-                                pio::congestion::block,
-                                pasio::detail::udp_inbound_demux::default_max_peers,
-                                pasio::udp_server::default_so_sndbuf,
-                                pasio::udp_server::default_so_rcvbuf,
-                                pasio::udp_server::default_send_queue_bytes,
-                                ceiling,
-                                reassembly};
-    pasio::udp_transport client{io,
-                                budget,
-                                fast_hs,
-                                large_arq(),
-                                pio::congestion::block,
-                                pasio::detail::udp_inbound_demux::default_max_peers,
-                                pasio::udp_server::default_so_sndbuf,
-                                pasio::udp_server::default_so_rcvbuf,
-                                pasio::udp_server::default_send_queue_bytes,
-                                ceiling,
-                                reassembly};
+    pasio::udp_transport server = wide_udp(io, budget, pasio::udp_transport::arq_type::default_ladder, ceiling, reassembly);
+    pasio::udp_transport client = wide_udp(io, budget, fast_hs, ceiling, reassembly);
 
     std::unique_ptr<pasio::udp_channel> accepted, dialed;
-    server.on_accepted(
-            [&](std::unique_ptr<pasio::udp_channel> ch)
-            {
-                accepted = std::move(ch);
-                accepted->on_data([&](std::span<const std::byte>) {});
-            });
-    server.listen({"udp", "127.0.0.1:0"});
-    plexus::testing::pump_until(io, [&] { return server.port() != 0; }, k_pump_bound);
+    udp_loopback::accept_on_loopback(io, server, accepted, [](std::span<const std::byte>) {}, k_pump_bound);
 
     fragment_observer obs{io, server.port()};
     client.on_dialed([&](std::unique_ptr<pasio::udp_channel> ch, const pio::endpoint &) { dialed = std::move(ch); });

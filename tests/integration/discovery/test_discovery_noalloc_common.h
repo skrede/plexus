@@ -5,6 +5,8 @@
 
 #include "plexus/discovery/discovery.h"
 #include "plexus/discovery/contact_card.h"
+#include "plexus/discovery/discovery_options.h"
+#include "plexus/discovery/multicast_discovery.h"
 
 #include "plexus/wire/announcement.h"
 
@@ -150,6 +152,20 @@ private:
 };
 
 static_assert(plexus::stream::datagram_socket<sink_datagram_socket>);
+
+struct sink_discovery
+{
+    explicit sink_discovery(plexus::discovery::discovery_options opts)
+            : ex{}
+            , sock{}
+            , disco{ex, sock, std::move(opts)}
+    {
+    }
+
+    sink_executor ex;
+    sink_datagram_socket sock;
+    plexus::discovery::multicast_discovery<sink_datagram_socket, sink_policy> disco;
+};
 
 inline plexus::discovery::service_info make_card()
 {
