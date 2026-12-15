@@ -82,6 +82,7 @@ struct deny_all_peer_cred final : public pio::security::peer_cred_policy
     {
         return false;
     }
+
     bool accepts_without_credentials() const noexcept override
     {
         return false;
