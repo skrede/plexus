@@ -69,6 +69,18 @@ void saturate_and_assert_bounded(::asio::io_context &io, Channel &ch)
     REQUIRE(ch.backpressured() <= k_cap);
 }
 
+// Sends 1 KiB frames until the stalled queue holds a backlog (backpressured() > 0 means frames are queued, undrained,
+// behind the stalled socket), filling past one drain turn.
+void fill_until_backlog(::asio::io_context &io, pasio::asio_channel &ch)
+{
+    std::vector<std::byte> kib(1024, std::byte{0x5A});
+    for(int i = 0; i < k_frames && ch.backpressured() == 0; ++i)
+    {
+        ch.send(kib);
+        io.poll();
+    }
+}
+
 struct unix_pair
 {
     std::string dir;
@@ -91,54 +103,41 @@ struct unix_pair
 
 }
 
+// close() over a non-empty write-queue backlog must surface the still-unsent frames as
+// loss (dropped_count bumps by the residual frame count), never silently zero them. A
+// never-reading peer is pinned so async_write stalls and a backlog accumulates under the
+// cap; close() then abandons it (the bytes are NOT flushed — a TLS-safe synchronous
+// teardown precludes a non-blocking flush) and records the residual as a drop.
 TEST_CASE("egress_saturation_bounded tcp: close() surfaces the abandoned backlog as a counted "
           "drop, never silent loss",
           "[integration][bound][saturation][close-drain]")
 {
-    // close() over a non-empty write-queue backlog must surface the still-unsent frames as
-    // loss (dropped_count bumps by the residual frame count), never silently zero them. A
-    // never-reading peer is pinned so async_write stalls and a backlog accumulates under the
-    // cap; close() then abandons it (the bytes are NOT flushed — a TLS-safe synchronous
-    // teardown precludes a non-blocking flush) and records the residual as a drop.
     for(int loop = 0; loop < k_loops; ++loop)
     {
-        ::asio::io_context io;
-        ::asio::ip::tcp::acceptor acc = floored_tcp::loopback_acceptor(io);
-        ::asio::ip::tcp::socket peer{io};
-        ::asio::ip::tcp::socket client{io};
-        floored_tcp::connect(client, acc.local_endpoint());
-        floored_tcp::accept(acc, peer); // peer adopts but NEVER reads
+        floored_tcp::stalled_pair h; // peer adopts but NEVER reads
 
         // A clean close on a never-used channel reports zero residual (the common path).
         {
-            ::asio::ip::tcp::socket idle_peer{io};
-            ::asio::ip::tcp::socket idle_client{io};
-            idle_client.connect(acc.local_endpoint());
-            acc.accept(idle_peer);
-            pasio::asio_channel idle{io, std::move(idle_client), stream::stream_inbound_options{}, pio::congestion::block, pio::egress_capacity::of_bytes(k_cap)};
+            ::asio::ip::tcp::socket idle_peer{h.io};
+            ::asio::ip::tcp::socket idle_client{h.io};
+            idle_client.connect(h.acc.local_endpoint());
+            h.acc.accept(idle_peer);
+            pasio::asio_channel idle{h.io, std::move(idle_client), stream::stream_inbound_options{}, pio::congestion::block, pio::egress_capacity::of_bytes(k_cap)};
             idle.close();
             REQUIRE(idle.dropped_count() == 0); // a drained/empty close bumps nothing
-            io.poll();                          // drain close()'s posted on_closed while idle is still alive (it captures
-                                                // `this`)
+            // Drain close()'s posted on_closed while idle is still alive (it captures `this`).
+            h.io.poll();
         }
 
-        pasio::asio_channel ch{io, std::move(client), stream::stream_inbound_options{}, pio::congestion::block, pio::egress_capacity::of_bytes(k_cap)};
-
-        // Fill past one drain turn: send 1 KiB frames until the stalled queue holds a backlog
-        // (backpressured() > 0 means frames are queued, undrained, behind the stalled socket).
-        std::vector<std::byte> kib(1024, std::byte{0x5A});
-        for(int i = 0; i < k_frames && ch.backpressured() == 0; ++i)
-        {
-            ch.send(kib);
-            io.poll();
-        }
+        pasio::asio_channel ch{h.io, std::move(h.client), stream::stream_inbound_options{}, pio::congestion::block, pio::egress_capacity::of_bytes(k_cap)};
+        fill_until_backlog(h.io, ch);
         REQUIRE(ch.backpressured() > 0);  // a real undrained backlog is present
         REQUIRE(ch.dropped_count() == 0); // nothing shed yet (block stalls, never drops)
 
         ch.close();
         REQUIRE(ch.dropped_count() > 0); // the abandoned backlog surfaced as a counted drop
-        io.poll();                       // drain close()'s posted on_closed before ch leaves scope (the post captures
-                                         // `this`)
+        // Drain close()'s posted on_closed before ch leaves scope (the post captures `this`).
+        h.io.poll();
     }
 }
 

@@ -4,6 +4,30 @@
 
 using namespace observer_asio_fixture;
 
+namespace {
+
+struct reentrant_observer final : public plexus::io::observer
+{
+    engine &eng;
+    int connected;
+    plexus::node_id target;
+
+    reentrant_observer(engine &owner, const plexus::node_id &peer)
+            : eng(owner)
+            , connected(0)
+            , target(peer)
+    {
+    }
+
+    void on_peer_connected(const plexus::node_id &, std::string_view, peer_kind) override
+    {
+        ++connected;
+        eng.subscribe(target, "late-topic");
+    }
+};
+
+}
+
 TEST_CASE("observer over asio: an accepted (inbound) peer fires connected/disconnected/ready but "
           "NEVER reconnected or dead over real TCP",
           "[integration][observer][asio]")
@@ -49,26 +73,6 @@ TEST_CASE("observer over asio: calling engine.subscribe from inside an observer 
           "posted-safe over real TCP (no re-entrancy crash)",
           "[integration][observer][asio]")
 {
-    struct reentrant_observer final : public plexus::io::observer
-    {
-        engine &eng;
-        int connected;
-        plexus::node_id target;
-
-        reentrant_observer(engine &owner, const plexus::node_id &peer)
-                : eng(owner)
-                , connected(0)
-                , target(peer)
-        {
-        }
-
-        void on_peer_connected(const plexus::node_id &, std::string_view, peer_kind) override
-        {
-            ++connected;
-            eng.subscribe(target, "late-topic");
-        }
-    };
-
     constexpr int k_iterations = 100;
     int proven                 = 0;
     for(int iter = 0; iter < k_iterations; ++iter)

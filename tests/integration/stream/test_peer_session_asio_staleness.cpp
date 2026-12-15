@@ -1,10 +1,10 @@
+#include "session_link_checks.h"
 #include "test_peer_session_asio_common.h"
-
-#include "plexus/testing/inspect.h"
 
 #include <catch2/catch_test_macros.hpp>
 
 using namespace peer_session_asio_fixture;
+using namespace session_link_checks;
 
 TEST_CASE("asio peer_session: the 3-arg callback reports NON-intra-process locality over real TCP, "
           "looped",
@@ -16,28 +16,16 @@ TEST_CASE("asio peer_session: the 3-arg callback reports NON-intra-process local
     for(int iter = 0; iter < k_iterations; ++iter)
     {
         tcp_link l;
-        l.pump_until([&] { return l.requester && l.responder && l.requester->status().is_complete() && l.responder->status().is_complete(); });
-        REQUIRE(l.requester->status().is_complete());
-        REQUIRE(l.responder->status().is_complete());
+        l.pump_until_complete();
+        require_complete(l);
 
         plexus::io::message_info got{};
         bool got_one = false;
-        plexus::testing::inspect(*l.responder)
-                .hooks()
-                .on_message_with_info(
-                        [&](std::string_view, std::span<const std::byte> d, const plexus::io::message_info &mi)
-                        {
-                            got     = mi;
-                            got_one = true;
-                            l.resp_received.emplace_back(to_string(d));
-                        });
+        capture_info(*l.responder, got, got_one, l.resp_received);
 
-        REQUIRE(l.resp_messages.attach(l.responder->status().msg_peer(), "topic"));
-        REQUIRE(l.req_messages.admission().attach_for_fanout(l.requester->status().msg_peer(), "topic"));
+        subscribe_responder(l, "topic");
         l.settle();
-        l.req_messages.publisher().publish("topic", as_bytes(payload), l.requester->status().session_id());
-
-        l.pump_until([&] { return !l.resp_received.empty(); });
+        l.publish_down(payload);
         REQUIRE(got_one);
         REQUIRE(l.resp_received.size() == 1);
         REQUIRE(l.resp_received[0] == payload);
@@ -63,25 +51,20 @@ TEST_CASE("asio peer_session: the data-path staleness gate FIRES over TCP - a mi
     for(int iter = 0; iter < k_iterations; ++iter)
     {
         tcp_link l;
-        l.pump_until([&] { return l.requester && l.responder && l.requester->status().is_complete() && l.responder->status().is_complete(); });
-        REQUIRE(l.requester->status().is_complete());
-        REQUIRE(l.responder->status().is_complete());
+        l.pump_until_complete();
+        require_complete(l);
 
-        REQUIRE(l.resp_messages.attach(l.responder->status().msg_peer(), "topic"));
-        REQUIRE(l.req_messages.admission().attach_for_fanout(l.requester->status().msg_peer(), "topic"));
+        subscribe_responder(l, "topic");
         l.settle();
 
         // A real publish over TCP latches the requester's epoch on the responder.
-        l.req_messages.publisher().publish("topic", as_bytes(good), l.requester->status().session_id());
-        l.pump_until([&] { return !l.resp_received.empty(); });
+        l.publish_down(good);
         REQUIRE(l.resp_received.size() == 1);
         const auto latched = l.responder->status().peer_session_id();
         REQUIRE(latched == l.requester->status().session_id());
 
-        // A frame for the SAME topic carrying a DIFFERENT non-zero epoch is dropped:
-        // the sink does not grow. Fed through the production receive path. on_receive
-        // gates synchronously (no post), so the drop is observable immediately — a
-        // wall-clock wait would only risk a false green under load.
+        // A frame for the SAME topic carrying a DIFFERENT non-zero epoch is dropped. on_receive gates synchronously
+        // (no post), so the drop is observable at once; a wall-clock wait would only risk a false green under load.
         const std::uint8_t stale_epoch = static_cast<std::uint8_t>(latched == 200 ? 199 : 200);
         auto stale_frame               = make_data_frame(stale, stale_epoch);
         l.responder->intake().receive(stale_frame);

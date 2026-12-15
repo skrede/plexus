@@ -1,8 +1,10 @@
+#include "session_link_checks.h"
 #include "test_peer_session_inproc_common.h"
 
 #include <catch2/catch_test_macros.hpp>
 
 using namespace peer_session_inproc_fixture;
+using namespace session_link_checks;
 
 TEST_CASE("inproc peer_session pair completes the handshake, mints epochs, installs once, looped", "[integration][peer_session][inproc]")
 {
@@ -12,11 +14,7 @@ TEST_CASE("inproc peer_session pair completes the handshake, mints epochs, insta
     {
         session_link l;
         l.drive();
-
-        REQUIRE(l.requester->status().is_complete());
-        REQUIRE(l.responder->status().is_complete());
-        REQUIRE(l.requester->status().session_id() != 0);
-        REQUIRE(l.responder->status().session_id() != 0);
+        require_established(l);
 
         // A further drive does not re-mint or re-install (install-once latch).
         const auto req_epoch = l.requester->status().session_id();
@@ -43,19 +41,12 @@ TEST_CASE("inproc peer_session: a dialed (one-directional) connection completes 
 
         // Both complete WITHOUT a simultaneous connect: the accepted bootstrap responder
         // sent an accept response, so the dialer completed and minted its OWN epoch.
-        // (Before the response-on-bootstrap-complete fix the dialer stranded and neither
-        // flowed.)
-        REQUIRE(l.requester->status().is_complete());
-        REQUIRE(l.responder->status().is_complete());
-        REQUIRE(l.requester->status().session_id() != 0);
-        REQUIRE(l.responder->status().session_id() != 0);
+        require_established(l);
 
         // The established session is usable BOTH ways, each direction gated by the
         // sender's epoch (the receiver latches it).
-        REQUIRE(l.resp_messages.attach(l.responder->status().msg_peer(), "down"));
-        REQUIRE(l.req_messages.admission().attach_for_fanout(l.requester->status().msg_peer(), "down"));
-        REQUIRE(l.req_messages.attach(l.requester->status().msg_peer(), "up"));
-        REQUIRE(l.resp_messages.admission().attach_for_fanout(l.responder->status().msg_peer(), "up"));
+        subscribe_responder(l, "down");
+        subscribe_requester(l, "up");
         l.drive();
 
         l.req_messages.publisher().publish("down", as_bytes(downward), l.requester->status().session_id());
@@ -88,8 +79,7 @@ TEST_CASE("inproc peer_session: a real published message flows post-handshake an
         // The responder subscribes (so its forwarder resolves the topic_hash on the
         // receive tail); the requester fans the topic toward its peer, then publishes
         // carrying its minted epoch. The frame rides the live channel to the responder.
-        REQUIRE(l.resp_messages.attach(l.responder->status().msg_peer(), "topic"));
-        REQUIRE(l.req_messages.admission().attach_for_fanout(l.requester->status().msg_peer(), "topic"));
+        subscribe_responder(l, "topic");
         l.drive();
         l.req_messages.publisher().publish("topic", as_bytes(payload), l.requester->status().session_id());
         l.drive();

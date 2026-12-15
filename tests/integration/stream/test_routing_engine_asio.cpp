@@ -1,7 +1,5 @@
 #include "test_routing_engine_asio_common.h"
 
-#include "plexus/testing/inspect.h"
-
 #include <catch2/catch_test_macros.hpp>
 
 using namespace routing_asio_fixture;
@@ -54,26 +52,21 @@ TEST_CASE("routing over asio: a demand subscribe carries a real published messag
         plexus::testing::pump_until(io, [&] { return a.eng.sessions().directory().is_connected(id_b); }, k_pump_bound);
         REQUIRE(a.eng.sessions().directory().is_connected(id_b));
 
-        // A's demand subscribe closes the loop over the real path: the resurrected
-        // subscribe reaches B, whose on_subscribe attaches B's producer-side fanout to
-        // A (so the manual attach is no longer needed — the loop is genuinely closed).
-        // B publishes; the frame resolves through A's own node-shared forwarder to A's
-        // per-session sink carrying B's minted epoch.
-        auto *a_to_b = a.eng.sessions().directory().session_for(id_b);
-        REQUIRE(a_to_b != nullptr);
+        // A's demand subscribe closes the loop over the real path: the resurrected subscribe reaches B, whose
+        // on_subscribe attaches B's producer-side fanout to A. B publishes; the frame resolves through A's own
+        // node-shared forwarder to A's per-session sink carrying B's minted epoch.
+        session &a_to_b = require_session(a.eng, id_b);
         std::vector<std::string> a_received;
-        plexus::testing::inspect(*a_to_b).hooks().on_message([&](std::string_view, std::span<const std::byte> d) { a_received.emplace_back(to_string(d)); });
+        record_messages(a_to_b, a_received);
 
-        const auto inbound = make_id(0xA1);
-        auto *b_inbound    = b.eng.sessions().directory().session_for(inbound);
-        REQUIRE(b_inbound != nullptr);
+        session &b_inbound = require_session(b.eng, make_id(0xA1));
         settle(io); // drain the subscribe round-trip so B's fanout to A is wired
 
-        b.eng.messages().publisher().publish("topic", as_bytes(payload), b_inbound->status().session_id());
+        b.eng.messages().publisher().publish("topic", as_bytes(payload), b_inbound.status().session_id());
         plexus::testing::pump_until(io, [&] { return !a_received.empty(); }, k_pump_bound);
         REQUIRE(a_received.size() == 1);
         REQUIRE(a_received.front() == payload);
-        REQUIRE(a_to_b->status().peer_session_id() == b_inbound->status().session_id());
+        REQUIRE(a_to_b.status().peer_session_id() == b_inbound.status().session_id());
         ++delivered;
     }
     REQUIRE(delivered == k_iterations);

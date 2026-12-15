@@ -1,3 +1,4 @@
+#include "session_link_checks.h"
 #include "test_peer_session_inproc_common.h"
 
 #include "plexus/executor_verbs.h"
@@ -5,6 +6,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 using namespace peer_session_inproc_fixture;
+using namespace session_link_checks;
 
 namespace {
 
@@ -44,8 +46,7 @@ TEST_CASE("inproc peer_session: the data-path staleness gate FIRES - a mismatche
     {
         session_link l;
         l.drive();
-        REQUIRE(l.resp_messages.attach(l.responder->status().msg_peer(), "topic"));
-        REQUIRE(l.req_messages.admission().attach_for_fanout(l.requester->status().msg_peer(), "topic"));
+        subscribe_responder(l, "topic");
         l.drive();
 
         // A real publish latches the requester's epoch on the responder.
@@ -90,8 +91,7 @@ TEST_CASE("inproc peer_session: the staleness gate distinguishes epochs beyond t
     {
         session_link l;
         l.drive();
-        REQUIRE(l.resp_messages.attach(l.responder->status().msg_peer(), "topic"));
-        REQUIRE(l.req_messages.admission().attach_for_fanout(l.requester->status().msg_peer(), "topic"));
+        subscribe_responder(l, "topic");
         l.drive();
 
         // A framed data frame carrying epoch 257 latches the FULL u64 epoch — not 1.

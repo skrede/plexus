@@ -4,17 +4,31 @@
 
 using namespace reqres_asio_fixture;
 
+namespace {
+
+constexpr int k_outstanding = 8;
+
+bool all_resolved(const std::array<rpc_status, k_outstanding> &status)
+{
+    int done = 0;
+    for(int i = 0; i < k_outstanding; ++i)
+        if(status[i] != rpc_status::error)
+            ++done;
+    return done == k_outstanding;
+}
+
+}
+
+// The key staged-context stress over REAL asio TCP: issue M>=8 overlapping
+// calls (distinct correlation_ids) BEFORE pumping, so multiple requests are
+// in flight before any response arrives. The provider echoes the param, so a
+// clobber (the caller matching the wrong response, or the provider's staged
+// reply context being overwritten across dispatches) would surface as a
+// mismatched echo on some call. Asserting each callback resolved to ITS OWN
+// response proves no cross-talk over the wire.
 TEST_CASE("concurrent outstanding req/res over real TCP each resolve to their own response, looped", "[integration][reqres][asio]")
 {
-    // The key staged-context stress over REAL asio TCP: issue M>=8 overlapping
-    // calls (distinct correlation_ids) BEFORE pumping, so multiple requests are
-    // in flight before any response arrives. The provider echoes the param, so a
-    // clobber (the caller matching the wrong response, or the provider's staged
-    // reply context being overwritten across dispatches) would surface as a
-    // mismatched echo on some call. Asserting each callback resolved to ITS OWN
-    // response proves no cross-talk over the wire.
-    constexpr int k_iterations  = 100;
-    constexpr int k_outstanding = 8;
+    constexpr int k_iterations = 100;
     for(int iter = 0; iter < k_iterations; ++iter)
     {
         live_rpc h;
@@ -34,16 +48,7 @@ TEST_CASE("concurrent outstanding req/res over real TCP each resolve to their ow
                           });
         }
 
-        int done = 0;
-        h.pump_until(
-                [&]
-                {
-                    done = 0;
-                    for(int i = 0; i < k_outstanding; ++i)
-                        if(status[i] != rpc_status::error)
-                            ++done;
-                    return done == k_outstanding;
-                });
+        h.pump_until([&] { return all_resolved(status); });
 
         for(int i = 0; i < k_outstanding; ++i)
         {

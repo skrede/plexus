@@ -91,6 +91,25 @@ struct temp_sock
 // Stand up a real local-socket pair: a unix_listener accepts a short-config server
 // channel, a raw client socket connects to the bound path. The harness owns both
 // ends and pumps one io_context.
+// A connected local-socket pair: the accepted end is peer, the dialing end client.
+struct local_pair
+{
+    temp_sock sock;
+    ::asio::io_context io;
+    ::asio::local::stream_protocol::acceptor acc;
+    ::asio::local::stream_protocol::socket peer;
+    ::asio::local::stream_protocol::socket client;
+
+    local_pair()
+            : acc{io, ::asio::local::stream_protocol::endpoint(sock.path)}
+            , peer{io}
+            , client{io}
+    {
+        client.connect(::asio::local::stream_protocol::endpoint(sock.path));
+        acc.accept(peer);
+    }
+};
+
 struct loopback
 {
     temp_sock sock;

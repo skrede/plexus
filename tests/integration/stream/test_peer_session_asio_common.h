@@ -166,6 +166,17 @@ struct tcp_link
         plexus::testing::pump_until(io, pred, std::chrono::seconds(5));
     }
 
+    void pump_until_complete()
+    {
+        pump_until([this] { return requester && responder && requester->status().is_complete() && responder->status().is_complete(); });
+    }
+
+    void publish_down(const std::string &payload)
+    {
+        req_messages.publisher().publish("topic", as_bytes(payload), requester->status().session_id());
+        pump_until([this] { return !resp_received.empty(); });
+    }
+
     // Drain the io_context for a short bounded window — used to prove the ABSENCE of
     // an event (a dropped frame never delivers) and to settle the subscribe handshake,
     // where there is no positive predicate to wait on. A loopback round-trip lands in

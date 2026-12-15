@@ -4,58 +4,71 @@
 
 using namespace stream_channel_asio_fixture;
 
+namespace {
+
+struct socket_readback
+{
+    ::asio::socket_base::send_buffer_size snd;
+    ::asio::socket_base::receive_buffer_size rcv;
+    ::asio::socket_base::keep_alive ka;
+};
+
+std::pair<::asio::ip::tcp::socket, ::asio::ip::tcp::socket> connected_pair(::asio::io_context &io, ::asio::ip::tcp::acceptor &acc)
+{
+    ::asio::ip::tcp::socket peer{io};
+    ::asio::ip::tcp::socket client{io};
+    client.connect(acc.local_endpoint());
+    acc.accept(peer);
+    return std::pair{std::move(peer), std::move(client)};
+}
+
+// The kernel default a fresh socket carries, read before any override — the floor the configured channel must move
+// off of.
+std::pair<std::int32_t, std::int32_t> kernel_buffer_defaults(::asio::io_context &io, ::asio::ip::tcp::acceptor &acc)
+{
+    auto [peer, client] = connected_pair(io, acc);
+    ::asio::socket_base::send_buffer_size snd;
+    ::asio::socket_base::receive_buffer_size rcv;
+    client.get_option(snd);
+    client.get_option(rcv);
+    return {snd.value(), rcv.value()};
+}
+
+socket_readback read_back(pasio::asio_channel &ch)
+{
+    socket_readback r;
+    ch.socket().get_option(r.snd);
+    ch.socket().get_option(r.rcv);
+    ch.socket().get_option(r.ka);
+    return r;
+}
+
+}
+
+// A connected loopback pair adopted into accept-mode channels: a configured channel
+// applies SO_SNDBUF/SO_RCVBUF + SO_KEEPALIVE so a get_option readback MOVES off the
+// default (the kernel may double or clamp, so the assertion is "moved", not "equals"),
+// while a default-constructed channel leaves the buffers untouched and keepalive off.
 TEST_CASE("asio stream channel: a TCP channel applies the socket-option overrides; the default "
           "leaves the kernel untouched; a unix channel no-ops",
           "[integration][asio][hardening][socket-options]")
 {
-    // A connected loopback pair adopted into accept-mode channels: a configured channel
-    // applies SO_SNDBUF/SO_RCVBUF + SO_KEEPALIVE so a get_option readback MOVES off the
-    // default (the kernel may double or clamp, so the assertion is "moved", not "equals"),
-    // while a default-constructed channel leaves the buffers untouched and keepalive off.
     ::asio::io_context io;
     ::asio::ip::tcp::acceptor acc{io, ::asio::ip::tcp::endpoint{::asio::ip::make_address("127.0.0.1"), 0}};
+    const auto [default_snd, default_rcv] = kernel_buffer_defaults(io, acc);
 
-    auto connected_pair = [&]
+    // A configured channel: a buffer override + keepalive on. The override is half the default so the move is
+    // unambiguous in EITHER direction (the kernel may double or clamp, but a value equal to the default would mean the
+    // knob never applied), and keepalive reads back true.
     {
-        ::asio::ip::tcp::socket peer{io};
-        ::asio::ip::tcp::socket client{io};
-        client.connect(acc.local_endpoint());
-        acc.accept(peer);
-        return std::pair{std::move(peer), std::move(client)};
-    };
-
-    // The kernel default a fresh socket carries, read before any override — the floor the
-    // configured channel must move off of.
-    int default_snd = 0;
-    int default_rcv = 0;
-    {
-        auto [peer, client] = connected_pair();
-        ::asio::socket_base::send_buffer_size snd;
-        ::asio::socket_base::receive_buffer_size rcv;
-        client.get_option(snd);
-        client.get_option(rcv);
-        default_snd = snd.value();
-        default_rcv = rcv.value();
-    }
-
-    // A configured channel: a buffer override + keepalive on. The readback asserts the
-    // buffers MOVED off the default (the override is half the default so the move is
-    // unambiguous in EITHER direction — the kernel may double or clamp, but a value equal to
-    // the default would mean the knob never applied) and keepalive reads back true.
-    {
-        auto [peer, client] = connected_pair();
+        auto [peer, client] = connected_pair(io, acc);
         pasio::stream_socket_options opts;
         opts.so_sndbuf = static_cast<std::size_t>(default_snd) / 2;
         opts.so_rcvbuf = static_cast<std::size_t>(default_rcv) / 2;
         opts.keepalive = true;
         pasio::asio_channel ch{io, std::move(client), stream::stream_inbound_options{}, pio::congestion::block, pio::egress_capacity::bounded_default(), opts};
 
-        ::asio::socket_base::send_buffer_size snd;
-        ::asio::socket_base::receive_buffer_size rcv;
-        ::asio::socket_base::keep_alive ka;
-        ch.socket().get_option(snd);
-        ch.socket().get_option(rcv);
-        ch.socket().get_option(ka);
+        const auto [snd, rcv, ka] = read_back(ch);
         REQUIRE(snd.value() != default_snd); // moved off the kernel default
         REQUIRE(rcv.value() != default_rcv);
         REQUIRE(ka.value() == true);
@@ -64,15 +77,10 @@ TEST_CASE("asio stream channel: a TCP channel applies the socket-option override
 
     // A default channel: the buffers stay at the kernel default and keepalive stays off.
     {
-        auto [peer, client] = connected_pair();
+        auto [peer, client] = connected_pair(io, acc);
         pasio::asio_channel ch{io, std::move(client), stream::stream_inbound_options{}, pio::congestion::block};
 
-        ::asio::socket_base::send_buffer_size snd;
-        ::asio::socket_base::receive_buffer_size rcv;
-        ::asio::socket_base::keep_alive ka;
-        ch.socket().get_option(snd);
-        ch.socket().get_option(rcv);
-        ch.socket().get_option(ka);
+        const auto [snd, rcv, ka] = read_back(ch);
         REQUIRE(snd.value() == default_snd); // untouched
         REQUIRE(rcv.value() == default_rcv);
         REQUIRE(ka.value() == false);

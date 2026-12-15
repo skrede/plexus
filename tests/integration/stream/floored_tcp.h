@@ -46,6 +46,26 @@ inline void accept(::asio::ip::tcp::acceptor &acc, ::asio::ip::tcp::socket &peer
     peer.set_option(::asio::socket_base::receive_buffer_size{k_receive_floor});
 }
 
+// A connected loopback pair whose peer end never reads and whose kernel buffers are floored, so a few KiB stalls
+// async_write outright.
+struct stalled_pair
+{
+    ::asio::io_context io;
+    ::asio::ip::tcp::acceptor acc;
+    ::asio::ip::tcp::socket peer;
+    ::asio::ip::tcp::socket client;
+
+    stalled_pair()
+            : io()
+            , acc(loopback_acceptor(io))
+            , peer(io)
+            , client(io)
+    {
+        connect(client, acc.local_endpoint());
+        accept(acc, peer);
+    }
+};
+
 }
 
 #endif

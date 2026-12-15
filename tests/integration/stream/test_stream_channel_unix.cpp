@@ -1,8 +1,30 @@
+#include "stream_channel_common.h"
 #include "test_stream_channel_unix_common.h"
 
 #include <catch2/catch_test_macros.hpp>
 
 using namespace stream_channel_unix_fixture;
+using namespace stream_channel_checks;
+
+namespace {
+
+void run_congestion_edge(plexus::io::congestion mode)
+{
+    namespace pio             = plexus::io;
+    constexpr std::size_t cap = 4096;
+    local_pair h; // peer adopts but NEVER reads
+
+    pasio::unix_channel ch{h.io, std::move(h.client), stream::stream_inbound_options{}, mode, pio::egress_capacity::of_bytes(cap)};
+    REQUIRE(ch.congestion_mode() == mode);
+
+    std::optional<pio::io_error> err;
+    ch.on_error([&](pio::io_error e) { err = e; });
+
+    fill_outbox(h.io, ch, mode, cap, err);
+    require_congestion_edge(ch, mode, cap, err);
+}
+
+}
 
 TEST_CASE("unix stream channel: a bad-magic byte run fires on_protocol_close(invalid_magic)", "[integration][unix][hardening]")
 {
@@ -67,47 +89,6 @@ TEST_CASE("stream_channel_unix bound: congestion verdicts are byte-identical to 
     // it; 1 KiB frames fill it, after which drop_newest sheds (dropped_count advances) and
     // block surfaces would_block — the SAME edge asio_channel proves, and the outbox NEVER
     // grows past the cap.
-    namespace pio = plexus::io;
-    auto run      = [](pio::congestion mode)
-    {
-        constexpr std::size_t cap = 4096;
-        temp_sock sock;
-        ::asio::io_context io;
-        ::asio::local::stream_protocol::acceptor acc{io, ::asio::local::stream_protocol::endpoint(sock.path)};
-        ::asio::local::stream_protocol::socket peer{io};
-        ::asio::local::stream_protocol::socket client{io};
-        client.connect(::asio::local::stream_protocol::endpoint(sock.path));
-        acc.accept(peer); // peer adopts but NEVER reads
-
-        pasio::unix_channel ch{io, std::move(client), stream::stream_inbound_options{}, mode, pio::egress_capacity::of_bytes(cap)};
-        REQUIRE(ch.congestion_mode() == mode);
-
-        std::optional<pio::io_error> err;
-        ch.on_error([&](pio::io_error e) { err = e; });
-
-        std::vector<std::byte> kib(1024, std::byte{0x5A});
-        for(int i = 0; i < 4096; ++i)
-        {
-            ch.send(kib);
-            io.poll();
-            REQUIRE(ch.backpressured() <= cap); // NEVER grows past the cap
-            if(mode == pio::congestion::drop_newest && ch.dropped_count() > 0)
-                break;
-            if(mode == pio::congestion::block && err.has_value())
-                break;
-        }
-
-        if(mode == pio::congestion::drop_newest)
-            REQUIRE(ch.dropped_count() > 0); // shed at the publisher (the asio verdict)
-        else
-        {
-            REQUIRE(err.has_value());
-            REQUIRE(*err == pio::io_error::would_block); // block stalls (the asio verdict)
-            REQUIRE(ch.dropped_count() == 0);
-        }
-        REQUIRE(ch.backpressured() <= cap);
-    };
-
-    run(plexus::io::congestion::drop_newest);
-    run(plexus::io::congestion::block);
+    run_congestion_edge(plexus::io::congestion::drop_newest);
+    run_congestion_edge(plexus::io::congestion::block);
 }

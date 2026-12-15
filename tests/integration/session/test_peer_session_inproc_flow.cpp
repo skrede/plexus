@@ -1,10 +1,10 @@
+#include "session_link_checks.h"
 #include "test_peer_session_inproc_common.h"
-
-#include "plexus/testing/inspect.h"
 
 #include <catch2/catch_test_macros.hpp>
 
 using namespace peer_session_inproc_fixture;
+using namespace session_link_checks;
 
 TEST_CASE("inproc peer_session: the opt-in 3-arg callback delivers a message_info with "
           "intra-process locality, looped",
@@ -18,22 +18,12 @@ TEST_CASE("inproc peer_session: the opt-in 3-arg callback delivers a message_inf
         session_link l;
         l.drive();
 
-        // The 3-arg callback takes precedence over the 2-arg one set by the link ctor:
-        // register it on the responder so the published frame's metadata reaches it.
+        // Registered on the responder so the published frame's metadata reaches it.
         plexus::io::message_info got{};
         bool got_one = false;
-        plexus::testing::inspect(*l.responder)
-                .hooks()
-                .on_message_with_info(
-                        [&](std::string_view, std::span<const std::byte> d, const plexus::io::message_info &mi)
-                        {
-                            got     = mi;
-                            got_one = true;
-                            l.resp_received.emplace_back(to_string(d));
-                        });
+        capture_info(*l.responder, got, got_one, l.resp_received);
 
-        REQUIRE(l.resp_messages.attach(l.responder->status().msg_peer(), "topic"));
-        REQUIRE(l.req_messages.admission().attach_for_fanout(l.requester->status().msg_peer(), "topic"));
+        subscribe_responder(l, "topic");
         l.drive();
         l.req_messages.publisher().publish("topic", as_bytes(payload), l.requester->status().session_id());
         l.drive();
@@ -54,14 +44,14 @@ TEST_CASE("inproc peer_session: the opt-in 3-arg callback delivers a message_inf
     REQUIRE(delivered == k_iterations);
 }
 
+// End-to-end through the real session deliver path: deliver_data reads the gid flag
+// from the live frame_header and reconstructs publisher_gid{ m_ctx.peer_id, counter }.
+// The DIALER (requester) receives — the canonical demand flow (a subscriber dials the
+// publisher), where peer_id is the true dialed peer id. The responder is the producer.
 TEST_CASE("inproc peer_session: a source-identity publish populates message_info.source_identity "
           "end-to-end, looped",
           "[integration][peer_session][inproc][message_info][gid]")
 {
-    // End-to-end through the real session deliver path: deliver_data reads the gid flag
-    // from the live frame_header and reconstructs publisher_gid{ m_ctx.peer_id, counter }.
-    // The DIALER (requester) receives — the canonical demand flow (a subscriber dials the
-    // publisher), where peer_id is the true dialed peer id. The responder is the producer.
     constexpr int k_iterations = 100;
     const std::string payload  = "attributed-bytes";
     const auto producer_id     = make_cfg(0x01).self_id; // the responder's node_id
@@ -73,22 +63,13 @@ TEST_CASE("inproc peer_session: a source-identity publish populates message_info
 
         plexus::io::message_info got{};
         bool got_one = false;
-        plexus::testing::inspect(*l.requester)
-                .hooks()
-                .on_message_with_info(
-                        [&](std::string_view, std::span<const std::byte> d, const plexus::io::message_info &mi)
-                        {
-                            got     = mi;
-                            got_one = true;
-                            l.req_received.emplace_back(to_string(d));
-                        });
+        capture_info(*l.requester, got, got_one, l.req_received);
 
         // The responder is the producer: it declares source identity for the topic, fans
         // it toward the requester, and the requester subscribes.
         l.resp_messages.declare("topic", plexus::topic_qos{}, std::nullopt,
                                 /*emit_source_identity=*/true);
-        REQUIRE(l.req_messages.attach(l.requester->status().msg_peer(), "topic"));
-        REQUIRE(l.resp_messages.admission().attach_for_fanout(l.responder->status().msg_peer(), "topic"));
+        subscribe_requester(l, "topic");
         l.drive();
         l.resp_messages.publisher().publish("topic", as_bytes(payload), l.responder->status().session_id());
         l.drive();

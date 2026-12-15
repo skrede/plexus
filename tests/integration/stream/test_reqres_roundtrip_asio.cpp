@@ -4,13 +4,13 @@
 
 using namespace reqres_asio_fixture;
 
+// Loop the FULL roundtrip >=100 times in-body, each iteration an independent
+// listener+client+io_context — a live-networking claim is never asserted from a
+// single run. A flaky frame surfaces as a mismatch on some iteration, not a
+// one-off pass. The ctest invocation is ALSO repeated >=3 process runs (the
+// CMake verify loop) for cross-process reproducibility.
 TEST_CASE("req/res round-trips over real TCP loopback through plexus-asio, looped", "[integration][reqres][asio]")
 {
-    // Loop the FULL roundtrip >=100 times in-body, each iteration an independent
-    // listener+client+io_context — a live-networking claim is never asserted from a
-    // single run. A flaky frame surfaces as a mismatch on some iteration, not a
-    // one-off pass. The ctest invocation is ALSO repeated >=3 process runs (the
-    // CMake verify loop) for cross-process reproducibility.
     constexpr int k_iterations = 100;
     int resolved               = 0;
     for(int iter = 0; iter < k_iterations; ++iter)

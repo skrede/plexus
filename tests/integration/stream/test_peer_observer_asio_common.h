@@ -132,6 +132,35 @@ inline void settle(::asio::io_context &io, std::chrono::milliseconds window = st
         io.poll();
 }
 
+// Two lazy nodes on one loop with a recording observer on A.
+struct observed_pair
+{
+    ::asio::io_context io;
+    asio_node a;
+    asio_node b;
+    plexus::node_id id_b;
+    recording_observer rec;
+
+    observed_pair()
+            : a{io, 0xA1, /*eager=*/false}
+            , b{io, 0xB2, /*eager=*/false}
+            , id_b(make_id(0xB2))
+    {
+        a.eng.observation().fanout().add(rec);
+    }
+
+    template<typename Pred>
+    void pump_until(Pred pred)
+    {
+        plexus::testing::pump_until(io, pred, k_pump_bound);
+    }
+
+    bool connected_and_ready()
+    {
+        return a.eng.sessions().directory().is_connected(id_b) && rec.for_peer(id_b).ready == 1;
+    }
+};
+
 }
 
 #endif

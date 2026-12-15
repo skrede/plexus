@@ -198,9 +198,9 @@ void observe(session &s, std::vector<security_event> &security, std::vector<life
                 });
 }
 
-// A two-node inproc link with selectable per-node attach policy + seam + the security
-// observer wiring.
-struct session_link
+// The two-peer_session bridge both attach rigs drive: each end's forwarders, context, seam and security
+// observer records.
+struct attach_bridge
 {
     inproc_bus<> bus;
     inproc_executor<> ex;
@@ -227,9 +227,7 @@ struct session_link
     std::int32_t req_installs;
     std::int32_t resp_installs;
 
-    // wire_install gates whether the AEAD install hook is set: a secured posture with NO
-    // install hook is the auth-only configuration (admission without AEAD).
-    session_link(const attach_policy *req_policy, const attach_policy *resp_policy, bool secured, bool wire_install = true, std::chrono::nanoseconds timeout = k_long_timeout)
+    attach_bridge()
             : ex{bus}
             , transport{ex, bus}
             , req_messages{sink}
@@ -238,6 +236,22 @@ struct session_link
             , resp_procedures{ex, k_long_timeout, sink}
             , req_installs(0)
             , resp_installs(0)
+    {
+    }
+
+    void drive()
+    {
+        ex.drain();
+    }
+};
+
+// A two-node inproc link with selectable per-node attach policy + seam + the security
+// observer wiring.
+struct session_link : attach_bridge
+{
+    // wire_install gates whether the AEAD install hook is set: a secured posture with NO
+    // install hook is the auth-only configuration (admission without AEAD).
+    session_link(const attach_policy *req_policy, const attach_policy *resp_policy, bool secured, bool wire_install = true, std::chrono::nanoseconds timeout = k_long_timeout)
     {
         if(secured)
         {
@@ -249,11 +263,6 @@ struct session_link
                             { build_requester(std::move(ch), req_policy, timeout, wire_install); });
         transport.listen({"inproc", "svc"});
         transport.dial({"inproc", "svc"});
-    }
-
-    void drive()
-    {
-        ex.drain();
     }
 
 private:
@@ -285,46 +294,13 @@ private:
 // on its on_response; the responder's prover stamps the proof; both ends mint fresh nonces
 // from a counter-seeded entropy seam. A secured seam is engaged on both ends (the AEAD
 // posture the attach gate runs under), with the install hook wired so an admit completes.
-struct psk_link
+struct psk_link : attach_bridge
 {
-    inproc_bus<> bus;
-    inproc_executor<> ex;
-    inproc_transport<> transport;
-
-    plexus::log::null_logger sink;
-    msg_forwarder req_messages;
-    msg_forwarder resp_messages;
-    rpc_forwarder req_procedures;
-    rpc_forwarder resp_procedures;
-
-    plexus::io::peer_context<inproc_policy> req_ctx;
-    plexus::io::peer_context<inproc_policy> resp_ctx;
-    std::optional<session> requester;
-    std::optional<session> responder;
-
-    security_seam req_seam;
-    security_seam resp_seam;
-
-    std::vector<security_event> req_security;
-    std::vector<security_event> resp_security;
-    std::vector<lifecycle_event> req_lifecycle;
-    std::vector<lifecycle_event> resp_lifecycle;
-    std::int32_t req_installs;
-    std::int32_t resp_installs;
-
     // dialer_keystore: the keyed_psk set the DIALER's policy verifies the responder's proof
     // against (an empty/wrong set drives the refuse legs). responder_key: the keyed_psk the
     // responder PROVES under (its own material + the key_id it stamps).
     psk_link(std::vector<keyed_psk> dialer_keystore, keyed_psk responder_key, rand_fn responder_rand = counter_rand(0x0a), hmac_fn responder_hmac = real_keyed_hmac(),
              rand_fn dialer_rand = counter_rand(0x0b))
-            : ex{bus}
-            , transport{ex, bus}
-            , req_messages{sink}
-            , resp_messages{sink}
-            , req_procedures{ex, k_long_timeout, sink}
-            , resp_procedures{ex, k_long_timeout, sink}
-            , req_installs(0)
-            , resp_installs(0)
     {
         req_seam  = fake_seam();
         resp_seam = fake_seam();
@@ -335,11 +311,6 @@ struct psk_link
                             { build_requester(std::move(ch), std::move(dialer_keystore), std::move(dialer_rand)); });
         transport.listen({"inproc", "svc"});
         transport.dial({"inproc", "svc"});
-    }
-
-    void drive()
-    {
-        ex.drain();
     }
 
 private:
@@ -565,13 +536,41 @@ TEST_CASE("io.security_attach an auth-only + datagram configuration is refused (
     REQUIRE_FALSE(responder.status().is_complete()); // fail-closed: no silent plaintext fallback
 }
 
+using build_context = plexus::io::session_build_context<inproc_policy>;
+using registry      = plexus::io::peer_session_registry<inproc_policy, inproc_transport<>>;
+
+build_context counting_build(inproc_executor<> &ex, const verdict_policy &admit, msg_forwarder &messages, rpc_forwarder &procedures, plexus::log::logger &sink,
+                             plexus::io::observer &obs, std::int32_t &installs)
+{
+    // The production source of each session's install hook: the gated layer sets this once;
+    // wire_security binds it per session, capturing that slot's channel. Here it just counts.
+    return build_context{ex,
+                         make_cfg(0x08, &admit),
+                         k_long_timeout,
+                         messages,
+                         procedures,
+                         plexus::io::reconnect_options{std::chrono::milliseconds(100), std::chrono::milliseconds(10000), std::nullopt, std::nullopt},
+                         /*redial_seed=*/1,
+                         sink,
+                         {},
+                         {},
+                         {},
+                         {},
+                         /*declines_relay=*/false,
+                         /*on_decline_seen=*/{},
+                         obs,
+                         fake_seam(),
+                         [&installs](inproc_channel<> &, const security_negotiation &)
+                         {
+                             ++installs;
+                             return true;
+                         }};
+}
+
 TEST_CASE("io.security_attach the registry threads the install hook in production so a secured "
           "stream installs the decorator once",
           "[io][security_attach]")
 {
-    using build_context = plexus::io::session_build_context<inproc_policy>;
-    using registry      = plexus::io::peer_session_registry<inproc_policy, inproc_transport<>>;
-
     verdict_policy admit;
     admit.admit = true;
 
@@ -584,31 +583,7 @@ TEST_CASE("io.security_attach the registry threads the install hook in productio
     rpc_forwarder procedures{ex, k_long_timeout, sink};
 
     std::int32_t installs = 0;
-    build_context build{ex,
-                        make_cfg(0x08, &admit),
-                        k_long_timeout,
-                        messages,
-                        procedures,
-                        plexus::io::reconnect_options{std::chrono::milliseconds(100), std::chrono::milliseconds(10000), std::nullopt, std::nullopt},
-                        /*redial_seed=*/1,
-                        sink,
-                        {},
-                        {},
-                        {},
-                        {},
-                        /*declines_relay=*/false,
-                        /*on_decline_seen=*/{},
-                        obs,
-                        fake_seam(),
-                        {}};
-    // The production source of each session's install hook: the gated layer sets this once;
-    // wire_security binds it per session, capturing that slot's channel. Here it just counts.
-    build.install_security_factory = [&installs](inproc_channel<> &, const security_negotiation &)
-    {
-        ++installs;
-        return true;
-    };
-
+    build_context build   = counting_build(ex, admit, messages, procedures, sink, obs, installs);
     registry reg{transport, build};
 
     auto channel = std::make_unique<inproc_channel<>>(ex);

@@ -73,6 +73,24 @@ inline stream::stream_inbound_options short_cfg()
 // Stand up a real loopback pair: an asio_listener accepts a short-config server
 // channel, a raw client socket connects to it. The harness owns both ends and
 // pumps one io_context.
+// A connected loopback pair on the kernel's default buffers: the accepted end is peer, the dialing end client.
+struct tcp_loopback
+{
+    ::asio::io_context io;
+    ::asio::ip::tcp::acceptor acc;
+    ::asio::ip::tcp::socket peer;
+    ::asio::ip::tcp::socket client;
+
+    tcp_loopback()
+            : acc{io, ::asio::ip::tcp::endpoint{::asio::ip::make_address("127.0.0.1"), 0}}
+            , peer{io}
+            , client{io}
+    {
+        client.connect(acc.local_endpoint());
+        acc.accept(peer);
+    }
+};
+
 struct loopback
 {
     ::asio::io_context io;
@@ -148,15 +166,6 @@ inline std::array<std::byte, wire::header_size> withholding_header(std::uint64_t
     hdr.timestamp_ns = 0;
     hdr.payload_len  = payload_len;
     return wire::encode_header(hdr);
-}
-
-// A deterministic position-dependent payload, regenerated to byte-check the round-trip.
-inline std::vector<std::byte> ramp_payload(std::size_t n)
-{
-    std::vector<std::byte> out(n);
-    for(std::size_t i = 0; i < n; ++i)
-        out[i] = static_cast<std::byte>((i * 31u + (i >> 8)) & 0xFFu);
-    return out;
 }
 
 }

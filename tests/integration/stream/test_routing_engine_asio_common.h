@@ -33,6 +33,7 @@
 #include "plexus/policy.h"
 
 #include "plexus/testing/pump.h"
+#include "plexus/testing/inspect.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -51,7 +52,8 @@ namespace pio   = plexus::io;
 using pio::endpoint;
 using pio::handshake_fsm_config;
 using pio::reconnect_options;
-using engine = pio::routing_engine<pasio::asio_policy, pasio::asio_transport, std::chrono::steady_clock>;
+using engine  = pio::routing_engine<pasio::asio_policy, pasio::asio_transport, std::chrono::steady_clock>;
+using session = engine::session_type;
 
 namespace routing_asio_fixture {
 
@@ -141,6 +143,18 @@ inline void settle(::asio::io_context &io, std::chrono::milliseconds window = st
     auto bound = std::chrono::steady_clock::now() + window;
     while(std::chrono::steady_clock::now() < bound)
         io.poll();
+}
+
+inline session &require_session(engine &eng, const plexus::node_id &peer)
+{
+    auto *s = eng.sessions().directory().session_for(peer);
+    REQUIRE(s != nullptr);
+    return *s;
+}
+
+inline void record_messages(session &s, std::vector<std::string> &into)
+{
+    plexus::testing::inspect(s).hooks().on_message([&into](std::string_view, std::span<const std::byte> d) { into.emplace_back(to_string(d)); });
 }
 
 }
