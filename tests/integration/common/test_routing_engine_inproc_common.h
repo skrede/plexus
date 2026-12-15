@@ -70,10 +70,12 @@ struct manual_clock
     {
         return current;
     }
+
     static void reset() noexcept
     {
         current = time_point{};
     }
+
     static void advance(duration d) noexcept
     {
         current += d;
@@ -177,6 +179,7 @@ struct two_node
     {
         ex.drain();
     }
+
     void advance(std::chrono::nanoseconds d)
     {
         manual_clock::advance(d);

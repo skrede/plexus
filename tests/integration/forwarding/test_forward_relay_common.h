@@ -124,6 +124,7 @@ struct relay_line
     {
         ex.drain();
     }
+
     void advance(std::chrono::nanoseconds d)
     {
         manual_clock::advance(d);

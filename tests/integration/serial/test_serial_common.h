@@ -157,6 +157,7 @@ struct pty_pair
     {
         return std::exchange(master, -1);
     }
+
     int take_slave()
     {
         return std::exchange(slave, -1);
