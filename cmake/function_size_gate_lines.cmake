@@ -1,6 +1,7 @@
 # Counts a function as it sits on screen, from its signature's first line to its closing brace, out of the line of its
 # name and the body length clang-tidy reports. The count relies on the clang-format layout: a function's opening and
-# closing braces sit on lines of their own, indented like the signature's first line.
+# closing braces sit on lines of their own, indented like the signature's first line. A function whose name a macro
+# pasted and whose body the macro holds has no lines of its own on screen, so it counts as its reported length plus one.
 
 # The source becomes a list of lines; the characters that would split or nest a CMake list are replaced first, so an
 # element is always one line (a ';' becomes the byte 0x01).
@@ -113,11 +114,30 @@ function(function_size_gate_screen_lines file name_line body out)
     endif()
 endfunction()
 
-# A cognitive-complexity warning is an overage as it stands; a function-size warning is one when its screen count
-# cannot be taken from the source, or exceeds the ceiling and no function row sanctions it. Reads the caller's
-# _body_<key> lengths.
-function(function_size_gate_judge warning out)
+# A body the walk cannot place counts by its macro when its bare name is missing from its line, as a pasted name is.
+function(function_size_gate_macro_lines file name_line name body out)
     set(${out} "" PARENT_SCOPE)
+    set(_bare "${name}")
+    while(_bare MATCHES "<[^<>]*>")
+        string(REGEX REPLACE "<[^<>]*>" "" _bare "${_bare}")
+    endwhile()
+    string(REGEX REPLACE "^(.*::)?~?operator([^A-Za-z0-9_].*)?$" "operator" _bare "${_bare}")
+    string(REGEX REPLACE "^(.*::)?~?" "" _bare "${_bare}")
+    if(NOT EXISTS "${file}" OR NOT body GREATER 0 OR NOT _bare MATCHES "^[A-Za-z_][A-Za-z0-9_]*$")
+        return()
+    endif()
+    function_size_gate_source_lines("${file}" _source)
+    math(EXPR _at "${name_line} - 1")
+    list(GET _source ${_at} _line)
+    if(NOT _line MATCHES "(^|[^A-Za-z0-9_])${_bare}([^A-Za-z0-9_]|$)")
+        math(EXPR _lines "${body} + 1")
+        set(${out} ${_lines} PARENT_SCOPE)
+    endif()
+endfunction()
+
+# A cognitive-complexity warning is an overage as it stands; a function-size warning is one when no length can be taken
+# for it, or when it exceeds the ceiling and no function row sanctions it. Reads the caller's _body_<key> lengths.
+function(function_size_gate_judge warning out)
     if(NOT warning MATCHES "^((.*):([0-9]+):[0-9]+): warning: function '([^']+)' exceeds .*readability-function-size")
         set(${out} "${warning}" PARENT_SCOPE)
         return()
@@ -125,32 +145,52 @@ function(function_size_gate_judge warning out)
     set(_file "${CMAKE_MATCH_2}")
     set(_name_line ${CMAKE_MATCH_3})
     set(_name "${CMAKE_MATCH_4}")
-    string(MD5 _key "${CMAKE_MATCH_1}")
-    set(_body 0)
-    if(DEFINED _body_${_key})
-        set(_body ${_body_${_key}})
+    string(MD5 _key "${CMAKE_MATCH_1}|${_name}")
+    set(_body ${_body_${_key}})
+    function_size_gate_screen_lines("${_file}" ${_name_line} ${_body} _lines)
+    set(_unit "lines on screen")
+    if(_lines STREQUAL "")
+        function_size_gate_macro_lines("${_file}" ${_name_line} "${_name}" ${_body} _lines)
+        set(_unit "lines in its macro")
     endif()
-    function_size_gate_screen_lines("${_file}" ${_name_line} ${_body} _screen)
-    if(_screen STREQUAL "")
-        set(${out} "${warning} -- not measurable from the source" PARENT_SCOPE)
-    else()
-        function_size_gate_sanction("${_file}" "${_name}" ${_screen} "${warning}" _verdict)
+    set(${out} "${warning} -- not measurable from the source" PARENT_SCOPE)
+    if(NOT _lines STREQUAL "")
+        function_size_gate_sanction("${_file}" "${_name}" ${_lines} "${_unit}" "${warning}" _verdict)
         set(${out} "${_verdict}" PARENT_SCOPE)
     endif()
 endfunction()
 
-function(function_size_gate_overages diagnostics out)
-    set(_warnings "")
+# Each function-size warning takes the length of the note that follows it at its location, so functions declared at
+# one location keep their own lengths. Until then it holds the longest note already seen there: the log's
+# de-duplication drops a note identical to an earlier one, and the longest never understates the dropped one.
+macro(function_size_gate_pair_lengths diagnostics)
+    set(_follows "")
     foreach(_line IN LISTS ${diagnostics})
         if(_line MATCHES "^(.*): note: ([0-9]+) lines including")
-            string(MD5 _key "${CMAKE_MATCH_1}")
-            set(_body_${_key} ${CMAKE_MATCH_2})
-        else()
-            list(APPEND _warnings "${_line}")
+            string(MD5 _at "${CMAKE_MATCH_1}")
+            if(NOT DEFINED _longest_${_at} OR CMAKE_MATCH_2 GREATER _longest_${_at})
+                set(_longest_${_at} ${CMAKE_MATCH_2})
+            endif()
+            if(_follows STREQUAL _at)
+                set(_body_${_key} ${CMAKE_MATCH_2})
+            endif()
+            set(_follows "")
+        elseif(_line MATCHES "^(.*): warning: function '([^']+)' exceeds .*readability-function-size")
+            string(MD5 _follows "${CMAKE_MATCH_1}")
+            string(MD5 _key "${CMAKE_MATCH_1}|${CMAKE_MATCH_2}")
+            set(_body_${_key} 0)
+            if(DEFINED _longest_${_follows})
+                set(_body_${_key} ${_longest_${_follows}})
+            endif()
         endif()
     endforeach()
+endmacro()
+
+function(function_size_gate_overages diagnostics out)
+    function_size_gate_pair_lengths(${diagnostics})
+    list(FILTER ${diagnostics} EXCLUDE REGEX ": note: [0-9]+ lines including")
     set(_overages "")
-    foreach(_warning IN LISTS _warnings)
+    foreach(_warning IN LISTS ${diagnostics})
         function_size_gate_judge("${_warning}" _verdict)
         if(NOT _verdict STREQUAL "")
             list(APPEND _overages "${_verdict}")

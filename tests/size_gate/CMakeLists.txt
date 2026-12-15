@@ -84,3 +84,4 @@ _size_tier_case(tests_tier_stale_row_rejected LINES 350 ROW 350 FILES tier_fixtu
     PASS "${_row_invalid}.*${_row_stale}")
 
 add_subdirectory(function)
+add_subdirectory(function/macro)

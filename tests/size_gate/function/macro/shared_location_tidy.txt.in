@@ -1,0 +1,8 @@
+@CMAKE_CURRENT_SOURCE_DIR@/tests/macro_fixture.h:17:1: warning: function 'fixture_case_17' exceeds recommended size/complexity thresholds [readability-function-size]
+   17 | MACRO_FIXTURE_CASE()
+      | ^
+@CMAKE_CURRENT_SOURCE_DIR@/tests/macro_fixture.h:17:1: note: 40 lines including whitespace and comments (threshold 0)
+@CMAKE_CURRENT_SOURCE_DIR@/tests/macro_fixture.h:17:1: warning: function 'fixture_registrar_17' exceeds recommended size/complexity thresholds [readability-function-size]
+   17 | MACRO_FIXTURE_CASE()
+      | ^
+@CMAKE_CURRENT_SOURCE_DIR@/tests/macro_fixture.h:17:1: note: 2 lines including whitespace and comments (threshold 0)
