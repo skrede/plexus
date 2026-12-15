@@ -26,10 +26,12 @@ struct manual_clock
     {
         return current;
     }
+
     static void reset() noexcept
     {
         current = time_point{};
     }
+
     static void advance(duration d) noexcept
     {
         current += d;

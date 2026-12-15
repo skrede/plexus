@@ -50,19 +50,23 @@ struct sink_timer
     {
         ex.armed = this;
     }
+
     void expires_after(std::chrono::milliseconds delay)
     {
         last_delay = delay;
         ++arms;
     }
+
     void async_wait(plexus::detail::move_only_function<void(std::error_code)> cb)
     {
         m_cb = std::move(cb);
     }
+
     void cancel()
     {
         m_cb = nullptr;
     }
+
     void fire()
     {
         if(m_cb)
@@ -101,6 +105,7 @@ public:
         void port(std::uint16_t)
         {
         }
+
         address_view address() const
         {
             return {host};

@@ -1,6 +1,6 @@
 #include "test_locality_confinement_common.h"
 
-#include "plexus/executor_verbs.h"
+#include "support/graph_change_clock.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -8,37 +8,8 @@ using namespace locality_confinement_fixture;
 
 namespace {
 
-struct manual_clock
-{
-    using duration                                   = std::chrono::nanoseconds;
-    using rep                                        = duration::rep;
-    using period                                     = duration::period;
-    using time_point                                 = std::chrono::time_point<manual_clock>;
-    [[maybe_unused]] static constexpr bool is_steady = false;
-
-    static inline time_point current{};
-    static time_point now() noexcept
-    {
-        return current;
-    }
-    static void reset() noexcept
-    {
-        current = time_point{};
-    }
-    static void advance(duration d) noexcept
-    {
-        current += d;
-    }
-};
-
-struct manual_policy : plexus::executor_verbs<plexus::inproc::inproc_executor<manual_clock>>
-{
-    using byte_channel_type = plexus::inproc::inproc_channel<manual_clock>;
-    using timer_type        = plexus::inproc::inproc_timer<manual_clock>;
-    using byte_owner        = std::shared_ptr<const void>;
-};
-
-static_assert(plexus::Policy<manual_policy>);
+using plexus::testing::graph_change_fixture::manual_clock;
+using plexus::testing::graph_change_fixture::manual_policy;
 
 using demand_transport = plexus::inproc::inproc_transport<manual_clock>;
 using demand_engine    = plexus::io::routing_engine<manual_policy, demand_transport, manual_clock>;

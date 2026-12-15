@@ -12,6 +12,8 @@
 // so an advance crosses a tick expiry, and the clock is advanced by hand — never a
 // wall-clock sleep.
 
+#include "support/graph_change_clock.h"
+
 #include "plexus/io/known_peers.h"
 #include "plexus/io/handshake_fsm.h"
 #include "plexus/io/liveness_event.h"
@@ -52,37 +54,8 @@ using plexus::io::reconnect_options;
 
 namespace deadline_fixture {
 
-struct manual_clock
-{
-    using duration                                   = std::chrono::nanoseconds;
-    using rep                                        = duration::rep;
-    using period                                     = duration::period;
-    using time_point                                 = std::chrono::time_point<manual_clock>;
-    [[maybe_unused]] static constexpr bool is_steady = false;
-
-    static inline time_point current{};
-    static time_point now() noexcept
-    {
-        return current;
-    }
-    static void reset() noexcept
-    {
-        current = time_point{};
-    }
-    static void advance(duration d) noexcept
-    {
-        current += d;
-    }
-};
-
-struct manual_policy : plexus::executor_verbs<inproc_executor<manual_clock>>
-{
-    using byte_channel_type = inproc_channel<manual_clock>;
-    using timer_type        = inproc_timer<manual_clock>;
-    using byte_owner        = std::shared_ptr<const void>;
-};
-
-static_assert(plexus::Policy<manual_policy>);
+using plexus::testing::graph_change_fixture::manual_clock;
+using plexus::testing::graph_change_fixture::manual_policy;
 
 using transport_t = inproc_transport<manual_clock>;
 using engine      = plexus::io::routing_engine<manual_policy, transport_t, manual_clock>;
@@ -169,6 +142,7 @@ struct net
     {
         ex.drain();
     }
+
     void advance(std::chrono::nanoseconds d)
     {
         manual_clock::advance(d);

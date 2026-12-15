@@ -19,6 +19,7 @@
 // Each leg loops so a single-run fluke cannot pass.
 
 #include "support/stall_policy.h"
+#include "support/graph_change_clock.h"
 
 #include "plexus/crypto/aead_cipher.h"
 #include "plexus/crypto/key_schedule.h"
@@ -78,39 +79,9 @@ using plexus::testing::reported_stall_channel;
 
 namespace {
 
-// The virtual clock the engine's posted fan-out and the reassembler timer fire from —
-// the same manual_clock the routing oracle uses.
-struct manual_clock
-{
-    using duration                                   = std::chrono::nanoseconds;
-    using rep                                        = duration::rep;
-    using period                                     = duration::period;
-    using time_point                                 = std::chrono::time_point<manual_clock>;
-    [[maybe_unused]] static constexpr bool is_steady = false;
-
-    static inline time_point current{};
-    static time_point now() noexcept
-    {
-        return current;
-    }
-    static void reset() noexcept
-    {
-        current = time_point{};
-    }
-    static void advance(duration d) noexcept
-    {
-        current += d;
-    }
-};
-
-struct manual_policy : plexus::executor_verbs<plexus::inproc::inproc_executor<manual_clock>>
-{
-    using byte_channel_type = plexus::inproc::inproc_channel<manual_clock>;
-    using timer_type        = plexus::inproc::inproc_timer<manual_clock>;
-    using byte_owner        = std::shared_ptr<const void>;
-};
-
-static_assert(plexus::Policy<manual_policy>);
+// The virtual clock the engine's posted fan-out and the reassembler timer fire from.
+using plexus::testing::graph_change_fixture::manual_clock;
+using plexus::testing::graph_change_fixture::manual_policy;
 
 using transport_t      = plexus::inproc::inproc_transport<manual_clock>;
 using engine_t         = plexus::io::routing_engine<manual_policy, transport_t, manual_clock>;
@@ -173,6 +144,7 @@ struct drop_fixture
     {
         return engine.sessions().sinks().make_drop_sink();
     }
+
     void drain()
     {
         ex.drain();
@@ -190,29 +162,36 @@ public:
         if(m_sink)
             m_sink(std::span<const std::byte>{m_last});
     }
+
     void close()
     {
     }
+
     plexus::io::endpoint remote_endpoint() const
     {
         return {"wire", ""};
     }
+
     void on_data(plexus::detail::move_only_function<void(std::span<const std::byte>)> cb)
     {
         m_on_data = std::move(cb);
     }
+
     void on_closed(plexus::detail::move_only_function<void()> cb)
     {
         (void)cb;
     }
+
     void on_error(plexus::detail::move_only_function<void(plexus::io::io_error)> cb)
     {
         (void)cb;
     }
+
     void on_protocol_close(plexus::detail::move_only_function<void(plexus::wire::close_cause)> cb)
     {
         (void)cb;
     }
+
     std::size_t backpressured() const
     {
         return 0;
