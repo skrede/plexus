@@ -170,6 +170,48 @@ inline std::unique_ptr<pasio::serial_channel> adopt_channel(::asio::io_context &
     return std::make_unique<pasio::serial_channel>(io, ::asio::serial_port{io, fd}, opts);
 }
 
+inline pio::peer_context<pasio::serial_policy> adopt_context(::asio::io_context &io, int fd, std::string_view node_name, pasio::serial_channel_options opts)
+{
+    pio::peer_context<pasio::serial_policy> ctx;
+    ctx.channel   = adopt_channel(io, fd, opts);
+    ctx.node_name = node_name;
+    return ctx;
+}
+
+// A peer_session pair over one pty pair: the dialer adopts the master end, the inbound bootstrap the slave end.
+struct session_pair
+{
+    pty_pair pty;
+    ::asio::io_context io;
+    plexus::log::null_logger sink;
+    serial_msg_fwd dialer_messages;
+    serial_msg_fwd listener_messages;
+    serial_rpc_fwd dialer_procedures;
+    serial_rpc_fwd listener_procedures;
+    pio::peer_context<pasio::serial_policy> dialer_ctx;
+    pio::peer_context<pasio::serial_policy> listener_ctx;
+    serial_session dialer;
+    serial_session listener;
+
+    session_pair(std::string_view dialer_peer, std::string_view listener_peer, pasio::serial_channel_options opts = {})
+            : dialer_messages{sink}
+            , listener_messages{sink}
+            , dialer_procedures{io, k_long_timeout, sink}
+            , listener_procedures{io, k_long_timeout, sink}
+            , dialer_ctx(adopt_context(io, pty.take_master(), dialer_peer, opts))
+            , listener_ctx(adopt_context(io, pty.take_slave(), listener_peer, opts))
+            , dialer{dialer_ctx, io, make_cfg(0x01), k_long_timeout, dialer_messages, dialer_procedures, /*is_inbound_bootstrap=*/false, sink}
+            , listener{listener_ctx, io, make_cfg(0x02), k_long_timeout, listener_messages, listener_procedures, /*is_inbound_bootstrap=*/true, sink}
+    {
+    }
+
+    void start()
+    {
+        dialer.start();
+        listener.start();
+    }
+};
+
 inline constexpr std::chrono::seconds k_pump_bound{5};
 
 inline void settle(::asio::io_context &io, std::chrono::milliseconds window = std::chrono::milliseconds(20))

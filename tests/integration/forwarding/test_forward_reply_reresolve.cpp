@@ -20,7 +20,6 @@
 #include <optional>
 
 using namespace forward_relay_fixture;
-using plexus::wire::rpc_status;
 
 namespace {
 
@@ -88,6 +87,32 @@ struct dual_relay_line
     {
         ex.drain();
     }
+
+    // The caller crosses only via relay-1; the responder can reach the caller via BOTH relays.
+    void learn_routes()
+    {
+        caller.awareness().ingest_report(id_r1, reach_report(id_server));
+        server.awareness().ingest_report(id_r1, reach_report(id_caller, /*seq=*/1));
+        server.awareness().ingest_report(id_r2, reach_report(id_caller, /*seq=*/1));
+        drive();
+    }
+};
+
+// A responder that defers its reply so the return route can change between request and reply.
+struct deferred_reply
+{
+    rpc_forwarder::reply_fn *deferred = nullptr;
+    bool served                       = false;
+
+    void serve_on(engine &server, std::string_view procedure)
+    {
+        server.procedures().serve(procedure,
+                                  [this](std::span<const std::byte>, rpc_forwarder::reply_fn &reply)
+                                  {
+                                      served   = true;
+                                      deferred = &reply;
+                                  });
+    }
 };
 
 }
@@ -95,35 +120,16 @@ struct dual_relay_line
 TEST_CASE("forward_reply_reresolve: a relayed reply re-resolves onto an alternate relay when the request's return candidate is retired", "[integration][forward_reply_reresolve]")
 {
     dual_relay_line line;
+    line.learn_routes();
+    deferred_reply responder;
+    responder.serve_on(line.server, "demo.defer");
 
-    // The caller crosses only via relay-1; the responder can reach the caller via BOTH relays.
-    line.caller.awareness().ingest_report(line.id_r1, reach_report(line.id_server));
-    line.server.awareness().ingest_report(line.id_r1, reach_report(line.id_caller, /*seq=*/1));
-    line.server.awareness().ingest_report(line.id_r2, reach_report(line.id_caller, /*seq=*/1));
+    call_outcome out;
+    call_recording(line.caller, line.id_server, "demo.defer", "q", out);
     line.drive();
 
-    // A responder that defers its reply so the return route can change between request and reply.
-    rpc_forwarder::reply_fn *deferred = nullptr;
-    bool served                       = false;
-    line.server.procedures().serve("demo.defer",
-                                   [&](std::span<const std::byte>, rpc_forwarder::reply_fn &reply)
-                                   {
-                                       served   = true;
-                                       deferred = &reply;
-                                   });
-
-    std::optional<rpc_status> status;
-    std::string response;
-    line.caller.call(line.id_server, "demo.defer", as_bytes(std::string{"q"}),
-                     [&](rpc_status s, std::span<const std::byte> ret)
-                     {
-                         status   = s;
-                         response = to_string(ret);
-                     });
-    line.drive();
-
-    REQUIRE(served);       // the request transited via relay-1 and reached the responder
-    REQUIRE_FALSE(status); // the reply is deferred, not yet emitted
+    REQUIRE(responder.served); // the request transited via relay-1 and reached the responder
+    REQUIRE_FALSE(out.status); // the reply is deferred, not yet emitted
 
     // Retire relay-1's route back to the caller (relay-1's withdrawal, or its death propagated as one):
     // the responder's only remaining return candidate is via relay-2.
@@ -133,12 +139,12 @@ TEST_CASE("forward_reply_reresolve: a relayed reply re-resolves onto an alternat
     // Emit the deferred reply: route_select at the responder now yields the relay-2 candidate, and the
     // reply returns end-to-end over the alternate path.
     const std::string body = "pong";
-    (*deferred)(rpc_status::success, as_bytes(body));
+    (*responder.deferred)(rpc_status::success, as_bytes(body));
     line.drive();
 
-    REQUIRE(status.has_value());
-    REQUIRE(*status == rpc_status::success);
-    REQUIRE(response == "pong");
+    REQUIRE(out.status.has_value());
+    REQUIRE(*out.status == rpc_status::success);
+    REQUIRE(out.response == "pong");
     REQUIRE(line.server.awareness().sequencer().dropped() == 0);
     REQUIRE(line.relay1.procedures().outstanding() == 0);
     REQUIRE(line.relay2.procedures().outstanding() == 0);

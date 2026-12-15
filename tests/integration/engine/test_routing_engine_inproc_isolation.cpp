@@ -6,6 +6,56 @@
 
 using namespace routing_inproc_fixture;
 
+namespace {
+
+struct three_node
+{
+    inproc_bus<manual_clock> bus;
+    inproc_executor<manual_clock> ex;
+    transport_t transport_a;
+    transport_t transport_b;
+    transport_t transport_c;
+    plexus::log::null_logger sink;
+
+    engine a;
+    engine b;
+    engine c;
+
+    plexus::node_id id_b;
+    plexus::node_id id_c;
+    endpoint ep_b;
+    endpoint ep_c;
+
+    three_node()
+            : ex{bus}
+            , transport_a{ex, bus}
+            , transport_b{ex, bus}
+            , transport_c{ex, bus}
+            , a(transport_a, ex, make_cfg(0xA1), k_long_timeout, forever_cfg(), k_seed, sink, false)
+            , b(transport_b, ex, make_cfg(0xB2), k_long_timeout, forever_cfg(), k_seed, sink, false)
+            , c(transport_c, ex, make_cfg(0xC3), k_long_timeout, forever_cfg(), k_seed, sink, false)
+            , id_b(make_id(0xB2))
+            , id_c(make_id(0xC3))
+            , ep_b{"inproc", "node-b"}
+            , ep_c{"inproc", "node-c"}
+    {
+        a.links().listen({"inproc", "node-a"});
+        b.links().listen(ep_b);
+        c.links().listen(ep_c);
+    }
+
+    void reach_both()
+    {
+        a.note_peer(id_b, ep_b);
+        a.note_peer(id_c, ep_c);
+        a.links().reach_peer(id_b);
+        a.links().reach_peer(id_c);
+        ex.drain();
+    }
+};
+
+}
+
 TEST_CASE("inproc routing: a published message resolves to its own engine's receive sink "
           "(receive-path identity)",
           "[integration][routing][inproc]")
@@ -63,6 +113,8 @@ TEST_CASE("inproc routing: a publish to a known-but-unconnected peer's topic ope
     REQUIRE(proven == k_iterations);
 }
 
+// A three-node-aware net: node A reaches both B and a second peer C. Single-slot isolation is
+// asserted, so two independent slots on A suffice.
 TEST_CASE("inproc routing: a single slot's channel drop re-dials only that slot; another slot is "
           "untouched (per-slot isolation)",
           "[integration][routing][inproc]")
@@ -72,52 +124,26 @@ TEST_CASE("inproc routing: a single slot's channel drop re-dials only that slot;
     for(int iter = 0; iter < k_iterations; ++iter)
     {
         manual_clock::reset();
+        three_node net;
+        net.reach_both();
+        REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
+        REQUIRE(net.a.sessions().directory().is_connected(net.id_c));
 
-        // A three-node-aware net: node A reaches both B and a second peer C (C is
-        // node B's transport too — a second endpoint B listens on is unnecessary; we
-        // assert single-slot isolation, so two independent slots on A suffice).
-        inproc_bus<manual_clock> bus;
-        inproc_executor<manual_clock> ex{bus};
-        transport_t transport_a{ex, bus};
-        transport_t transport_b{ex, bus};
-        transport_t transport_c{ex, bus};
-
-        plexus::log::null_logger sink;
-        engine a(transport_a, ex, make_cfg(0xA1), k_long_timeout, forever_cfg(), k_seed, sink, false);
-        engine b(transport_b, ex, make_cfg(0xB2), k_long_timeout, forever_cfg(), k_seed, sink, false);
-        engine c(transport_c, ex, make_cfg(0xC3), k_long_timeout, forever_cfg(), k_seed, sink, false);
-
-        plexus::node_id id_b = make_id(0xB2);
-        plexus::node_id id_c = make_id(0xC3);
-        endpoint ep_b{"inproc", "node-b"};
-        endpoint ep_c{"inproc", "node-c"};
-        a.links().listen({"inproc", "node-a"});
-        b.links().listen(ep_b);
-        c.links().listen(ep_c);
-
-        a.note_peer(id_b, ep_b);
-        a.note_peer(id_c, ep_c);
-        a.links().reach_peer(id_b);
-        a.links().reach_peer(id_c);
-        ex.drain();
-        REQUIRE(a.sessions().directory().is_connected(id_b));
-        REQUIRE(a.sessions().directory().is_connected(id_c));
-
-        const auto b_before = a.sessions().directory().attempt_count(id_b);
-        const auto c_before = a.sessions().directory().attempt_count(id_c);
-        const auto b_epoch  = a.sessions().directory().session_for(id_b)->status().session_id();
+        const auto b_before = net.a.sessions().directory().attempt_count(net.id_b);
+        const auto c_before = net.a.sessions().directory().attempt_count(net.id_c);
+        const auto b_epoch  = net.a.sessions().directory().session_for(net.id_b)->status().session_id();
 
         // Drop ONLY slot B's channel: its driver re-dials. Slot C is untouched.
-        a.sessions().registry().driver_for(id_b).on_channel_dropped();
-        REQUIRE(a.sessions().directory().attempt_count(id_b) == b_before + 1); // B's slot advanced
-        REQUIRE(a.sessions().directory().attempt_count(id_c) == c_before);     // C's slot did NOT (no set-wide loop)
+        net.a.sessions().registry().driver_for(net.id_b).on_channel_dropped();
+        REQUIRE(net.a.sessions().directory().attempt_count(net.id_b) == b_before + 1); // B's slot advanced
+        REQUIRE(net.a.sessions().directory().attempt_count(net.id_c) == c_before);     // C's slot did NOT (no set-wide loop)
 
         // Drive the backoff: B re-dials and re-handshakes a FRESH epoch.
         manual_clock::advance(std::chrono::milliseconds(10001));
-        ex.drain();
-        REQUIRE(a.sessions().directory().is_connected(id_b));
-        REQUIRE(a.sessions().directory().session_for(id_b)->status().session_id() != b_epoch);
-        REQUIRE(a.sessions().directory().is_connected(id_c)); // C never disturbed
+        net.ex.drain();
+        REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
+        REQUIRE(net.a.sessions().directory().session_for(net.id_b)->status().session_id() != b_epoch);
+        REQUIRE(net.a.sessions().directory().is_connected(net.id_c)); // C never disturbed
         ++proven;
     }
     REQUIRE(proven == k_iterations);

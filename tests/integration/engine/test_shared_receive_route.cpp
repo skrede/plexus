@@ -180,6 +180,17 @@ struct route_net
         rewire_fanout(topic);
     }
 
+    // A forced drop + backoff re-dial rebuilds A's dialed slot with a fresh epoch.
+    void force_reconnect()
+    {
+        const auto epoch_before = a.sessions().directory().session_for(id_b)->status().session_id();
+        a.sessions().registry().driver_for(id_b).on_channel_dropped();
+        manual_clock::advance(std::chrono::milliseconds(10001));
+        ex.drain();
+        REQUIRE(a.sessions().directory().is_connected(id_b));
+        REQUIRE(a.sessions().directory().session_for(id_b)->status().session_id() != epoch_before);
+    }
+
     // (Re)attach the producer-side fanout on both ends for the live A->B pair. Called
     // after a reconnect rebuild too: the fanout is per-session demand, NOT the shared
     // route under test, so it is re-established for the freshly built sessions.
@@ -265,15 +276,7 @@ TEST_CASE("shared receive route: the route survives a forced reconnect rebuild w
     // the registry on the rebuild, must STILL deliver with NO re-install.
     for(int r = 0; r < k_reconnects; ++r)
     {
-        const auto epoch_before = net.a.sessions().directory().session_for(net.id_b)->status().session_id();
-
-        net.a.sessions().registry().driver_for(net.id_b).on_channel_dropped();
-        manual_clock::advance(std::chrono::milliseconds(10001));
-        net.ex.drain();
-
-        REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
-        REQUIRE(net.a.sessions().directory().session_for(net.id_b)->status().session_id() != epoch_before);
-
+        net.force_reconnect();
         // Re-wire the producer-side fanout for the freshly rebuilt slot (the fanout
         // attachment is per-session demand, NOT the route under test), then publish.
         const std::string payload = "after-reconnect-" + std::to_string(r);

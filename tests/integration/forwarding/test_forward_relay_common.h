@@ -13,11 +13,14 @@
 
 #include "plexus/discovery/universe.h"
 
+#include "plexus/wire/rpc_status.h"
 #include "plexus/wire/peer_report.h"
 
 #include <span>
 #include <string>
 #include <cstdint>
+#include <optional>
+#include <string_view>
 
 namespace forward_relay_fixture {
 
@@ -38,6 +41,7 @@ using plexus::inproc::inproc_bus;
 using plexus::inproc::inproc_executor;
 using plexus::io::endpoint;
 using plexus::node_id;
+using plexus::wire::rpc_status;
 
 // A via-only awareness report: the relay tells `to` it can reach `origin`. seq lets a later withdrawal
 // (the same origin/reporter, a higher seq, the withdrawal flag) retire the row it installed.
@@ -50,6 +54,22 @@ inline wire::peer_report reach_report(const node_id &origin, std::uint16_t seq =
     pr.seq             = seq;
     pr.flags           = flags;
     return pr;
+}
+
+struct call_outcome
+{
+    std::optional<rpc_status> status;
+    std::string response;
+};
+
+inline void call_recording(engine &caller, const node_id &server, std::string_view procedure, const std::string &param, call_outcome &out)
+{
+    caller.call(server, procedure, as_bytes(param),
+                [&out](rpc_status s, std::span<const std::byte> ret)
+                {
+                    out.status   = s;
+                    out.response = to_string(ret);
+                });
 }
 
 // One relay wired to two leaves that have no direct path to each other. The relay dials both leaves

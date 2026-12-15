@@ -99,6 +99,29 @@ std::vector<std::byte> inner_of(const std::vector<std::byte> &framed)
     return ff ? ff->inner : std::vector<std::byte>{};
 }
 
+// A fast and a slow destination subscribed to one drop_oldest topic, their subscribe_response control frames dropped.
+struct two_legs
+{
+    stall_state fast_st;
+    stall_state slow_st;
+    stall_channel fast;
+    stall_channel slow;
+    log::null_logger sink;
+    forwarder fwd;
+
+    two_legs()
+            : fast{fast_st}
+            , slow{slow_st}
+            , fwd{sink}
+    {
+        fwd.declare("relayed.topic", topic_qos{.congestion = io::congestion::drop_oldest, .priority = io::priority::normal});
+        REQUIRE(fwd.admission().attach_for_fanout(forwarder::peer{fast, "fast"}, "relayed.topic"));
+        REQUIRE(fwd.admission().attach_for_fanout(forwarder::peer{slow, "slow"}, "relayed.topic"));
+        fast_st.sends.clear();
+        slow_st.sends.clear();
+    }
+};
+
 }
 
 TEST_CASE("forward_splice_no_hol: a saturated destination drops-with-count while a second destination "
@@ -109,20 +132,12 @@ TEST_CASE("forward_splice_no_hol: a saturated destination drops-with-count while
     const std::size_t depth  = io::detail::k_band_depth;
     const std::size_t frames = depth + 5; // overflow the slow band by five
 
-    stall_state fast_st;
-    stall_state slow_st;
-    stall_channel fast{fast_st};
-    stall_channel slow{slow_st};
-
-    log::null_logger sink;
-    forwarder fwd{sink};
-    fwd.declare("relayed.topic", topic_qos{.congestion = io::congestion::drop_oldest, .priority = io::priority::normal});
-    REQUIRE(fwd.admission().attach_for_fanout(forwarder::peer{fast, "fast"}, "relayed.topic"));
-    REQUIRE(fwd.admission().attach_for_fanout(forwarder::peer{slow, "slow"}, "relayed.topic"));
-    fast_st.sends.clear(); // drop the subscribe_response control frames
-    slow_st.sends.clear();
-    slow_st.reported = io::detail::k_low_water + 1; // saturated: nothing drains, the band fills then drops
-    fast_st.reported = 0;                           // free: every fanned frame drains immediately
+    two_legs legs;
+    stall_state &fast_st = legs.fast_st;
+    stall_state &slow_st = legs.slow_st;
+    forwarder &fwd       = legs.fwd;
+    slow_st.reported     = io::detail::k_low_water + 1; // saturated: nothing drains, the band fills then drops
+    fast_st.reported     = 0;                           // free: every fanned frame drains immediately
 
     const auto inner = capture_inner("relayed.topic", "m");
     fwd_splice sp{pooled_ctx(depth + 16)};
@@ -147,20 +162,12 @@ TEST_CASE("forward_splice_no_hol: a slow leg never stalls the fast leg's drain; 
     // slow leg stays saturated — the backlog is per-destination and per-(origin, band) FIFO is held.
     const std::size_t depth = 8;
 
-    stall_state fast_st;
-    stall_state slow_st;
-    stall_channel fast{fast_st};
-    stall_channel slow{slow_st};
-
-    log::null_logger sink;
-    forwarder fwd{sink};
-    fwd.declare("relayed.topic", topic_qos{.congestion = io::congestion::drop_oldest, .priority = io::priority::normal});
-    REQUIRE(fwd.admission().attach_for_fanout(forwarder::peer{fast, "fast"}, "relayed.topic"));
-    REQUIRE(fwd.admission().attach_for_fanout(forwarder::peer{slow, "slow"}, "relayed.topic"));
-    fast_st.sends.clear();
-    slow_st.sends.clear();
-    slow_st.reported = io::detail::k_low_water + 1; // saturated throughout
-    fast_st.reported = io::detail::k_low_water + 1; // stalled: bands, then releases below
+    two_legs legs;
+    stall_state &fast_st = legs.fast_st;
+    stall_state &slow_st = legs.slow_st;
+    forwarder &fwd       = legs.fwd;
+    slow_st.reported     = io::detail::k_low_water + 1; // saturated throughout
+    fast_st.reported     = io::detail::k_low_water + 1; // stalled: bands, then releases below
 
     std::vector<std::vector<std::byte>> inners;
     for(std::size_t i = 0; i < depth; ++i)

@@ -184,6 +184,17 @@ struct object_net
         rewire_fanout(topic);
     }
 
+    // A forced drop + backoff re-dial rebuilds A's dialed slot with a fresh epoch.
+    void force_reconnect()
+    {
+        const auto epoch_before = a.sessions().directory().session_for(id_b)->status().session_id();
+        a.sessions().registry().driver_for(id_b).on_channel_dropped();
+        manual_clock::advance(std::chrono::milliseconds(10001));
+        ex.drain();
+        REQUIRE(a.sessions().directory().is_connected(id_b));
+        REQUIRE(a.sessions().directory().session_for(id_b)->status().session_id() != epoch_before);
+    }
+
     // (Re)establish the typed demand for the live A->B pair. B declares the topic type
     // BEFORE A's subscribe arrives so the match admits the fast path; A's counted
     // demand-subscribe carries A's type_id over the wire — B's session reacts with
@@ -207,6 +218,29 @@ struct object_net
     }
 };
 
+// Every delivery A's object route observes. The route is a read-only delivery (like
+// on_message_route): the carrier is valid for the callback duration; the session owns the single
+// release.
+struct route_log
+{
+    std::vector<std::string> fqns;
+    std::vector<const void *> object_addrs;
+    std::vector<std::uint64_t> tags;
+    std::vector<std::uint64_t> seqs;
+
+    void install(engine &a)
+    {
+        a.sessions().on_object_route(
+                [this](std::string_view fqn, const object_carrier &c)
+                {
+                    fqns.emplace_back(fqn);
+                    object_addrs.push_back(c.slot->object);
+                    tags.push_back(c.type_tag);
+                    seqs.push_back(c.sequence);
+                });
+    }
+};
+
 }
 
 TEST_CASE("object route: an object published on B reaches A's object route with the same slot "
@@ -221,21 +255,8 @@ TEST_CASE("object route: an object published on B reaches A's object route with 
         manual_clock::reset();
         object_net net;
 
-        std::vector<std::string> fqns;
-        std::vector<const void *> object_addrs;
-        std::vector<std::uint64_t> tags;
-        std::vector<std::uint64_t> seqs;
-        net.a.sessions().on_object_route(
-                [&](std::string_view fqn, const object_carrier &c)
-                {
-                    fqns.emplace_back(fqn);
-                    object_addrs.push_back(c.slot->object);
-                    tags.push_back(c.type_tag);
-                    seqs.push_back(c.sequence);
-                    // The route is a read-only delivery (like on_message_route): the carrier is
-                    // valid for the callback duration; the session owns the single release.
-                });
-
+        route_log routed;
+        routed.install(net.a);
         net.connect_and_wire(topic);
 
         counted_payload p;
@@ -243,12 +264,12 @@ TEST_CASE("object route: an object published on B reaches A's object route with 
         const void *handed_off = &p.value;
         net.publish_object(topic, p);
 
-        REQUIRE(fqns.size() == 1);
-        REQUIRE(fqns.front() == topic);
-        REQUIRE(tags.front() == k_tag);
+        REQUIRE(routed.fqns.size() == 1);
+        REQUIRE(routed.fqns.front() == topic);
+        REQUIRE(routed.tags.front() == k_tag);
         // The address-identity witness: A's route saw the SAME object B handed off,
         // with no copy/serialization between them.
-        REQUIRE(object_addrs.front() == handed_off);
+        REQUIRE(routed.object_addrs.front() == handed_off);
         // Slot reference balance: caller + bus references both released.
         REQUIRE(p.slot.refs == 0u);
         REQUIRE(p.release_calls == 1);
@@ -308,15 +329,7 @@ TEST_CASE("object route: the route survives a forced reconnect rebuild without r
     std::vector<counted_payload> payloads(k_reconnects);
     for(int r = 0; r < k_reconnects; ++r)
     {
-        const auto epoch_before = net.a.sessions().directory().session_for(net.id_b)->status().session_id();
-
-        net.a.sessions().registry().driver_for(net.id_b).on_channel_dropped();
-        manual_clock::advance(std::chrono::milliseconds(10001));
-        net.ex.drain();
-
-        REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
-        REQUIRE(net.a.sessions().directory().session_for(net.id_b)->status().session_id() != epoch_before);
-
+        net.force_reconnect();
         net.rewire_fanout(topic);
         payloads[r].value = "after-reconnect-" + std::to_string(r);
         net.publish_object(topic, payloads[r]);

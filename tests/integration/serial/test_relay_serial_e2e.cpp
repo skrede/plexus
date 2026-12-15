@@ -1,4 +1,4 @@
-// The relay's report-emission gate, host-side over a real openpty serial link. A serial-attached origin
+// The relay's report-emission gate, host-side over a real openpty serial sessions. A serial-attached origin
 // declares a topic-with-type that folds over the REAL serial wire into the relay's topic table; the relay
 // lifts the handshake-proven identity + folded topics through its production report emitter (real emitter +
 // wire codec) into a peer_report, and a kill-origin drop emits the matching withdrawal. This TU covers the
@@ -42,11 +42,39 @@ using plexus::io::report_options;
 using plexus::io::peer_report_emitter;
 
 namespace {
+
 const wire::topic_declaration *topic_named(const std::vector<wire::topic_declaration> &topics, std::string_view fqn)
 {
     const auto it = std::find_if(topics.begin(), topics.end(), [&](const auto &t) { return t.fqn == fqn; });
     return it == topics.end() ? nullptr : &*it;
 }
+
+wire::peer_report decoded(const std::optional<std::vector<std::byte>> &encoded)
+{
+    REQUIRE(encoded.has_value());
+    const auto report = wire::decode_peer_report(*encoded);
+    REQUIRE(report.has_value());
+    return *report;
+}
+
+// The relay's topic table, folded from the topic edges its receive consumers attribute to the handshake-proven origin.
+struct topic_fold
+{
+    topic_type_table table;
+    bool folded;
+
+    explicit topic_fold(serial_msg_fwd &relay_messages)
+            : folded(false)
+    {
+        relay_messages.hooks().on_topic_edge(
+                [this](const graph::topic_edge &e)
+                {
+                    table.upsert(e);
+                    folded = true;
+                });
+    }
+};
+
 }
 
 TEST_CASE("a relay lifts a serial-attached origin's real-wire declaration into a peer_report and withdraws it on kill-origin, looped", "[integration][serial][relay][e2e]")
@@ -55,63 +83,37 @@ TEST_CASE("a relay lifts a serial-attached origin's real-wire declaration into a
 
     for(int run = 0; run < k_runs; ++run)
     {
-        pty_pair pty;
-        ::asio::io_context io;
-        plexus::log::null_logger sink;
-        serial_msg_fwd origin_messages{sink};
-        serial_msg_fwd relay_messages{sink};
-        serial_rpc_fwd origin_procedures{io, k_long_timeout, sink};
-        serial_rpc_fwd relay_procedures{io, k_long_timeout, sink};
-        pio::peer_context<pasio::serial_policy> origin_ctx;
-        pio::peer_context<pasio::serial_policy> relay_ctx;
-        origin_ctx.channel   = adopt_channel(io, pty.take_master());
-        origin_ctx.node_name = "relay";
-        relay_ctx.channel    = adopt_channel(io, pty.take_slave());
-        relay_ctx.node_name  = "origin";
-        serial_session origin{origin_ctx, io, make_cfg(0x01), k_long_timeout, origin_messages, origin_procedures, /*is_inbound_bootstrap=*/false, sink};
-        serial_session relay{relay_ctx, io, make_cfg(0x02), k_long_timeout, relay_messages, relay_procedures, /*is_inbound_bootstrap=*/true, sink};
+        session_pair sessions{"relay", "origin"};
+        serial_session &origin = sessions.dialer;
+        serial_session &relay  = sessions.listener;
 
-        // The origin's declaration folds over the REAL serial wire into the relay's topic table,
-        // attributed by the receive consumers to the handshake-proven origin id.
-        topic_type_table table;
-        bool folded = false;
-        relay_messages.hooks().on_topic_edge(
-                [&](const graph::topic_edge &e)
-                {
-                    table.upsert(e);
-                    folded = true;
-                });
-        origin_messages.declare("sensor/temp", plexus::topic_qos{}, std::optional<std::uint64_t>{42}, false, "Temp");
-        origin.start();
-        relay.start();
-        plexus::testing::pump_until(io, [&] { return origin.status().is_complete() && relay.status().is_complete() && folded; }, k_pump_bound);
+        // The origin's declaration folds over the REAL serial wire into the relay's topic table.
+        topic_fold fold{sessions.listener_messages};
+        sessions.dialer_messages.declare("sensor/temp", plexus::topic_qos{}, std::optional<std::uint64_t>{42}, false, "Temp");
+        sessions.start();
+        plexus::testing::pump_until(sessions.io, [&] { return origin.status().is_complete() && relay.status().is_complete() && fold.folded; }, k_pump_bound);
         REQUIRE(origin.status().is_complete());
         REQUIRE(relay.status().is_complete());
-        REQUIRE(folded);
+        REQUIRE(fold.folded);
 
-        // The relay lifts the proven identity + real-wire-folded topics into a peer_report through the
-        // production emitter + wire codec — no report is hand-stitched onto a downstream node.
+        // The production emitter + wire codec lift the proven identity and folded topics: nothing is hand-stitched.
         const node_id origin_id = relay.status().peer_identity();
         peer_report_emitter emitter;
         std::optional<std::vector<std::byte>> asserted;
-        emitter.note_origin(make_report_ctx(report_options{}), origin_id, plexus::discovery::k_default_universe, table,
+        emitter.note_origin(make_report_ctx(report_options{}), origin_id, plexus::discovery::k_default_universe, fold.table,
                             [&](const wire::peer_report &pr) { asserted = wire::encode_peer_report(pr); });
-        REQUIRE(asserted.has_value());
-        const auto reported = wire::decode_peer_report(*asserted);
-        REQUIRE(reported.has_value());
-        REQUIRE(reported->origin == origin_id);
-        const auto *topic = topic_named(reported->topics, "sensor/temp");
+        const auto reported = decoded(asserted);
+        REQUIRE(reported.origin == origin_id);
+        const auto *topic = topic_named(reported.topics, "sensor/temp");
         REQUIRE(topic != nullptr);
         REQUIRE(topic->type_name == "Temp");
 
         // Killing the origin drops the live serial path: the relay withdraws the origin downstream.
         std::optional<std::vector<std::byte>> withdrawn;
         plexus::testing::inspect(relay).hooks().on_transport_drop([&] { emitter.withdraw(origin_id, [&](const wire::peer_report &pr) { withdrawn = wire::encode_peer_report(pr); }); });
-        origin_ctx.channel->close();
-        plexus::testing::pump_until(io, [&] { return withdrawn.has_value(); }, k_pump_bound);
-        REQUIRE(withdrawn.has_value());
-        const auto retired = wire::decode_peer_report(*withdrawn);
-        REQUIRE(retired.has_value());
-        REQUIRE(retired->origin == origin_id);
+        sessions.dialer_ctx.channel->close();
+        plexus::testing::pump_until(sessions.io, [&] { return withdrawn.has_value(); }, k_pump_bound);
+        const auto retired = decoded(withdrawn);
+        REQUIRE(retired.origin == origin_id);
     }
 }

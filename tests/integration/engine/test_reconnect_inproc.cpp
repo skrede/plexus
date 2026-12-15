@@ -198,6 +198,11 @@ constexpr auto k_long_timeout  = std::chrono::hours(1);
 constexpr std::uint64_t k_seed = 0xC0FFEEu; // fixed seed → reproducible backoff
 const plexus::io::endpoint k_svc{"inproc", "svc"};
 
+reconnect_options forever_cfg()
+{
+    return reconnect_options{std::chrono::milliseconds(100), std::chrono::milliseconds(10000), std::nullopt, std::nullopt};
+}
+
 std::span<const std::byte> as_bytes(const std::string &s)
 {
     return {reinterpret_cast<const std::byte *>(s.data()), s.size()};
@@ -308,6 +313,13 @@ struct harness
         listening = true;
     }
 
+    void connect()
+    {
+        listen();
+        driver.start();
+        drive();
+    }
+
     void unlisten()
     {
         transport.close();
@@ -323,6 +335,12 @@ struct harness
     {
         manual_clock::advance(d);
         drive();
+    }
+
+    void advance_until_surrendered(int max_ceilings)
+    {
+        for(int i = 0; i < max_ceilings && !driver.is_surrendered(); ++i)
+            advance(std::chrono::milliseconds(10001));
     }
 
 private:
@@ -348,8 +366,7 @@ TEST_CASE("inproc reconnect: an initial refused dial backs off and re-dials, com
     for(int iter = 0; iter < k_iterations; ++iter)
     {
         manual_clock::reset();
-        reconnect_options cfg{std::chrono::milliseconds(100), std::chrono::milliseconds(10000), std::nullopt, std::nullopt};
-        harness h(cfg);
+        harness h(forever_cfg());
 
         // No listener yet: the initial dial is refused, the driver schedules a re-dial.
         h.driver.start();
@@ -380,11 +397,8 @@ TEST_CASE("inproc reconnect: an established session whose channel drops re-dials
     for(int iter = 0; iter < k_iterations; ++iter)
     {
         manual_clock::reset();
-        reconnect_options cfg{std::chrono::milliseconds(100), std::chrono::milliseconds(10000), std::nullopt, std::nullopt};
-        harness h(cfg);
-        h.listen();
-        h.driver.start();
-        h.drive();
+        harness h(forever_cfg());
+        h.connect();
         REQUIRE(h.requester->status().is_complete());
         const auto first_epoch            = h.requester->status().session_id();
         const auto attempts_after_connect = h.driver.attempt_count();
@@ -411,6 +425,9 @@ TEST_CASE("inproc reconnect: an established session whose channel drops re-dials
     REQUIRE(proven == k_iterations);
 }
 
+// A never-listening harness refuses every dial. Draining repeatedly across ceilings, each refused
+// dial schedules the next until a bound is hit; then the driver reports dead and no further dial
+// happens, so another advance does not move the counter.
 TEST_CASE("inproc reconnect: surrender on max_attempts and on max_elapsed reports the session dead "
           "and stops re-dialing; neither set retries forever",
           "[integration][reconnect][inproc]")
@@ -418,17 +435,12 @@ TEST_CASE("inproc reconnect: surrender on max_attempts and on max_elapsed report
     SECTION("max_attempts surrender")
     {
         manual_clock::reset();
-        reconnect_options cfg{std::chrono::milliseconds(100), std::chrono::milliseconds(10000), std::uint32_t{3}, std::nullopt};
-        harness h(cfg); // never listening → every dial is refused
+        harness h(reconnect_options{std::chrono::milliseconds(100), std::chrono::milliseconds(10000), std::uint32_t{3}, std::nullopt});
         h.driver.start();
-        // Drain repeatedly across ceilings: each refused dial schedules the next until
-        // the attempt counter hits the bound, then the driver reports dead and stops.
-        for(int i = 0; i < 10 && !h.driver.is_surrendered(); ++i)
-            h.advance(std::chrono::milliseconds(10001));
+        h.advance_until_surrendered(10);
         REQUIRE(h.driver.is_surrendered());
         REQUIRE(h.driver.attempt_count() == 3);
         REQUIRE(h.dead == 1);
-        // No further dial happens after surrender: another advance does not move the counter.
         const auto frozen = h.driver.attempt_count();
         h.advance(std::chrono::milliseconds(10001));
         REQUIRE(h.driver.attempt_count() == frozen);
@@ -437,11 +449,9 @@ TEST_CASE("inproc reconnect: surrender on max_attempts and on max_elapsed report
     SECTION("max_elapsed surrender")
     {
         manual_clock::reset();
-        reconnect_options cfg{std::chrono::milliseconds(100), std::chrono::milliseconds(10000), std::nullopt, std::chrono::milliseconds(25000)};
-        harness h(cfg);
+        harness h(reconnect_options{std::chrono::milliseconds(100), std::chrono::milliseconds(10000), std::nullopt, std::chrono::milliseconds(25000)});
         h.driver.start();
-        for(int i = 0; i < 20 && !h.driver.is_surrendered(); ++i)
-            h.advance(std::chrono::milliseconds(10001));
+        h.advance_until_surrendered(20);
         REQUIRE(h.driver.is_surrendered());
         REQUIRE(h.dead == 1);
     }
@@ -449,8 +459,7 @@ TEST_CASE("inproc reconnect: surrender on max_attempts and on max_elapsed report
     SECTION("neither bound set retries forever at the ceiling cadence")
     {
         manual_clock::reset();
-        reconnect_options cfg{std::chrono::milliseconds(100), std::chrono::milliseconds(10000), std::nullopt, std::nullopt};
-        harness h(cfg);
+        harness h(forever_cfg());
         h.driver.start();
         for(int i = 0; i < 50; ++i)
             h.advance(std::chrono::milliseconds(10001));
@@ -496,11 +505,8 @@ TEST_CASE("inproc reconnect: each reconnect mints a fresh epoch and the stalenes
     for(int iter = 0; iter < k_iterations; ++iter)
     {
         manual_clock::reset();
-        reconnect_options cfg{std::chrono::milliseconds(100), std::chrono::milliseconds(10000), std::nullopt, std::nullopt};
-        harness h(cfg);
-        h.listen();
-        h.driver.start();
-        h.drive();
+        harness h(forever_cfg());
+        h.connect();
         REQUIRE(h.requester->status().is_complete());
         const auto dead_epoch = h.requester->status().session_id();
 
@@ -531,62 +537,55 @@ TEST_CASE("inproc reconnect: each reconnect mints a fresh epoch and the stalenes
     REQUIRE(proven == k_iterations);
 }
 
+// The steady-state hot path the architecture governs is the forwarder's frame-once -> fan-out
+// loop: each publish materializes ONE shared owning buffer and addref-shares it to every
+// subscriber, so the per-publish heap cost does not scale with the subscriber count (the inproc
+// bus's per-packet copy is the transport's allocation, audited separately; the non-allocating sink
+// Policy isolates the forwarder here). The absolute per-publish owner allocation is the
+// producer-ownership cost a recycled loan removes later.
+std::size_t allocs_per_publish(const std::string &fqn, const std::string &payload, std::int32_t publishes, std::int32_t subscribers)
+{
+    using forwarder = plexus::io::message_forwarder<sink_policy>;
+    sink_executor sx;
+    std::vector<std::unique_ptr<sink_channel>> channels;
+    std::vector<forwarder::peer> peers;
+    plexus::log::null_logger log_sink;
+    forwarder fwd{log_sink};
+    for(std::int32_t i = 0; i < subscribers; ++i)
+    {
+        channels.push_back(std::make_unique<sink_channel>(sx));
+        peers.push_back(forwarder::peer{*channels.back(), "node-" + std::to_string(i)});
+        REQUIRE(fwd.admission().attach_for_fanout(peers.back(), fqn));
+    }
+    fwd.publisher().publish(fqn, as_bytes(payload)); // warm-up: reach the steady owner-buffer size
+    plexus::testing::reset_alloc_count();
+    const auto before = plexus::testing::alloc_count();
+    for(std::int32_t i = 0; i < publishes; ++i)
+        fwd.publisher().publish(fqn, as_bytes(payload));
+    return plexus::testing::alloc_count() - before;
+}
+
+// The post-reconnect no-REGRESSION gate: the frame-once invariant still holds after the session
+// was torn down, re-dialed through the transport and re-handshaked to a fresh epoch, so the
+// reconnect cycle cannot have poisoned the fan-out into a per-subscriber allocation. The rebuild
+// and the backoff timer it arms (intentional CONNECTION-PATH setup) run OUTSIDE the window.
 TEST_CASE("inproc reconnect: the POST-RECONNECT publish loop stays frame-once (per-publish allocs "
           "do not scale with the subscriber count)",
           "[integration][reconnect][inproc]")
 {
     manual_clock::reset();
-    reconnect_options cfg{std::chrono::milliseconds(100), std::chrono::milliseconds(10000), std::nullopt, std::nullopt};
-    harness h(cfg);
-    h.listen();
-    h.driver.start();
-    h.drive();
+    harness h(forever_cfg());
+    h.connect();
     REQUIRE(h.requester->status().is_complete());
-
-    // Reconnect once so the gate runs in a POST-RECONNECT context: the session was
-    // torn down, re-dialed through the transport, and re-handshaked to a fresh epoch.
     h.driver.on_channel_dropped();
     h.advance(std::chrono::milliseconds(10001));
     REQUIRE(h.requester->status().is_complete());
     REQUIRE(h.driver.attempt_count() >= 1);
 
-    // The steady-state hot path the architecture governs is the forwarder's
-    // frame-once → fan-out loop: each publish materializes ONE shared owning buffer and
-    // addref-shares it to every subscriber, so the per-publish heap cost does not scale
-    // with the subscriber count (the inproc bus's per-packet copy is the transport's
-    // allocation, audited separately; the non-allocating sink Policy isolates the
-    // forwarder here). The post-reconnect no-REGRESSION gate is that this frame-once
-    // invariant still holds — the reconnect cycle must not poison the fan-out into a
-    // per-subscriber allocation. The reconnect rebuilds the peer_session + arms the
-    // backoff timer (intentional CONNECTION-PATH setup) OUTSIDE this window. The absolute
-    // per-publish owner allocation is the producer-ownership cost a recycled loan removes later.
-    using forwarder           = plexus::io::message_forwarder<sink_policy>;
     constexpr int K           = 1024;
     const std::string fqn     = "post-reconnect.topic";
     const std::string payload = "post-reconnect-steady-state-payload";
-
-    const auto allocs_per_publish = [&](int subscribers)
-    {
-        sink_executor sx;
-        std::vector<std::unique_ptr<sink_channel>> channels;
-        std::vector<forwarder::peer> peers;
-        plexus::log::null_logger log_sink;
-        forwarder fwd{log_sink};
-        for(int i = 0; i < subscribers; ++i)
-        {
-            channels.push_back(std::make_unique<sink_channel>(sx));
-            peers.push_back(forwarder::peer{*channels.back(), "node-" + std::to_string(i)});
-            REQUIRE(fwd.admission().attach_for_fanout(peers.back(), fqn));
-        }
-        fwd.publisher().publish(fqn, as_bytes(payload)); // warm-up: reach the steady owner-buffer size
-        plexus::testing::reset_alloc_count();
-        const auto before = plexus::testing::alloc_count();
-        for(int i = 0; i < K; ++i)
-            fwd.publisher().publish(fqn, as_bytes(payload));
-        return plexus::testing::alloc_count() - before;
-    };
-
     // frame-once-fan-to-N survives the reconnect cycle: the per-publish allocation count
     // is identical fanning to 2 or to 8 — it does not scale with the subscriber count.
-    REQUIRE(allocs_per_publish(2) == allocs_per_publish(8));
+    REQUIRE(allocs_per_publish(fqn, payload, K, 2) == allocs_per_publish(fqn, payload, K, 8));
 }

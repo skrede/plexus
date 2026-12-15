@@ -82,6 +82,60 @@ std::vector<std::byte> capture_inner(std::string_view fqn, std::size_t body_size
     return framed;
 }
 
+pio::forward_ctx oversize_room_ctx()
+{
+    pio::forward_options opts;
+    opts.splice_slot_bytes = 16u * 1024; // room for the oversized envelope in a pool slot
+    return pio::make_forward_ctx(opts);
+}
+
+// The relay's probe reports the framed ceiling of the narrow leg; an unprobed inproc channel is unlimited.
+void require_frame_ceiling(serial_session &relay, std::size_t ceiling)
+{
+    REQUIRE(relay.status().msg_peer().channel.max_frame_bytes() == ceiling + wire::header_size);
+    plexus::inproc::inproc_bus<> ibus;
+    plexus::inproc::inproc_executor<> iex{ibus};
+    plexus::inproc::inproc_channel<> unprobed{iex};
+    REQUIRE(pio::detail::channel_frame_ceiling(unprobed) == (std::numeric_limits<std::size_t>::max)());
+    REQUIRE(pio::detail::channel_frame_ceiling(relay.status().msg_peer().channel) == ceiling + wire::header_size);
+}
+
+// A relay (the dialer) and a narrow peer over a serial link with a small per-message ceiling, handshaken. The peer
+// resolves the relayed topic so a delivered forwarded frame is observable, and the splice's drop-with-count surfaces
+// as an append-only drop_event row carrying the cause.
+struct narrow_leg
+{
+    session_pair sessions;
+    std::size_t peer_deliveries;
+    std::size_t oversize_drops;
+
+    explicit narrow_leg(std::size_t ceiling)
+            : sessions{"narrow", "relay", pasio::serial_channel_options{.max_payload = ceiling}}
+            , peer_deliveries(0)
+            , oversize_drops(0)
+    {
+        sessions.listener_messages.declare("gated", plexus::topic_qos{});
+        plexus::testing::inspect(sessions.listener).hooks().on_message([this](std::string_view, std::span<const std::byte>) { ++peer_deliveries; });
+        sessions.dialer_messages.egress().on_drop([this](const pio::detail::drop_event &e) { oversize_drops += (e.cause == pio::detail::drop_cause::splice_oversize); });
+        sessions.start();
+        plexus::testing::pump_until(sessions.io, [&] { return sessions.dialer.status().is_complete() && sessions.listener.status().is_complete(); }, k_pump_bound);
+    }
+
+    // The relay serves the topic over the narrow leg, the exact channel a downstream demand would fan onto.
+    void attach_gated()
+    {
+        const bool attached = sessions.dialer_messages.admission().attach_for_fanout(serial_msg_fwd::peer{sessions.dialer.status().msg_peer().channel, "narrow"}, "gated");
+        plexus::testing::pump_until(sessions.io, [&] { return true; }, k_pump_bound);
+        REQUIRE(attached);
+        REQUIRE(sessions.listener_messages.attach(sessions.listener.status().msg_peer(), "gated"));
+    }
+
+    void refan(fwd_splice &sp, std::uint8_t hop, const std::vector<std::byte> &inner)
+    {
+        sp.refan(sessions.dialer_messages, wire::fqn_topic_hash("gated"), id_of(0xB0), hop, inner, /*arrival=*/nullptr, nullptr);
+    }
+};
+
 }
 
 TEST_CASE("envelope gate: an oversized forwarded frame drops-with-count at the splice and leaves the "
@@ -93,79 +147,34 @@ TEST_CASE("envelope gate: an oversized forwarded frame drops-with-count at the s
 
     for(int run = 0; run < k_runs; ++run)
     {
-        pty_pair pty;
-        ::asio::io_context io;
-        plexus::log::null_logger sink;
-        serial_msg_fwd relay_messages{sink};
-        serial_msg_fwd peer_messages{sink};
-        serial_rpc_fwd relay_procedures{io, k_long_timeout, sink};
-        serial_rpc_fwd peer_procedures{io, k_long_timeout, sink};
-
-        const pasio::serial_channel_options limited{.max_payload = k_ceiling};
-        pio::peer_context<pasio::serial_policy> relay_ctx;
-        pio::peer_context<pasio::serial_policy> peer_ctx;
-        relay_ctx.channel   = adopt_channel(io, pty.take_master(), limited);
-        relay_ctx.node_name = "narrow";
-        peer_ctx.channel    = adopt_channel(io, pty.take_slave(), limited);
-        peer_ctx.node_name  = "relay";
-        serial_session relay{relay_ctx, io, make_cfg(0x01), k_long_timeout, relay_messages, relay_procedures, /*is_inbound_bootstrap=*/false, sink};
-        serial_session peer{peer_ctx, io, make_cfg(0x02), k_long_timeout, peer_messages, peer_procedures, /*is_inbound_bootstrap=*/true, sink};
-
-        // The narrow peer resolves the relayed topic so a delivered forwarded frame is observable.
-        peer_messages.declare("gated", plexus::topic_qos{});
-        std::size_t peer_deliveries = 0;
-        plexus::testing::inspect(peer).hooks().on_message([&](std::string_view, std::span<const std::byte>) { ++peer_deliveries; });
-
-        // The splice's drop-with-count surfaces as an append-only drop_event row carrying the cause.
-        std::size_t oversize_drops = 0;
-        relay_messages.egress().on_drop([&](const pio::detail::drop_event &e) { oversize_drops += (e.cause == pio::detail::drop_cause::splice_oversize); });
-
-        relay.start();
-        peer.start();
-        plexus::testing::pump_until(io, [&] { return relay.status().is_complete() && peer.status().is_complete(); }, k_pump_bound);
+        narrow_leg leg{k_ceiling};
+        serial_session &relay = leg.sessions.dialer;
+        serial_session &peer  = leg.sessions.listener;
         REQUIRE(relay.status().is_complete());
         REQUIRE(peer.status().is_complete());
-
-        // The relay serves the topic over the narrow leg (the exact channel a downstream demand would
-        // fan onto). The probe reports the framed ceiling; an unprobed inproc channel is unlimited.
-        REQUIRE(relay.status().msg_peer().channel.max_frame_bytes() == k_ceiling + wire::header_size);
-        plexus::inproc::inproc_bus<> ibus;
-        plexus::inproc::inproc_executor<> iex{ibus};
-        plexus::inproc::inproc_channel<> unprobed{iex};
-        REQUIRE(pio::detail::channel_frame_ceiling(unprobed) == (std::numeric_limits<std::size_t>::max)());
-        REQUIRE(pio::detail::channel_frame_ceiling(relay.status().msg_peer().channel) == k_ceiling + wire::header_size);
-
-        const bool attached = relay_messages.admission().attach_for_fanout(serial_msg_fwd::peer{relay.status().msg_peer().channel, "narrow"}, "gated");
-        plexus::testing::pump_until(io, [&] { return true; }, k_pump_bound);
-        REQUIRE(attached);
-        REQUIRE(peer_messages.attach(peer.status().msg_peer(), "gated"));
-
-        pio::forward_options opts;
-        opts.splice_slot_bytes = 16u * 1024; // room for the oversized envelope in a pool slot
-        fwd_splice sp{pio::make_forward_ctx(opts)};
-        const auto hash   = wire::fqn_topic_hash("gated");
-        const auto origin = id_of(0xB0);
+        require_frame_ceiling(relay, k_ceiling);
+        leg.attach_gated();
+        fwd_splice sp{oversize_room_ctx()};
 
         // An OVERSIZED forwarded frame toward the narrow leg: gated at the splice, never sent.
         const auto big_inner = capture_inner("gated", 6u * 1024);
         REQUIRE(big_inner.size() > k_ceiling);
-        sp.refan(relay_messages, hash, origin, /*hop=*/1, big_inner, /*arrival=*/nullptr, nullptr);
+        leg.refan(sp, /*hop=*/1, big_inner);
         REQUIRE(sp.exhaustion_drops() == 0u);
-        plexus::testing::pump_until(io, [&] { return oversize_drops > 0; }, k_pump_bound);
+        plexus::testing::pump_until(leg.sessions.io, [&] { return leg.oversize_drops > 0; }, k_pump_bound);
 
-        REQUIRE(oversize_drops == 1u);  // drop-with-count at the splice
-        REQUIRE(peer_deliveries == 0u); // the oversized frame never crossed
-        REQUIRE(peer.status().is_complete());    // and the narrow session was NOT torn down
+        REQUIRE(leg.oversize_drops == 1u);    // drop-with-count at the splice
+        REQUIRE(leg.peer_deliveries == 0u);   // the oversized frame never crossed
+        REQUIRE(peer.status().is_complete()); // and the narrow session was NOT torn down
 
-        // A fitting frame on the SAME leg transits and delivers — the drop above was size-selective
-        // over a live wire, not a dead one.
+        // A fitting frame on the SAME leg transits and delivers: the drop above was size-selective over a live wire.
         const auto small_inner = capture_inner("gated", 16);
-        sp.refan(relay_messages, hash, origin, /*hop=*/2, small_inner, /*arrival=*/nullptr, nullptr);
-        plexus::testing::pump_until(io, [&] { return peer_deliveries > 0; }, k_pump_bound);
+        leg.refan(sp, /*hop=*/2, small_inner);
+        plexus::testing::pump_until(leg.sessions.io, [&] { return leg.peer_deliveries > 0; }, k_pump_bound);
 
-        REQUIRE(peer_deliveries == 1u);
+        REQUIRE(leg.peer_deliveries == 1u);
         REQUIRE(peer.status().is_complete());
-        REQUIRE(oversize_drops == 1u); // the fitting frame added no new drop
+        REQUIRE(leg.oversize_drops == 1u); // the fitting frame added no new drop
     }
 }
 
@@ -183,32 +192,30 @@ std::vector<std::byte> make_payload(std::size_t n)
 
 constexpr ms k_udp_pump_bound{15000};
 
-}
+using udp_arq = plexus::datagram::detail::udp_arq_options;
 
-TEST_CASE("envelope gate: a multi-fragment UDP message reassembles on the wide inbound leg and refragments "
-          "onto a narrower outbound leg, byte-for-byte at the consumer",
-          "[integration][forward][envelope][udp][refragment]")
+// An origin dialing a relay's wide inbound leg and the relay's narrower outbound leg dialing a consumer, on one
+// io_context. The relay reassembles a whole inbound message and re-sends it on the outbound leg.
+struct refragment_line
 {
-    constexpr int k_runs             = 3;
-    constexpr std::size_t budget_in  = 8192; // wide inbound fragment budget
-    constexpr std::size_t budget_out = 1200; // narrower outbound budget: forces refragmentation
-    constexpr std::size_t payload_sz = 32u * 1024;
+    ::asio::io_context io;
+    pasio::udp_transport consumer;
+    pasio::udp_transport relay_out;
+    pasio::udp_transport relay_in;
+    pasio::udp_transport origin;
+    std::unique_ptr<pasio::udp_channel> consumer_ch, relay_out_ch, relay_in_ch, origin_ch;
+    std::vector<std::byte> delivered;
 
-    const pasio::udp_transport::arq_type::schedule fast_hs{ms{20}, ms{40}, ms{80}};
-    const auto arq = plexus::datagram::detail::udp_arq_options{.window = 1024, .initial_rto = ms{20}, .min_rto = ms{10}, .max_rto = ms{160}, .max_retransmit = 40};
-
-    int proven = 0;
-    for(int run = 0; run < k_runs; ++run)
+    refragment_line(std::size_t budget_in, std::size_t budget_out, const pasio::udp_transport::arq_type::schedule &fast_hs, const udp_arq &arq)
+            : consumer{io, budget_out, pasio::udp_transport::arq_type::default_ladder, arq}
+            , relay_out{io, budget_out, fast_hs, arq}
+            , relay_in{io, budget_in, pasio::udp_transport::arq_type::default_ladder, arq}
+            , origin{io, budget_in, fast_hs, arq}
     {
-        ::asio::io_context io;
-        pasio::udp_transport consumer{io, budget_out, pasio::udp_transport::arq_type::default_ladder, arq};
-        pasio::udp_transport relay_out{io, budget_out, fast_hs, arq};
-        pasio::udp_transport relay_in{io, budget_in, pasio::udp_transport::arq_type::default_ladder, arq};
-        pasio::udp_transport origin{io, budget_in, fast_hs, arq};
+    }
 
-        std::unique_ptr<pasio::udp_channel> consumer_ch, relay_out_ch, relay_in_ch, origin_ch;
-        std::vector<std::byte> delivered;
-
+    void listen()
+    {
         consumer.on_accepted(
                 [&](std::unique_ptr<pasio::udp_channel> ch)
                 {
@@ -217,8 +224,6 @@ TEST_CASE("envelope gate: a multi-fragment UDP message reassembles on the wide i
                 });
         consumer.listen({"udp", "127.0.0.1:0"});
         plexus::testing::pump_until(io, [&] { return consumer.port() != 0; }, k_udp_pump_bound);
-
-        // The relay reassembles a whole inbound message and re-sends it on the narrower outbound leg.
         relay_in.on_accepted(
                 [&](std::unique_ptr<pasio::udp_channel> ch)
                 {
@@ -232,23 +237,49 @@ TEST_CASE("envelope gate: a multi-fragment UDP message reassembles on the wide i
                 });
         relay_in.listen({"udp", "127.0.0.1:0"});
         plexus::testing::pump_until(io, [&] { return relay_in.port() != 0; }, k_udp_pump_bound);
+    }
 
+    void dial()
+    {
         relay_out.on_dialed([&](std::unique_ptr<pasio::udp_channel> ch, const pio::endpoint &) { relay_out_ch = std::move(ch); });
         relay_out.dial({"udpr", "127.0.0.1:" + std::to_string(consumer.port())});
         origin.on_dialed([&](std::unique_ptr<pasio::udp_channel> ch, const pio::endpoint &) { origin_ch = std::move(ch); });
         origin.dial({"udpr", "127.0.0.1:" + std::to_string(relay_in.port())});
         plexus::testing::pump_until(io, [&] { return relay_out_ch && origin_ch && relay_in_ch; }, k_udp_pump_bound);
-        REQUIRE(relay_out_ch != nullptr);
-        REQUIRE(origin_ch != nullptr);
+    }
+};
+
+}
+
+TEST_CASE("envelope gate: a multi-fragment UDP message reassembles on the wide inbound leg and refragments "
+          "onto a narrower outbound leg, byte-for-byte at the consumer",
+          "[integration][forward][envelope][udp][refragment]")
+{
+    constexpr int k_runs             = 3;
+    constexpr std::size_t budget_in  = 8192; // wide inbound fragment budget
+    constexpr std::size_t budget_out = 1200; // narrower outbound budget: forces refragmentation
+    constexpr std::size_t payload_sz = 32u * 1024;
+
+    const pasio::udp_transport::arq_type::schedule fast_hs{ms{20}, ms{40}, ms{80}};
+    const auto arq = udp_arq{.window = 1024, .initial_rto = ms{20}, .min_rto = ms{10}, .max_rto = ms{160}, .max_retransmit = 40};
+
+    int proven = 0;
+    for(int run = 0; run < k_runs; ++run)
+    {
+        refragment_line line{budget_in, budget_out, fast_hs, arq};
+        line.listen();
+        line.dial();
+        REQUIRE(line.relay_out_ch != nullptr);
+        REQUIRE(line.origin_ch != nullptr);
 
         const auto payload = make_payload(payload_sz);
         REQUIRE(payload.size() > budget_in);  // genuinely multi-fragment inbound
         REQUIRE(payload.size() > budget_out); // genuinely multi-fragment (refragmented) outbound
-        origin_ch->send(payload);
+        line.origin_ch->send(payload);
 
-        plexus::testing::pump_until(io, [&] { return !delivered.empty(); }, k_udp_pump_bound);
-        REQUIRE(delivered.size() == payload.size());
-        REQUIRE(std::equal(delivered.begin(), delivered.end(), payload.begin())); // byte-for-byte through the relay
+        plexus::testing::pump_until(line.io, [&] { return !line.delivered.empty(); }, k_udp_pump_bound);
+        REQUIRE(line.delivered.size() == payload.size());
+        REQUIRE(std::equal(line.delivered.begin(), line.delivered.end(), payload.begin())); // byte-for-byte through the relay
         ++proven;
     }
     REQUIRE(proven == k_runs);

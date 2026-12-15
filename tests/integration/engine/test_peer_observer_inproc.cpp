@@ -1,16 +1,7 @@
-// The deterministic peer-observer behavior oracle on
-// the manual virtual clock. A recording observer (shared header) is registered on a real
-// routing_engine and the full lifecycle + readiness matrix is forced over the inproc backend,
-// looped where behavioral with the established proven == k_iterations idiom. Every edge is POSTED
-// on the executor, so each assertion is made AFTER a drain. The suite forces the
-// named failure modes: connected-vs-reconnected discrimination across a drop+redial,
-// disconnected only on an established drop, dead on driver surrender, rejected with
-// the real refusal reason, the first-publish-loss-free subscribe->ready->publish
-// path over the REAL loop (no faked two-sided attaches), double-fire prevention
-// across reconnect (ready == 2 over two cycles), the premature-ready window
-// (ready held until the resurrected acks drain), the zero-subscribe immediate ready,
-// the accepted-peer edge subset (no reconnect/dead), posted re-entrant delivery, and
-// the forged-frame counter-underflow guard. The harness mirrors the drop-seam oracle.
+// The deterministic peer-observer behavior oracle on the manual virtual clock. A recording
+// observer is registered on a real routing_engine and the full lifecycle + readiness matrix is
+// forced over the inproc backend, looped where behavioral. Every edge is POSTED on the executor,
+// so each assertion is made AFTER a drain.
 
 #include "recording_observer.h"
 
@@ -188,6 +179,102 @@ struct two_node
         manual_clock::advance(d);
         drive();
     }
+
+    void reach_b()
+    {
+        a.note_peer(id_b, ep_b);
+        a.links().reach_peer(id_b);
+        drive();
+    }
+
+    // A REAL transport drop: B closes its accepted end, so A observes on_error.
+    void drop_from_b()
+    {
+        b.sessions().directory().session_for(id_a)->tear_down();
+        drive();
+    }
+};
+
+// Node A, bounded to a surrender limit, reaching a peer B it will lose and a co-resident live peer C.
+struct surrender_net
+{
+    inproc_bus<manual_clock> bus;
+    inproc_executor<manual_clock> ex;
+    transport_t transport_a;
+    transport_t transport_b;
+    transport_t transport_c;
+    plexus::log::null_logger sink;
+
+    engine a;
+    engine b;
+    engine c;
+
+    plexus::node_id id_b;
+    plexus::node_id id_c;
+
+    explicit surrender_net(std::uint32_t max_attempts)
+            : ex{bus}
+            , transport_a{ex, bus}
+            , transport_b{ex, bus}
+            , transport_c{ex, bus}
+            , a(transport_a, ex, make_cfg(0xA1), k_long_timeout, bounded_cfg(max_attempts), k_seed, sink, false)
+            , b(transport_b, ex, make_cfg(0xB2), k_long_timeout, forever_cfg(), k_seed, sink, false)
+            , c(transport_c, ex, make_cfg(0xC3), k_long_timeout, forever_cfg(), k_seed, sink, false)
+            , id_b{make_id(0xB2)}
+            , id_c{make_id(0xC3)}
+    {
+    }
+
+    void reach_both()
+    {
+        a.links().listen({"inproc", "node-a"});
+        b.links().listen({"inproc", "node-b"});
+        c.links().listen({"inproc", "node-c"});
+        a.note_peer(id_b, {"inproc", "node-b"});
+        a.note_peer(id_c, {"inproc", "node-c"});
+        a.links().reach_peer(id_b);
+        a.links().reach_peer(id_c);
+        ex.drain();
+    }
+};
+
+// On connected it issues a fresh demand subscribe back through the engine.
+struct reentrant_observer final : public plexus::io::observer
+{
+    engine &eng;
+    int connected;
+    plexus::node_id target;
+
+    reentrant_observer(engine &owner, const plexus::node_id &peer)
+            : eng(owner)
+            , connected(0)
+            , target(peer)
+    {
+    }
+
+    void on_peer_connected(const plexus::node_id &, std::string_view, peer_kind) override
+    {
+        ++connected;
+        eng.subscribe(target, "late-topic"); // nested engine call from a callback
+    }
+};
+
+struct self_removing_observer final : public plexus::io::observer
+{
+    engine &eng;
+    int connected;
+
+    explicit self_removing_observer(engine &owner)
+            : eng(owner)
+            , connected(0)
+    {
+    }
+
+    void on_peer_connected(const plexus::node_id &, std::string_view, peer_kind) override
+    {
+        ++connected;
+        eng.observation().fanout().remove(*this); // mutate m_observers mid-turn
+    }
 };
 
 }
@@ -204,10 +291,7 @@ TEST_CASE("inproc observer: connected fires once and ready fires immediately for
         two_node net;
         recording_observer rec;
         net.a.observation().fanout().add(rec);
-
-        net.a.note_peer(net.id_b, net.ep_b);
-        net.a.links().reach_peer(net.id_b);
-        net.drive();
+        net.reach_b();
 
         const auto &c = rec.for_peer(net.id_b);
         REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
@@ -233,18 +317,13 @@ TEST_CASE("inproc observer: a drop+redial fires reconnected (NOT a second connec
         two_node net;
         recording_observer rec;
         net.a.observation().fanout().add(rec);
-
-        net.a.note_peer(net.id_b, net.ep_b);
-        net.a.links().reach_peer(net.id_b);
-        net.drive();
+        net.reach_b();
         REQUIRE(rec.for_peer(net.id_b).connected == 1);
         REQUIRE(rec.for_peer(net.id_b).disconnected == 0);
 
-        // A REAL transport drop: close B's accepted end so A observes on_error. The
-        // dialer's disconnected fires when the redial tears down the dead session, so
+        // The dialer's disconnected fires when the redial tears down the dead session, so
         // it lands after the backoff fires (below), not on the bare drop.
-        net.b.sessions().directory().session_for(net.id_a)->tear_down();
-        net.drive();
+        net.drop_from_b();
 
         // Drive the backoff: A tears down the dead session (disconnected) then re-dials
         // and re-handshakes; reconnected fires, NOT a second connected (the
@@ -270,50 +349,29 @@ TEST_CASE("inproc observer: dead fires once when the driver surrenders, and the 
     for(int iter = 0; iter < k_iterations; ++iter)
     {
         manual_clock::reset();
-
-        inproc_bus<manual_clock> bus;
-        inproc_executor<manual_clock> ex{bus};
-        transport_t transport_a{ex, bus};
-        transport_t transport_b{ex, bus};
-        transport_t transport_c{ex, bus};
-
-        plexus::log::null_logger sink;
-        engine a(transport_a, ex, make_cfg(0xA1), k_long_timeout, bounded_cfg(k_max_attempts), k_seed, sink, false);
-        engine b(transport_b, ex, make_cfg(0xB2), k_long_timeout, forever_cfg(), k_seed, sink, false);
-        engine c(transport_c, ex, make_cfg(0xC3), k_long_timeout, forever_cfg(), k_seed, sink, false);
+        surrender_net net(k_max_attempts);
         recording_observer rec;
-        a.observation().fanout().add(rec);
-
-        const auto id_b = make_id(0xB2);
-        const auto id_c = make_id(0xC3);
-        a.links().listen({"inproc", "node-a"});
-        b.links().listen({"inproc", "node-b"});
-        c.links().listen({"inproc", "node-c"});
-
-        a.note_peer(id_b, {"inproc", "node-b"});
-        a.note_peer(id_c, {"inproc", "node-c"});
-        a.links().reach_peer(id_b);
-        a.links().reach_peer(id_c);
-        ex.drain();
-        REQUIRE(a.sessions().directory().is_connected(id_b));
-        REQUIRE(a.sessions().directory().is_connected(id_c));
+        net.a.observation().fanout().add(rec);
+        net.reach_both();
+        REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
+        REQUIRE(net.a.sessions().directory().is_connected(net.id_c));
 
         // A completed re-dial resets the attempt counter, so b stops listening before the one real drop.
-        transport_b.close();
-        b.sessions().directory().session_for(make_id(0xA1))->tear_down();
-        ex.drain();
+        net.transport_b.close();
+        net.b.sessions().directory().session_for(make_id(0xA1))->tear_down();
+        net.ex.drain();
         for(std::uint32_t n = 1; n < k_max_attempts; ++n)
         {
             manual_clock::advance(k_ceiling);
-            ex.drain();
+            net.ex.drain();
         }
-        ex.drain(); // flush the posted dead edge
+        net.ex.drain(); // flush the posted dead edge
 
-        REQUIRE(a.sessions().directory().is_dead(id_b));
-        REQUIRE(rec.for_peer(id_b).dead == 1);
-        REQUIRE(rec.for_peer(id_b).last_kind == peer_kind::dialed);
-        REQUIRE(rec.for_peer(id_c).dead == 0); // the live peer never died
-        REQUIRE(a.sessions().directory().is_connected(id_c));
+        REQUIRE(net.a.sessions().directory().is_dead(net.id_b));
+        REQUIRE(rec.for_peer(net.id_b).dead == 1);
+        REQUIRE(rec.for_peer(net.id_b).last_kind == peer_kind::dialed);
+        REQUIRE(rec.for_peer(net.id_c).dead == 0); // the live peer never died
+        REQUIRE(net.a.sessions().directory().is_connected(net.id_c));
         ++proven;
     }
     REQUIRE(proven == k_iterations);
@@ -333,10 +391,7 @@ TEST_CASE("inproc observer: rejected fires once carrying the real refusal reason
         two_node net(forever_cfg(), /*a_compatible=*/2);
         recording_observer rec;
         net.a.observation().fanout().add(rec);
-
-        net.a.note_peer(net.id_b, net.ep_b);
-        net.a.links().reach_peer(net.id_b);
-        net.drive();
+        net.reach_b();
 
         const auto &c = rec.for_peer(net.id_b);
         REQUIRE(c.rejected == 1);
@@ -410,8 +465,7 @@ TEST_CASE("inproc observer: ready fires EXACTLY once per cycle across a reconnec
 
         // Drop + redial: the fresh incarnation re-arms the latch, resurrects the
         // subscribe through the counted path, and fires ready a SECOND time once acked.
-        net.b.sessions().directory().session_for(net.id_a)->tear_down();
-        net.drive();
+        net.drop_from_b();
         net.advance(k_ceiling);
         REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
 
@@ -423,6 +477,9 @@ TEST_CASE("inproc observer: ready fires EXACTLY once per cycle across a reconnec
     REQUIRE(proven == k_iterations);
 }
 
+// Connect first (zero-subscribe ready fires once), THEN subscribe N>1 topics on the live session
+// so each is attached and remembered (a late subscribe after ready bumps the counter without
+// re-arming the latch). The remembered demand is what the reconnect resurrection replays.
 TEST_CASE("inproc observer: premature-ready window - ready stays 1 while the resurrected "
           "subscribes are outstanding, becomes 2 only after the acks drain",
           "[integration][observer][inproc]")
@@ -435,14 +492,7 @@ TEST_CASE("inproc observer: premature-ready window - ready stays 1 while the res
         two_node net;
         recording_observer rec;
         net.a.observation().fanout().add(rec);
-
-        // Connect first (zero-subscribe ready fires once), THEN subscribe N>1 topics
-        // on the live session so each is attached and remembered (a late subscribe
-        // after ready bumps the counter without re-arming the latch). The remembered
-        // demand is what the reconnect resurrection replays.
-        net.a.note_peer(net.id_b, net.ep_b);
-        net.a.links().reach_peer(net.id_b);
-        net.drive();
+        net.reach_b();
         REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
         REQUIRE(rec.for_peer(net.id_b).ready == 1); // cycle 1: zero-subscribe ready
         net.a.subscribe(net.id_b, "topic-1");
@@ -455,16 +505,14 @@ TEST_CASE("inproc observer: premature-ready window - ready stays 1 while the res
         // handshake completes runs on_complete -> resubscribe_all (counter now N) ->
         // maybe_fire_ready (held back, count N > 0), but NOT yet the resurrected
         // subscribe_responses (still in flight). The cycle-2 ready cannot have fired.
-        net.b.sessions().directory().session_for(net.id_a)->tear_down();
-        net.drive();
+        net.drop_from_b();
         manual_clock::advance(k_ceiling);
         while(net.ex.step() && !net.a.sessions().directory().is_connected(net.id_b))
             ;
         REQUIRE(net.a.sessions().directory().is_connected(net.id_b)); // reconnect handshake complete
         REQUIRE(rec.for_peer(net.id_b).ready == 1);                   // STILL 1 — held during the resurrection window
 
-        // Drain the resurrected subscribe_responses: now the count reaches 0 and the
-        // second-cycle ready fires.
+        // Drain the resurrected subscribe_responses: the count reaches 0 and cycle-2 ready fires.
         net.drive();
         REQUIRE(rec.for_peer(net.id_b).ready == 2);
         ++proven;
@@ -484,10 +532,7 @@ TEST_CASE("inproc observer: an accepted (inbound) peer fires connected/disconnec
         two_node net;
         recording_observer rec;
         net.b.observation().fanout().add(rec); // observe the ACCEPTING node's inbound slot
-
-        net.a.note_peer(net.id_b, net.ep_b);
-        net.a.links().reach_peer(net.id_b);
-        net.drive();
+        net.reach_b();
         const auto inbound = net.id_a;
         {
             const auto &c = rec.for_peer(inbound);
@@ -509,34 +554,13 @@ TEST_CASE("inproc observer: an accepted (inbound) peer fires connected/disconnec
     REQUIRE(proven == k_iterations);
 }
 
+// Delivery is posted, so the nested call cannot re-enter the fire-site synchronously; it takes
+// effect on a later drained turn. The case is also the ASan-critical posted-edge path (the suite
+// runs under asan/ubsan).
 TEST_CASE("inproc observer: calling engine.subscribe from inside an observer callback is "
           "posted-safe (no re-entrancy crash)",
           "[integration][observer][inproc]")
 {
-    // A re-entrant observer: on connected it issues a fresh demand subscribe back
-    // through the engine. Delivery is posted, so the nested call cannot re-enter the
-    // fire-site synchronously; it takes effect on a later drained turn. The case is
-    // also the ASan-critical posted-edge path (the suite runs under asan/ubsan).
-    struct reentrant_observer final : public plexus::io::observer
-    {
-        engine &eng;
-        int connected;
-        plexus::node_id target;
-
-        reentrant_observer(engine &owner, const plexus::node_id &peer)
-                : eng(owner)
-                , connected(0)
-                , target(peer)
-        {
-        }
-
-        void on_peer_connected(const plexus::node_id &, std::string_view, peer_kind) override
-        {
-            ++connected;
-            eng.subscribe(target, "late-topic"); // nested engine call from a callback
-        }
-    };
-
     constexpr int k_iterations = 100;
     int proven                 = 0;
     for(int iter = 0; iter < k_iterations; ++iter)
@@ -545,10 +569,7 @@ TEST_CASE("inproc observer: calling engine.subscribe from inside an observer cal
         two_node net;
         reentrant_observer obs{net.a, net.id_b};
         net.a.observation().fanout().add(obs);
-
-        net.a.note_peer(net.id_b, net.ep_b);
-        net.a.links().reach_peer(net.id_b);
-        net.drive(); // the nested subscribe runs on a later turn — no crash
+        net.reach_b(); // the nested subscribe runs on a later turn — no crash
 
         REQUIRE(obs.connected == 1);
         REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
@@ -557,33 +578,15 @@ TEST_CASE("inproc observer: calling engine.subscribe from inside an observer cal
     REQUIRE(proven == k_iterations);
 }
 
+// The fan-out iterates a snapshot, so an observer that removes itself from within its own
+// callback cannot invalidate the in-flight iteration, and a co-registered observer in the same
+// turn still receives its edge. The suite runs under asan/ubsan, which turns a mid-loop vector
+// mutation into a hard failure, so this case is the structural proof that the fan-out's add and
+// remove are callback-safe.
 TEST_CASE("inproc observer: (un)registering an observer from inside a lifecycle callback does not "
           "corrupt the posted fan-out",
           "[integration][observer][inproc]")
 {
-    // The fan-out iterates a snapshot, so an observer that removes itself from within
-    // its own callback cannot invalidate the in-flight iteration, and a co-registered
-    // observer in the same turn still receives its edge. The suite runs under
-    // asan/ubsan, which turns a mid-loop vector mutation into a hard failure — so this
-    // case is the structural proof that the fan-out's add and remove are callback-safe.
-    struct self_removing_observer final : public plexus::io::observer
-    {
-        engine &eng;
-        int connected;
-
-        explicit self_removing_observer(engine &owner)
-                : eng(owner)
-                , connected(0)
-        {
-        }
-
-        void on_peer_connected(const plexus::node_id &, std::string_view, peer_kind) override
-        {
-            ++connected;
-            eng.observation().fanout().remove(*this); // mutate m_observers mid-turn
-        }
-    };
-
     constexpr int k_iterations = 100;
     int proven                 = 0;
     for(int iter = 0; iter < k_iterations; ++iter)
@@ -594,10 +597,7 @@ TEST_CASE("inproc observer: (un)registering an observer from inside a lifecycle 
         recording_observer second;
         net.a.observation().fanout().add(first);  // unregisters itself on connected
         net.a.observation().fanout().add(second); // the co-observer must still receive its edge
-
-        net.a.note_peer(net.id_b, net.ep_b);
-        net.a.links().reach_peer(net.id_b);
-        net.drive();
+        net.reach_b();
 
         REQUIRE(first.connected == 1); // fired once, then unregistered
         REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
@@ -607,6 +607,10 @@ TEST_CASE("inproc observer: (un)registering an observer from inside a lifecycle 
     REQUIRE(proven == k_iterations);
 }
 
+// After the forged ack the session is intact and a later legitimate subscribe still completes
+// its ack cycle cleanly (ready already latched this cycle, so no new ready edge fires there). A
+// second connection cycle then proves ready is reachable again (count 2), impossible had the
+// counter wrapped.
 TEST_CASE("inproc observer: a forged subscribe_response with no outstanding match is "
           "warned-and-dropped; the counter is not corrupted and a later legit subscribe still "
           "reaches ready",
@@ -620,10 +624,7 @@ TEST_CASE("inproc observer: a forged subscribe_response with no outstanding matc
         two_node net;
         recording_observer rec;
         net.a.observation().fanout().add(rec);
-
-        net.a.note_peer(net.id_b, net.ep_b);
-        net.a.links().reach_peer(net.id_b);
-        net.drive();
+        net.reach_b();
         REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
         REQUIRE(rec.for_peer(net.id_b).ready == 1); // zero-subscribe ready fired
 
@@ -635,19 +636,12 @@ TEST_CASE("inproc observer: a forged subscribe_response with no outstanding matc
         a_session->intake().receive(forged);
         net.drive();
 
-        // The session is intact and a later legitimate subscribe still reaches ready —
-        // the counter was not corrupted. (ready already latched this cycle, so no new
-        // ready edge fires; the proof is that the legit subscribe completes its ack
-        // cycle cleanly and the session stays connected.)
         REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
         net.a.subscribe(net.id_b, "post-forge-topic");
         net.drive();
         REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
 
-        // A second connection cycle proves ready is reachable again: drop+redial and
-        // assert ready re-fires (count 2) — impossible if the counter had wrapped.
-        net.b.sessions().directory().session_for(net.id_a)->tear_down();
-        net.drive();
+        net.drop_from_b();
         net.advance(k_ceiling);
         REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
         REQUIRE(rec.for_peer(net.id_b).ready == 2);
