@@ -29,6 +29,14 @@ public:
     node_object_dispatch(const node_object_dispatch &)            = delete;
     node_object_dispatch &operator=(const node_object_dispatch &) = delete;
 
+    // Installed in the node's constructor turn, before any session is built, so every session delivers through both.
+    template<typename Engine>
+    void install(Engine &engine, log::logger &logger)
+    {
+        engine.sessions().on_message_route([this](std::string_view fqn, std::span<const std::byte> bytes, const io::message_info &info) { deliver(fqn, bytes, info); });
+        engine.sessions().on_object_route([this, &logger](std::string_view fqn, const io::object_carrier &carrier) { deliver(fqn, carrier, logger); });
+    }
+
     void deliver(std::string_view fqn, std::span<const std::byte> bytes, const io::message_info &info)
     {
         subscription_table::dispatch_guard guard{m_subscriptions};

@@ -71,9 +71,9 @@ struct object_entry
 };
 
 // The type-erased outbound-verb seam: a POD of one function pointer per outbound endpoint
-// verb, one for the node's thread check that a handle's own accessors run, and the node ctx
-// they recover. Filled by the node at endpoint construction (endpoint_seam_for); each fn-ptr
-// is a captureless static trampoline forwarding to a private node member. The handles cross
+// verb, one for the node's thread check that a handle's own accessors run, and the ctx they
+// recover. Filled by the node at endpoint construction (endpoint_seam_for); each fn-ptr is a
+// captureless static trampoline forwarding to the node's endpoint-seam owner. The handles cross
 // exactly one indirect call per outbound verb; the inbound delivery path never touches this
 // seam. ctx is a detail-only void* recovered solely inside the trampolines — it is never a
 // public handle signature.

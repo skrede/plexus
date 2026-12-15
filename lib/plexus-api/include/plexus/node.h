@@ -5,7 +5,6 @@
 #include "plexus/node_id.h"
 #include "plexus/node_fwd.h"
 #include "plexus/recorder.h"
-#include "plexus/topic_qos.h"
 #include "plexus/peer_status.h"
 #include "plexus/node_options.h"
 #include "plexus/relay_posture.h"
@@ -16,63 +15,42 @@
 
 #include "plexus/io/endpoint.h"
 #include "plexus/io/observer.h"
-#include "plexus/io/node_name.h"
 #include "plexus/io/null_logger.h"
-#include "plexus/io/message_info.h"
 #include "plexus/io/endpoint_seam.h"
-#include "plexus/io/route_options.h"
-#include "plexus/io/object_carrier.h"
 #include "plexus/io/routing_engine.h"
-#include "plexus/io/subscriber_qos.h"
-#include "plexus/io/upgrade_channel.h"
-#include "plexus/io/observation_events.h"
-#include "plexus/io/same_host_geometry.h"
-#include "plexus/io/transport_selector.h"
 #include "plexus/io/null_peer_report_emitter.h"
-#include "plexus/io/polymorphic_byte_channel.h"
 
 #include "plexus/log/logger.h"
 
 #include "plexus/discovery/discovery.h"
-#include "plexus/discovery/contact_card.h"
 
 #include "plexus/graph/topic_record.h"
 #include "plexus/graph/participant_record.h"
 
 #include "plexus/match/key_pattern.h"
 
-#include "plexus/wire/topic_hash.h"
-
 #include "plexus/detail/compat.h"
-#include "plexus/detail/node_rpc.h"
 #include "plexus/detail/graph_sweep.h"
 #include "plexus/detail/node_traits.h"
-#include "plexus/detail/address_parse.h"
-#include "plexus/detail/node_identity.h"
 #include "plexus/detail/node_security.h"
-#include "plexus/detail/affinity_check.h"
 #include "plexus/detail/inspection_key.h"
 #include "plexus/detail/local_presence.h"
 #include "plexus/detail/node_internals.h"
 #include "plexus/detail/node_same_host.h"
 #include "plexus/detail/function_traits.h"
-#include "plexus/detail/call_origination.h"
 #include "plexus/detail/discovery_binding.h"
 #include "plexus/detail/peer_status_sweep.h"
 #include "plexus/detail/node_relay_posture.h"
 #include "plexus/detail/node_self_delivery.h"
 #include "plexus/detail/node_subscriptions.h"
 #include "plexus/detail/node_close_sequence.h"
-#include "plexus/detail/node_upgrade_wiring.h"
+#include "plexus/detail/node_endpoint_seams.h"
 #include "plexus/detail/node_object_dispatch.h"
-#include "plexus/detail/node_options_resolve.h"
 
 #include <span>
 #include <tuple>
-#include <chrono>
 #include <string>
 #include <cstddef>
-#include <cstdint>
 #include <utility>
 #include <optional>
 #include <string_view>
@@ -122,60 +100,16 @@ public:
     using transport_tuple = std::tuple<Transports...>;
 
     // The node_id is taken verbatim: plexus compares the identity, never mints or interprets it.
-    basic_node(executor_type executor, discovery::discovery &disc, const plexus::node_id &id, Transports &...transports, const node_options &opts)
-            : m_id(id)
-            , m_executor(executor)
-            , m_logger(detail::resolve_logger(opts, m_default_logger))
-            , m_relay_posture()
-            , m_service_name(opts.name.empty() ? io::node_name_of(id) : opts.name)
-            , m_max_message_bytes(opts.max_message_bytes)
-            , m_wire_crypto_position(opts.wire.position)
-            , m_close_sequence(executor)
-            // The leaves are borrowed, never consumed: resolve_hook captures them by reference and engine_leaf reads
-            // them again, so the mux constructor must not move from them.
-            , m_glue(transports..., io::transport_selector{}, detail::resolve_hook(transports...))
-            , m_same_host(detail::engine_leaf(m_glue, transports...))
-            , m_peer_watch(*this, m_discovery)
-            , m_dispatch(m_subscriptions)
-            , m_presence()
-            , m_self_delivery(executor, m_service_name, m_engine, m_same_host, m_id, m_logger, m_close_sequence.ops(), m_dispatch, m_presence, m_subscriptions)
-            , m_security(detail::checked_security<engine_channel, Transports...>(opts))
-            , m_engine(m_same_host.leaf(), executor, detail::make_fsm_cfg(id, opts, m_security.gate()), opts.handshake_timeout, detail::checked_reconnect(opts),
-                       detail::resolved_redial_seed(id, opts), m_logger, opts.dial_eagerly, opts.max_message_bytes, opts.liveliness, opts.routes, opts.report, io::forward_options{},
-                       opts.subscribe_retry)
-            , m_discovery(m_engine, disc, m_subscriptions, m_id, m_service_name, m_logger)
-            , m_rpc(m_engine, executor, m_id)
-    {
-        (detail::apply_dial_timeout(transports, opts.dial_timeout), ...);
-        (detail::apply_handshake_timeout(transports, opts.handshake_timeout), ...);
-        // Set before listen: the routes are installed in the constructor's turn, before any session is built.
-        m_engine.sessions().on_message_route([this](std::string_view fqn, std::span<const std::byte> bytes, const io::message_info &info) { m_dispatch.deliver(fqn, bytes, info); });
-        m_engine.sessions().on_object_route([this](std::string_view fqn, const io::object_carrier &carrier) { m_dispatch.deliver(fqn, carrier, m_logger); });
-        m_engine.observation().fanout().add(m_peer_watch);
-        m_security.install(m_engine, opts);
-        m_discovery.start();
-        m_same_host.install_upgrade_coordinator(m_engine, m_id, opts.report.universe);
-        m_self_delivery.install_loopback();
-        m_engine.observation().capture().set_default(opts.capture.to_rule());
-        m_engine.observation().fanout().post_participant({io::participant_edge::created, m_id});
-    }
+    basic_node(executor_type executor, discovery::discovery &disc, const plexus::node_id &id, Transports &...transports, const node_options &opts);
 
-    basic_node(executor_type executor, discovery::discovery &disc, std::string_view name, Transports &...transports, const node_options &opts)
-            : basic_node(executor, disc, detail::hash_node_id(name), transports..., opts)
-    {
-    }
+    basic_node(executor_type executor, discovery::discovery &disc, std::string_view name, Transports &...transports, const node_options &opts);
 
     basic_node(const basic_node &)            = delete;
     basic_node &operator=(const basic_node &) = delete;
     basic_node(basic_node &&)                 = delete;
     basic_node &operator=(basic_node &&)      = delete;
 
-    ~basic_node()
-    {
-        detail::check_not_delivering(m_subscriptions.dispatching());
-        m_close_sequence.announce_destroyed(m_engine, m_peer_watch, m_id);
-        m_same_host.withdraw_fallback_counting();
-    }
+    ~basic_node();
 
     // Withdraws the node from discovery and closes every session, channel, transport, timer and pending call it holds
     // without arming a redial. on_closed then fires once, posted, after the last of them has completed.
@@ -389,9 +323,7 @@ public:
     }
 
 private:
-    using object_entry = detail::object_entry;
-    using subscription = detail::subscription;
-    using peer_watch   = detail::peer_watch<basic_node, detail::discovery_binding<engine_type>>;
+    using peer_watch = detail::peer_watch<basic_node, detail::discovery_binding<engine_type>>;
 
     static constexpr bool k_has_self_loopback = detail::pack_has_intra_node<policy_type, Transports...>;
 
@@ -400,10 +332,9 @@ private:
     static_assert(!(k_has_self_loopback && k_has_shm_self_carrier), "a node installs at most one self-route carrier (intra-node OR shm self-ring), never both");
     static_assert(detail::shm_member_count<Transports...> <= 1, "a node composes at most one shared-memory member");
 
-    using same_host     = detail::node_same_host<engine_transport, (sizeof...(Transports) > 1)>;
-    using self_delivery = detail::node_self_delivery<policy_type, engine_type, same_host, k_has_self_loopback, k_has_shm_self_carrier>;
-
-    using registration_id = std::uint64_t;
+    using same_host      = detail::node_same_host<engine_transport, (sizeof...(Transports) > 1)>;
+    using self_delivery  = detail::node_self_delivery<policy_type, engine_type, same_host, k_has_self_loopback, k_has_shm_self_carrier>;
+    using endpoint_seams = detail::node_endpoint_seams<policy_type, engine_type, same_host, self_delivery, k_has_shm_self_carrier>;
 
     plexus::node_id m_id;
     executor_type m_executor;
@@ -413,7 +344,6 @@ private:
     log::logger &m_logger;
     detail::node_relay_posture<engine_type> m_relay_posture;
     std::string m_service_name;
-    std::size_t m_max_message_bytes;
     wire_crypto_position m_wire_crypto_position;
     detail::node_close_sequence<policy_type, engine_type> m_close_sequence;
 
@@ -439,119 +369,13 @@ private:
     detail::node_security m_security;
     engine_type m_engine;
     detail::discovery_binding<engine_type> m_discovery;
-    detail::node_rpc<policy_type, engine_type> m_rpc;
+    endpoint_seams m_seams;
 
-    void affine(const char *member) const noexcept
-    {
-        detail::check_affinity<policy_type>(m_executor, member);
-    }
+    void affine(const char *member) const noexcept;
 
-    static basic_node &affine(void *ctx, const char *member) noexcept
-    {
-        basic_node &self = *static_cast<basic_node *>(ctx);
-        self.affine(member);
-        return self;
-    }
-
-    registration_id register_subscriber_seam(std::string_view fqn, const io::subscriber_qos &qos,
-                                             plexus::detail::move_only_function<void(std::span<const std::byte>, const io::message_info &)> cb,
-                                             std::optional<std::uint64_t> type_id = std::nullopt, std::string_view type_name = {}, object_entry obj = {},
-                                             std::optional<io::topic_capture_rule> capture = std::nullopt)
-    {
-        const bool first_for_fqn  = !m_subscriptions.any_for(fqn);
-        const registration_id rid = m_subscriptions.add(subscription{std::string{fqn}, qos, type_id, std::string{type_name}, std::move(cb), std::move(obj)});
-        if(first_for_fqn)
-        {
-            m_self_delivery.attach(fqn, qos, type_id);
-            m_engine.upgrade().coordinator().on_local_subscriber(fqn, true);
-        }
-        if(capture)
-            m_engine.observation().capture().set_topic(wire::fqn_topic_hash(fqn), *capture);
-        m_engine.upgrade().coordinator().set_topic_hint(fqn, qos.dispatch);
-        m_same_host.provision_ring(fqn, subscriber_effective_bytes(qos), std::nullopt);
-        m_engine.awareness().note_local_topic(fqn, type_name, type_id, graph::topic_role::subscriber);
-        m_engine.observation().fanout().post_endpoint(fqn, {io::endpoint_edge::subscriber_registered, wire::fqn_topic_hash(fqn), type_id});
-        m_discovery.for_each_demand_target([&](const plexus::node_id &peer)
-                                           { m_engine.subscribe(peer, fqn, qos, io::locality::any, io::reliability_requirement::any, type_id, type_name); });
-        return rid;
-    }
-
-    void retire_subscriber_seam(registration_id rid)
-    {
-        if(const std::optional<std::string> fqn = m_subscriptions.remove(rid))
-            retire_fqn_demand(*fqn);
-    }
-
-    // Reached only after the fqn's last subscriber is gone, so its one (participant, topic, subscriber) edge drops.
-    void retire_fqn_demand(std::string_view fqn)
-    {
-        m_self_delivery.detach(fqn);
-        m_engine.upgrade().coordinator().on_local_subscriber(fqn, false);
-        m_engine.awareness().forget_local_topic(fqn, graph::topic_role::subscriber);
-        m_engine.observation().fanout().post_endpoint(fqn, {io::endpoint_edge::subscriber_retired, wire::fqn_topic_hash(fqn), std::nullopt});
-        m_discovery.for_each_demand_target([&](const plexus::node_id &peer) { m_engine.unsubscribe(peer, fqn); });
-        // A peer whose session is down is no target, and its remembered demand would replay on its reconnect.
-        m_engine.messages().demand().forget_everywhere(fqn);
-    }
-
-    // The declaration persists for the node's life (stable identity for subscriber correlation);
-    // the handle's lifetime is distinct, so retire_publisher_seam only posts the drop edge.
-    void declare_publisher_seam(std::string_view fqn, const topic_qos &qos, bool emit_source_identity, std::optional<std::uint64_t> type_id = std::nullopt,
-                                std::string_view type_name = {}, std::uint64_t schema_hint = 0, std::optional<io::same_host_geometry> geometry = std::nullopt,
-                                std::optional<io::topic_capture_rule> capture = std::nullopt)
-    {
-        m_engine.messages().declare(fqn, qos, type_id, emit_source_identity, type_name, schema_hint);
-        m_engine.observation().capture().declare_topic(wire::fqn_topic_hash(fqn), capture);
-        m_engine.observation().fanout().post_endpoint(fqn, {io::endpoint_edge::publisher_declared, wire::fqn_topic_hash(fqn), type_id, type_name, schema_hint});
-        const std::size_t effective_bytes = io::effective_max(qos, m_max_message_bytes);
-        m_same_host.provision_ring(fqn, effective_bytes, geometry);
-        m_engine.upgrade().coordinator().set_topic_hint(fqn, qos.dispatch);
-        m_presence.note_publisher(m_engine, fqn, type_name, type_id);
-        if constexpr(k_has_shm_self_carrier)
-            m_self_delivery.sync_carrier(fqn);
-    }
-
-    void retire_publisher_seam(std::string_view fqn)
-    {
-        m_presence.forget_publisher(m_engine, fqn);
-        if constexpr(k_has_shm_self_carrier)
-            m_self_delivery.sync_carrier(fqn);
-        m_engine.observation().fanout().post_endpoint(fqn, {io::endpoint_edge::publisher_dropped, wire::fqn_topic_hash(fqn), std::nullopt});
-    }
-
-    void call_seam(std::string_view fqn, std::span<const std::byte> param, io::on_reply_fn on_reply, std::optional<std::chrono::nanoseconds> deadline)
-    {
-        m_rpc.call(m_discovery, fqn, param, std::move(on_reply), deadline);
-    }
-
-    std::size_t subscriber_effective_bytes(const io::subscriber_qos &qos) const noexcept
-    {
-        return qos.requested_max_message_bytes != 0 ? static_cast<std::size_t>(qos.requested_max_message_bytes) : m_max_message_bytes;
-    }
-
-    // Captureless lambdas (plain function pointers, no allocation) that recover the node through affine(), so the
-    // concrete policy stays inside the seam bodies.
     io::endpoint_seam endpoint_seam_for() noexcept
     {
-        io::endpoint_seam s{};
-        s.ctx               = this;
-        s.declare_publisher = [](void *ctx, std::string_view fqn, const topic_qos &qos, bool emit, std::optional<std::uint64_t> type_id, std::string_view type_name,
-                                 std::uint64_t schema_hint, std::optional<io::same_host_geometry> geometry, std::optional<io::topic_capture_rule> capture)
-        { affine(ctx, "declare_publisher").declare_publisher_seam(fqn, qos, emit, type_id, type_name, schema_hint, geometry, capture); };
-        s.publish        = [](void *ctx, std::string_view fqn, std::span<const std::byte> bytes) { affine(ctx, "publish").m_engine.messages().publisher().publish(fqn, bytes); };
-        s.publish_object = [](void *ctx, std::string_view fqn, const io::object_carrier &carrier, io::encode_thunk encode)
-        { affine(ctx, "publish_object").m_engine.messages().publisher().publish_object(fqn, carrier, [&] { return io::invoke(encode); }); };
-        s.register_subscriber = [](void *ctx, std::string_view fqn, const io::subscriber_qos &qos, io::bytes_cb cb, std::optional<std::uint64_t> type_id, std::string_view type_name,
-                                   const void *native_key, io::object_dispatch dispatch, std::optional<io::topic_capture_rule> capture) -> registration_id
-        { return affine(ctx, "register_subscriber").register_subscriber_seam(fqn, qos, std::move(cb), type_id, type_name, object_entry{native_key, std::move(dispatch)}, capture); };
-        s.retire_subscriber = [](void *ctx, registration_id rid) { affine(ctx, "retire_subscriber").retire_subscriber_seam(rid); };
-        s.retire_publisher  = [](void *ctx, std::string_view fqn) { affine(ctx, "retire_publisher").retire_publisher_seam(fqn); };
-        s.serve_procedure   = [](void *ctx, std::string_view fqn, io::handler_fn handler) { affine(ctx, "serve_procedure").m_rpc.serve(fqn, std::move(handler)); };
-        s.retire_procedure  = [](void *ctx, std::string_view fqn) { affine(ctx, "retire_procedure").m_rpc.retire(fqn); };
-        s.call              = [](void *ctx, std::string_view fqn, std::span<const std::byte> param, io::on_reply_fn on_reply, std::optional<std::chrono::nanoseconds> deadline)
-        { affine(ctx, "call").call_seam(fqn, param, std::move(on_reply), deadline); };
-        s.affine = [](void *ctx, const char *member) { affine(ctx, member); };
-        return s;
+        return m_seams.table();
     }
 };
 
@@ -559,5 +383,7 @@ template<typename Policy, typename... Transports>
 using node = basic_node<Policy, Transports...>;
 
 }
+
+#include "plexus/impl/node.h"
 
 #endif
