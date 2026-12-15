@@ -241,6 +241,103 @@ struct banding_sink_policy : plexus::testing::inline_verbs<sink_executor &>
 
 static_assert(plexus::Policy<banding_sink_policy>);
 
+struct alloc_window
+{
+    std::size_t before;
+    std::size_t after;
+};
+
+template<class Step>
+alloc_window measure_steps(std::int32_t count, Step &&step)
+{
+    plexus::testing::reset_alloc_count();
+    const std::size_t before = plexus::testing::alloc_count();
+    for(std::int32_t i = 0; i < count; ++i)
+        step(i);
+    return {before, plexus::testing::alloc_count()};
+}
+
+template<class Channels>
+std::size_t total_sends(const Channels &channels)
+{
+    std::size_t sends = 0;
+    for(const auto &ch : channels)
+        sends += ch->sends();
+    return sends;
+}
+
+// The per-publish allocation count for a fan-out to `subscribers` sink channels after `warm` warm-up publishes.
+template<class Policy>
+std::size_t fanout_allocs_per_publish(std::int32_t subscribers, std::size_t warm)
+{
+    using forwarder = io::message_forwarder<Policy>;
+    using channel   = typename Policy::byte_channel_type;
+
+    constexpr int K           = 1024; // steady-state message count
+    const std::string fqn     = "demo._plexus._tcp.local.";
+    const std::string payload = "deterministic-steady-state-payload";
+
+    sink_executor ex;
+    std::vector<std::unique_ptr<channel>> channels;
+    std::vector<typename forwarder::peer> peers;
+    plexus::log::null_logger log_sink;
+    forwarder fwd{log_sink};
+    for(std::int32_t i = 0; i < subscribers; ++i)
+    {
+        channels.push_back(std::make_unique<channel>(ex));
+        peers.push_back(typename forwarder::peer{*channels.back(), "node-" + std::to_string(i)});
+        REQUIRE(fwd.admission().attach_for_fanout(peers.back(), fqn));
+    }
+    for(std::size_t i = 0; i < warm; ++i)
+        fwd.publisher().publish(fqn, as_bytes(payload));
+    const alloc_window window = measure_steps(K, [&](std::int32_t) { fwd.publisher().publish(fqn, as_bytes(payload)); });
+    const std::size_t sends   = total_sends(channels);
+    REQUIRE(sends >= static_cast<std::size_t>(K) * subscribers); // every publish reached every subscriber
+    return (window.after - window.before) / K;
+}
+
+// One sink peer attached to the topic, so the receive tail resolves its topic_hash, plus the stack metadata half a
+// session assembles and the peer's node_id (the gid's node_id half on reconstruction).
+struct deliver_rig
+{
+    using forwarder = io::message_forwarder<sink_policy>;
+
+    const std::string fqn;
+    sink_executor ex;
+    sink_channel ch;
+    forwarder::peer peer;
+    plexus::log::null_logger log_sink;
+    forwarder fwd;
+    wire::unidirectional_header uhdr;
+    io::message_info info;
+    node_id src;
+
+    deliver_rig()
+            : fqn("demo._plexus._tcp.local.")
+            , ex()
+            , ch(ex)
+            , peer{ch, "node-rx"}
+            , log_sink()
+            , fwd{log_sink}
+            , uhdr{.source = wire::endpoint_source_type::publisher, .sequence = 1, .topic_hash = wire::fqn_topic_hash(fqn)}
+            , info{}
+            , src{}
+    {
+        fwd.attach(peer, fqn);
+        info.source_timestamp   = 1000;
+        info.from_intra_process = false;
+        src[15]                 = std::byte{0x5A};
+    }
+
+    // One warm-up deliver exercises any first-touch growth in the resolution path before the measured delivers.
+    template<class OnMessage>
+    alloc_window steady_deliver(std::int32_t count, std::span<const std::byte> inner, bool has_source_identity, OnMessage &on_message)
+    {
+        fwd.delivery().deliver(inner, info, src, has_source_identity, on_message);
+        return measure_steps(count, [&](std::int32_t) { fwd.delivery().deliver(inner, info, src, has_source_identity, on_message); });
+    }
+};
+
 }
 
 // Determinism invariant: the steady-state publish -> frame-once -> fan-out loop frames
@@ -254,38 +351,8 @@ TEST_CASE("steady-state publish->frame-once->fan-out loop stays frame-once: per-
           "does not scale with the subscriber count",
           "[integration]")
 {
-    using forwarder = io::message_forwarder<sink_policy>;
-
-    constexpr int K           = 1024; // steady-state message count
-    const std::string fqn     = "demo._plexus._tcp.local.";
-    const std::string payload = "deterministic-steady-state-payload";
-
-    // The per-publish allocation count for a fan-out of N subscribers, after warm-up.
-    const auto allocs_per_publish = [&](int subscribers)
-    {
-        sink_executor ex;
-        std::vector<std::unique_ptr<sink_channel>> channels;
-        std::vector<forwarder::peer> peers;
-        plexus::log::null_logger log_sink;
-        forwarder fwd{log_sink};
-        for(int i = 0; i < subscribers; ++i)
-        {
-            channels.push_back(std::make_unique<sink_channel>(ex));
-            peers.push_back(forwarder::peer{*channels.back(), "node-" + std::to_string(i)});
-            REQUIRE(fwd.admission().attach_for_fanout(peers.back(), fqn));
-        }
-        fwd.publisher().publish(fqn, as_bytes(payload)); // warm-up: reach the steady owner-buffer size
-        plexus::testing::reset_alloc_count();
-        const auto before = plexus::testing::alloc_count();
-        for(int i = 0; i < K; ++i)
-            fwd.publisher().publish(fqn, as_bytes(payload));
-        const auto after  = plexus::testing::alloc_count();
-        std::size_t sends = 0;
-        for(const auto &ch : channels)
-            sends += ch->sends();
-        REQUIRE(sends >= static_cast<std::size_t>(K) * subscribers); // every publish fanned to all
-        return (after - before) / K;
-    };
+    // One warm-up publish reaches the steady owner-buffer size.
+    const auto allocs_per_publish = [](std::int32_t subscribers) { return fanout_allocs_per_publish<sink_policy>(subscribers, 1); };
 
     // frame-once-fan-to-N: the same per-publish alloc count whether fanning to 2 or to 8 —
     // the cost is the single shared frame owner, NOT one buffer per destination.
@@ -344,54 +411,23 @@ TEST_CASE("steady-state depth-N history-ring retain adds no allocation beyond th
 // zero — the same determinism invariant the publish path obeys.
 TEST_CASE("steady-state message_info deliver path is zero-alloc", "[integration]")
 {
-    using forwarder = io::message_forwarder<sink_policy>;
-
     constexpr int K           = 1024;
-    const std::string fqn     = "demo._plexus._tcp.local.";
     const std::string payload = "deterministic-steady-state-payload";
 
-    sink_executor ex;
-    sink_channel ch(ex);
-    forwarder::peer peer{ch, "node-rx"};
-
-    plexus::log::null_logger log_sink;
-    forwarder fwd{log_sink};
-    fwd.attach(peer, fqn); // resolves topic_hash -> fqn for the receive tail
-
-    // Build the inner unidirectional payload ONCE (the borrowed receive buffer).
-    wire::unidirectional_header uhdr{.source = wire::endpoint_source_type::publisher, .sequence = 1, .topic_hash = wire::fqn_topic_hash(fqn)};
-    auto inner = wire::encode_unidirectional(uhdr, as_bytes(payload));
-
-    // The session-assembled metadata half: a stack POD reused every iteration.
-    io::message_info info{};
-    info.source_timestamp   = 1000;
-    info.from_intra_process = false;
-
+    deliver_rig rig;
     std::size_t seen = 0;
     auto on_message  = [&](std::string_view, std::span<const std::byte>, const io::message_info &) { ++seen; };
+    {
+        // The bytes-only path (gid flag clear) over an inner payload built once (the borrowed receive buffer).
+        auto inner                 = wire::encode_unidirectional(rig.uhdr, as_bytes(payload));
+        const auto [before, after] = rig.steady_deliver(K, inner, /*has_source_identity=*/false, on_message);
+        REQUIRE(seen == static_cast<std::size_t>(K) + 1); // every deliver reached the callback
+        REQUIRE(after - before == 0);                     // zero allocation across the steady-state loop
+    }
 
-    // The session peer's node_id (the gid's node_id half on reconstruction).
-    node_id src{};
-    src[15] = std::byte{0x5A};
-
-    // --- bytes-only path (gid flag clear) ---
-    // Warm-up: one deliver exercises any first-touch growth in the resolution path.
-    fwd.delivery().deliver(inner, info, src, /*has_source_identity=*/false, on_message);
-
-    plexus::testing::reset_alloc_count();
-    auto before = plexus::testing::alloc_count();
-    for(int i = 0; i < K; ++i)
-        fwd.delivery().deliver(inner, info, src, /*has_source_identity=*/false, on_message);
-    auto after = plexus::testing::alloc_count();
-
-    REQUIRE(seen == static_cast<std::size_t>(K) + 1); // every deliver reached the callback
-    REQUIRE(after - before == 0);                     // zero allocation across the steady-state loop
-
-    // --- source-identity path (gid flag set) ---
-    // The inner now carries a varint endpoint counter; deliver decodes it and constructs
-    // the publisher_gid IN-PLACE into the stack message_info — the reconstruction must add
-    // zero steady-state heap, same as the bytes-only path.
-    auto inner_gid       = wire::encode_unidirectional(uhdr, as_bytes(payload), std::uint64_t{0x1234});
+    // The source-identity path (gid flag set): the inner now carries a varint endpoint counter; deliver decodes it and
+    // constructs the publisher_gid IN-PLACE into the stack message_info, which must add zero steady-state heap.
+    auto inner_gid       = wire::encode_unidirectional(rig.uhdr, as_bytes(payload), std::uint64_t{0x1234});
     std::size_t gid_seen = 0;
     bool gid_ok          = true;
     auto on_gid          = [&](std::string_view, std::span<const std::byte>, const io::message_info &mi)
@@ -400,14 +436,7 @@ TEST_CASE("steady-state message_info deliver path is zero-alloc", "[integration]
         if(!mi.source_identity || mi.source_identity->endpoint_counter() != 0x1234)
             gid_ok = false;
     };
-    fwd.delivery().deliver(inner_gid, info, src, /*has_source_identity=*/true, on_gid); // warm-up
-
-    plexus::testing::reset_alloc_count();
-    before = plexus::testing::alloc_count();
-    for(int i = 0; i < K; ++i)
-        fwd.delivery().deliver(inner_gid, info, src, /*has_source_identity=*/true, on_gid);
-    after = plexus::testing::alloc_count();
-
+    const auto [before, after] = rig.steady_deliver(K, inner_gid, /*has_source_identity=*/true, on_gid);
     REQUIRE(gid_seen == static_cast<std::size_t>(K) + 1);
     REQUIRE(gid_ok);              // every delivery reconstructed the gid
     REQUIRE(after - before == 0); // gid reconstruction is zero steady-state heap
@@ -426,42 +455,9 @@ TEST_CASE("steady-state publish through the egress scheduler bands stays frame-o
           "allocation does not scale with the subscriber count",
           "[integration]")
 {
-    using forwarder = io::message_forwarder<banding_sink_policy>;
-
-    constexpr int K           = 1024;                     // steady-state message count
-    const std::size_t warm    = io::detail::k_band_depth; // cycle the in-use band ring once
-    const std::string fqn     = "demo._plexus._tcp.local.";
-    const std::string payload = "deterministic-steady-state-payload";
-
-    // The per-publish allocation count for a fan-out of N subscribers through the bands.
-    const auto allocs_per_publish = [&](int subscribers)
-    {
-        sink_executor ex;
-        std::vector<std::unique_ptr<banding_sink_channel>> channels;
-        std::vector<forwarder::peer> peers;
-        plexus::log::null_logger log_sink;
-        forwarder fwd{log_sink};
-        for(int i = 0; i < subscribers; ++i)
-        {
-            channels.push_back(std::make_unique<banding_sink_channel>(ex));
-            peers.push_back(forwarder::peer{*channels.back(), "node-" + std::to_string(i)});
-            REQUIRE(fwd.admission().attach_for_fanout(peers.back(), fqn));
-        }
-        // Warm-up: cycle the in-use band's full pooled ring across all destinations so
-        // every band slot's handle is first-touched, plus the scratch + band map nodes.
-        for(std::size_t i = 0; i < warm; ++i)
-            fwd.publisher().publish(fqn, as_bytes(payload));
-        plexus::testing::reset_alloc_count();
-        const auto before = plexus::testing::alloc_count();
-        for(int i = 0; i < K; ++i)
-            fwd.publisher().publish(fqn, as_bytes(payload));
-        const auto after  = plexus::testing::alloc_count();
-        std::size_t sends = 0;
-        for(const auto &ch : channels)
-            sends += ch->sends();
-        REQUIRE(sends >= static_cast<std::size_t>(K) * subscribers); // every publish drained to all
-        return (after - before) / K;
-    };
+    // Warm-up: cycle the in-use band's full pooled ring across all destinations so every band slot's handle is
+    // first-touched, plus the scratch + band map nodes.
+    const auto allocs_per_publish = [](std::int32_t subscribers) { return fanout_allocs_per_publish<banding_sink_policy>(subscribers, io::detail::k_band_depth); };
 
     // frame-once-fan-to-N through the bands: the same per-publish alloc count whether
     // fanning to 2 or to 8 — the band slots hold the single shared owner by addref, NOT
@@ -495,8 +491,7 @@ TEST_CASE("steady-state fused liveliness tick and verdict path is zero-alloc", "
     const std::uint64_t interval_ns = 100'000'000; // the default heartbeat cadence
     std::uint64_t now               = interval_ns;
 
-    // Warm-up: bring the peer up and latch the first (alive) verdict. This is the sole heap growth —
-    // the storage inserts the resident node here, outside the measured window.
+    // Warm-up: bring the peer up and latch the first (alive) verdict, the sole heap growth.
     arbiter.note_session_up(peer);
     arbiter.note_heartbeat(peer, now);
     arbiter.evaluate(now);
@@ -504,15 +499,13 @@ TEST_CASE("steady-state fused liveliness tick and verdict path is zero-alloc", "
     REQUIRE(latched == io::liveliness_verdict::alive);
 
     constexpr int K = 1024;
-    plexus::testing::reset_alloc_count();
-    const auto before = plexus::testing::alloc_count();
-    for(int i = 0; i < K; ++i)
+    const auto tick = [&](std::int32_t)
     {
         now += interval_ns;
         arbiter.note_heartbeat(peer, now); // fresh stamp: the peer stays alive
         arbiter.evaluate(now);             // no transition -> settle short-circuits at the latch
-    }
-    const auto after = plexus::testing::alloc_count();
+    };
+    const auto [before, after] = measure_steps(K, tick);
 
     REQUIRE(verdicts == 1);       // the verdict never re-fired: no transition across the loop
     REQUIRE(after - before == 0); // the arbiter tick/verdict path allocates nothing at steady state
@@ -548,24 +541,17 @@ TEST_CASE("steady-state fan-out over a type-erased polymorphic_byte_channel is z
         channels.push_back(std::make_unique<pio::polymorphic_byte_channel>(std::make_unique<pio::channel_adapter<banding_sink_channel>>(std::move(inner))));
     }
 
-    // Warm-up: one fan-out round before measuring (no scratch grows here, but mirror the gate).
-    for(auto &ch : channels)
-        ch->send(as_bytes(payload));
-
-    std::size_t sends_before = 0;
-    for(const auto *s : sinks)
-        sends_before += s->sends();
-
-    plexus::testing::reset_alloc_count();
-    const auto before = plexus::testing::alloc_count();
-    for(int i = 0; i < K; ++i)
+    const auto fan_out = [&](std::int32_t)
+    {
         for(auto &ch : channels)
             ch->send(as_bytes(payload));
-    const auto after = plexus::testing::alloc_count();
+    };
+    // Warm-up: one fan-out round before measuring (no scratch grows here, but mirror the gate).
+    fan_out(0);
 
-    std::size_t sends_after = 0;
-    for(const auto *s : sinks)
-        sends_after += s->sends();
+    const std::size_t sends_before = total_sends(sinks);
+    const auto [before, after]     = measure_steps(K, fan_out);
+    const std::size_t sends_after  = total_sends(sinks);
 
     REQUIRE(sends_after - sends_before == static_cast<std::size_t>(K) * N);
     REQUIRE(after - before == 0); // the abstract base adds zero steady-state allocation
@@ -626,52 +612,51 @@ TEST_CASE("steady-state udp best-effort 72 B send on the idle fast-path is zero-
 // block each time it crosses a block boundary), not the per-drain completion: that captures only
 // `this` and sits inline in move_only_function's 136-byte buffer. The latency-critical path stays the idle
 // fast-path above (genuinely 0-alloc); this queued path is the burst/backpressure regime.
+namespace {
+
+using udp_endpoint = ::asio::ip::udp::endpoint;
+using udp_queue    = plexus::datagram::detail::send_queue<udp_endpoint>;
+
+// The steady-state allocation count of a warm queued path sliding datagrams of the given payload size through a
+// constant-depth backlog (drain one + enqueue one each step).
+std::size_t steady_allocs(std::span<const std::byte> bytes)
+{
+    const udp_endpoint dest{::asio::ip::make_address_v4("127.0.0.1"), 9};
+
+    // The deferred sink holds the single live completion so the test controls when the front node pops. At most ONE
+    // completion is outstanding (the block's serial drive), so a lone member carries it, keeping the harness zero-alloc.
+    udp_queue::completion live;
+    udp_queue q{[&](std::span<const std::byte>, const udp_endpoint &, udp_queue::completion done) { live = std::move(done); }};
+
+    // Prime a steady backlog: the first enqueue drives the front (stashing the live completion); the rest pile behind
+    // it so the deque never reaches the empty state.
+    constexpr int depth = 4;
+    for(int i = 0; i < depth; ++i)
+        REQUIRE(q.enqueue(bytes, dest));
+    REQUIRE(q.sending());
+
+    const auto slide = [&](std::int32_t)
+    {
+        auto done = std::move(live);
+        done(true);                      // drain one: pop + recycle into the freelist
+        REQUIRE(q.enqueue(bytes, dest)); // enqueue one: pull a warm recycled buffer
+    };
+    // Warm the freelist + reach the deque's steady node set before measuring.
+    constexpr int warm = 16;
+    for(int i = 0; i < warm; ++i)
+        slide(i);
+
+    constexpr int K           = 1024;
+    const alloc_window window = measure_steps(K, slide);
+    return window.after - window.before;
+}
+
+}
+
 TEST_CASE("steady-state udp send_queue pooled queued path recycles buffers (alloc is payload-size "
           "independent)",
           "[integration][udp]")
 {
-    using endpoint = ::asio::ip::udp::endpoint;
-    using queue    = plexus::datagram::detail::send_queue<endpoint>;
-    const endpoint dest{::asio::ip::make_address_v4("127.0.0.1"), 9};
-
-    // The steady-state allocation count of a warm queued path sliding `K` datagrams of the given
-    // payload size through a constant-depth backlog (drain one + enqueue one each step).
-    const auto steady_allocs = [&](std::span<const std::byte> bytes)
-    {
-        // The deferred sink: hold the single live completion so the test controls when the front
-        // node pops. At most ONE completion is outstanding (the block's serial drive), so a lone
-        // member — not a growing container — carries it, keeping the harness itself zero-alloc.
-        queue::completion live;
-        queue q{[&](std::span<const std::byte>, const endpoint &, queue::completion done) { live = std::move(done); }};
-
-        // Prime a steady backlog: the first enqueue drives the front (stashing the live
-        // completion); the rest pile behind it so the deque never reaches the empty state.
-        constexpr int depth = 4;
-        for(int i = 0; i < depth; ++i)
-            REQUIRE(q.enqueue(bytes, dest));
-        REQUIRE(q.sending());
-
-        // Warm the freelist + reach the deque's steady node set before measuring.
-        constexpr int warm = 16;
-        for(int i = 0; i < warm; ++i)
-        {
-            auto done = std::move(live);
-            done(true);
-            REQUIRE(q.enqueue(bytes, dest));
-        }
-
-        constexpr int K = 1024;
-        plexus::testing::reset_alloc_count();
-        const auto before = plexus::testing::alloc_count();
-        for(int i = 0; i < K; ++i)
-        {
-            auto done = std::move(live);
-            done(true);                      // drain one: pop + recycle into the freelist
-            REQUIRE(q.enqueue(bytes, dest)); // enqueue one: pull a warm recycled buffer
-        }
-        return plexus::testing::alloc_count() - before;
-    };
-
     const std::array<std::byte, 72> small{};
     const std::vector<std::byte> large(8192, std::byte{0x5A});
 
@@ -763,6 +748,37 @@ plexus::crypto::derived_keys datagram_keys()
     return k;
 }
 
+// A 72 B application payload behind a plaintext frame header (the AEAD-AAD): the smallest realistic best-effort
+// datagram, matching the UDP fast-path's 72 B gate.
+std::vector<std::byte> aead_frame()
+{
+    plexus::wire::frame_header hdr{};
+    hdr.type         = plexus::wire::msg_type::unidirectional;
+    hdr.flags        = 0;
+    hdr.session_id   = 7;
+    hdr.timestamp_ns = 7777;
+    const std::array<std::byte, 72> body{};
+    hdr.payload_len = body.size();
+    return plexus::wire::encode_frame(hdr, body);
+}
+
+// The per-call OpenSSL allocation floor of a bare seal() into reused scratch (the same cipher, key, header-AAD and
+// payload the channel seals). One warm seal sizes the scratch; the steady per-call delta is the irreducible EVP cost.
+std::size_t bare_seal_allocs(const plexus::crypto::derived_keys &keys, std::span<const std::byte> header, std::span<const std::byte> payload, std::int32_t count)
+{
+    namespace pc = plexus::crypto;
+    std::vector<std::byte> scratch;
+    const auto nonce = pc::make_nonce(0, 0);
+    REQUIRE(pc::seal(pc::aead_cipher_id::chacha20_poly1305, keys.k_send, nonce, header, payload, scratch));
+    const auto seal_once = [&](std::int32_t i)
+    {
+        const auto n = pc::make_nonce(0, static_cast<std::uint64_t>(i));
+        REQUIRE(pc::seal(pc::aead_cipher_id::chacha20_poly1305, keys.k_send, n, header, payload, scratch));
+    };
+    const alloc_window window = measure_steps(count, seal_once);
+    return window.after - window.before;
+}
+
 }
 
 // The AEAD datagram lane inherits the datagram boundary's 0-alloc — but the gate is the PLEXUS
@@ -780,41 +796,14 @@ TEST_CASE("steady-state AEAD datagram send adds zero plexus-side heap beyond the
     namespace pc  = plexus::crypto;
     using channel = pc::datagram_authenticated_channel<sink_lower>;
 
-    const auto keys = datagram_keys();
-
-    // A 72 B application payload behind a plaintext frame header (the AEAD-AAD): the smallest
-    // realistic best-effort datagram, matching the UDP fast-path's 72 B gate.
-    plexus::wire::frame_header hdr{};
-    hdr.type         = plexus::wire::msg_type::unidirectional;
-    hdr.flags        = 0;
-    hdr.session_id   = 7;
-    hdr.timestamp_ns = 7777;
-    const std::array<std::byte, 72> body{};
-    hdr.payload_len  = body.size();
-    const auto frame = plexus::wire::encode_frame(hdr, body);
+    const auto keys  = datagram_keys();
+    const auto frame = aead_frame();
     const std::span<const std::byte> frame_view{frame};
     const auto header  = frame_view.first(plexus::wire::header_size);
     const auto payload = frame_view.subspan(plexus::wire::header_size);
 
-    constexpr int K = 1024;
-
-    // Baseline: the per-call OpenSSL allocation floor of a bare seal() into reused scratch
-    // (same cipher, key, header-AAD, payload as the channel performs internally). Warm once so
-    // the scratch is sized, then measure the steady per-call delta — the irreducible EVP cost.
-    const auto seal_allocs = [&]
-    {
-        std::vector<std::byte> scratch;
-        const auto nonce = pc::make_nonce(0, 0);
-        REQUIRE(pc::seal(pc::aead_cipher_id::chacha20_poly1305, keys.k_send, nonce, header, payload, scratch));
-        plexus::testing::reset_alloc_count();
-        const auto before = plexus::testing::alloc_count();
-        for(int i = 0; i < K; ++i)
-        {
-            const auto n = pc::make_nonce(0, static_cast<std::uint64_t>(i));
-            REQUIRE(pc::seal(pc::aead_cipher_id::chacha20_poly1305, keys.k_send, n, header, payload, scratch));
-        }
-        return plexus::testing::alloc_count() - before;
-    }();
+    constexpr int K        = 1024;
+    const auto seal_allocs = bare_seal_allocs(keys, header, payload, K);
 
     // The channel: same seal, plus the plexus framing/assembly boundary on top.
     sink_lower lower;
@@ -822,11 +811,8 @@ TEST_CASE("steady-state AEAD datagram send adds zero plexus-side heap beyond the
     sealed.send(frame); // warm-up: size m_seal_scratch + m_send_frame to the steady frame
     REQUIRE(lower.sends() == 1);
 
-    plexus::testing::reset_alloc_count();
-    const auto before = plexus::testing::alloc_count();
-    for(int i = 0; i < K; ++i)
-        sealed.send(frame);
-    const auto channel_allocs = plexus::testing::alloc_count() - before;
+    const alloc_window window = measure_steps(K, [&](std::int32_t) { sealed.send(frame); });
+    const auto channel_allocs = window.after - window.before;
 
     REQUIRE(lower.sends() == static_cast<std::size_t>(K) + 1); // every send reached the datagram boundary
     // The plexus datagram boundary adds NOTHING beyond the OpenSSL seal floor: the channel's

@@ -162,6 +162,37 @@ struct net
     }
 };
 
+struct alloc_window
+{
+    std::size_t before;
+    std::size_t after;
+};
+
+template<class Step>
+void run_steps(std::int32_t count, std::uint32_t base, Step &&step)
+{
+    for(std::int32_t i = 0; i < count; ++i)
+        step(base + static_cast<std::uint32_t>(i));
+}
+
+template<class Step>
+alloc_window measure_steps(std::int32_t count, std::uint32_t base, Step &&step)
+{
+    plexus::testing::reset_alloc_count();
+    const std::size_t before = plexus::testing::alloc_count();
+    run_steps(count, base, step);
+    return {before, plexus::testing::alloc_count()};
+}
+
+void publish_loan(typed_publisher &p, net &n, std::uint32_t value)
+{
+    auto loan = p.borrow();
+    REQUIRE(loan);
+    loan->value = value;
+    p.publish(std::move(loan));
+    n.drive();
+}
+
 }
 
 TEST_CASE("typed inproc fast path: the warmed steady-state borrow->publish->drain loop is zero-alloc", "[integration]")
@@ -184,28 +215,16 @@ TEST_CASE("typed inproc fast path: the warmed steady-state borrow->publish->drai
     typed_publisher p{n.b, "topic", plexus::typed_publisher_options{}, codec};
     n.drive();
 
-    auto fast_publish = [&](std::uint32_t value)
-    {
-        auto loan = p.borrow();
-        REQUIRE(loan);
-        loan->value = value;
-        p.publish(std::move(loan));
-        n.drive();
-    };
+    const auto fast_publish = [&](std::uint32_t value) { publish_loan(p, n, value); };
 
     // The pool slots are grown at construction and the demux info stack touches no heap, so cycling the pool, the bus
     // ring and the demux leaves the measured window pure steady state.
-    for(std::int32_t i = 0; i < warm; ++i)
-        fast_publish(static_cast<std::uint32_t>(i));
+    run_steps(warm, 0, fast_publish);
 
     const std::size_t delivered_before = delivered;
     const std::int32_t encodes_before  = encodes->load();
 
-    plexus::testing::reset_alloc_count();
-    const auto before = plexus::testing::alloc_count();
-    for(std::int32_t i = 0; i < K; ++i)
-        fast_publish(0xF0000000u + static_cast<std::uint32_t>(i));
-    const auto after = plexus::testing::alloc_count();
+    const auto [before, after] = measure_steps(K, 0xF0000000u, fast_publish);
 
     REQUIRE(delivered - delivered_before == static_cast<std::size_t>(K));
     REQUIRE(encodes->load() == encodes_before);
@@ -227,26 +246,17 @@ TEST_CASE("typed inproc fast path: the warmed loop stays zero-alloc with heartbe
     typed_publisher p{n.b, "topic", plexus::typed_publisher_options{}, counting_codec{}};
     n.drive();
 
-    auto beat_and_publish = [&](std::uint32_t value)
+    const auto beat_and_publish = [&](std::uint32_t value)
     {
         test_clock::advance(beat);
-        auto loan = p.borrow();
-        REQUIRE(loan);
-        loan->value = value;
-        p.publish(std::move(loan));
-        n.drive();
+        publish_loan(p, n, value);
     };
 
     // Warm across more heartbeat rounds than the bus has ring slots, so every slot a heartbeat lands in has held one.
-    for(std::int32_t i = 0; i < warm; ++i)
-        beat_and_publish(static_cast<std::uint32_t>(i));
+    run_steps(warm, 0, beat_and_publish);
 
     const std::size_t delivered_before = delivered;
-    plexus::testing::reset_alloc_count();
-    const auto before = plexus::testing::alloc_count();
-    for(std::int32_t i = 0; i < K; ++i)
-        beat_and_publish(0xF0000000u + static_cast<std::uint32_t>(i));
-    const auto after = plexus::testing::alloc_count();
+    const auto [before, after]         = measure_steps(K, 0xF0000000u, beat_and_publish);
 
     REQUIRE(delivered - delivered_before == static_cast<std::size_t>(K));
     REQUIRE(after - before == 0);
@@ -266,31 +276,23 @@ TEST_CASE("typed inproc forced fallback: the serialize path's allocation is docu
     typed_subscriber s{n.a, "topic", [&](const sample &) { ++delivered; }};
     counting_codec codec;
     auto encodes = codec.encodes;
-    // A depth-0 pool forces every publish(const T&) onto the serialize path: encode the
-    // value and publish bytes. This is the byte fallback the fast path degrades to under
-    // exhaustion; its allocation is REPORTED for contrast, not asserted to zero.
-    plexus::typed_publisher_options popts;
-    popts.pool_depth = 0;
+    // A depth-0 pool forces every publish(const T&) onto the serialize path, the byte fallback the fast path degrades
+    // to under exhaustion; its allocation is REPORTED for contrast, not asserted to zero.
+    const plexus::typed_publisher_options popts{.pool_depth = 0};
     typed_publisher p{n.b, "topic", popts, codec};
     n.drive();
 
-    for(std::int32_t i = 0; i < warm; ++i)
+    const auto fallback_publish = [&](std::uint32_t value)
     {
-        p.publish(sample{static_cast<std::uint32_t>(i)});
+        p.publish(sample{value});
         n.drive();
-    }
+    };
+    run_steps(warm, 0, fallback_publish);
 
     const std::int32_t encodes_before  = encodes->load();
     const std::size_t delivered_before = delivered;
 
-    plexus::testing::reset_alloc_count();
-    const auto before = plexus::testing::alloc_count();
-    for(std::int32_t i = 0; i < K; ++i)
-    {
-        p.publish(sample{0xE0000000u + static_cast<std::uint32_t>(i)});
-        n.drive();
-    }
-    const auto after = plexus::testing::alloc_count();
+    const auto [before, after] = measure_steps(K, 0xE0000000u, fallback_publish);
 
     REQUIRE(delivered - delivered_before == static_cast<std::size_t>(K));
     REQUIRE(encodes->load() - encodes_before == K);
@@ -333,15 +335,11 @@ TEST_CASE("encode-thunk construction over a multi-pointer capture is zero-alloc"
         return plexus::io::invoke(thunk).size();
     };
 
-    std::size_t sink = 0;
-    for(std::int32_t i = 0; i < warm; ++i)
-        sink += build_and_invoke(static_cast<std::uint32_t>(i));
+    std::size_t sink      = 0;
+    const auto accumulate = [&](std::uint32_t v) { sink += build_and_invoke(v); };
+    run_steps(warm, 0, accumulate);
 
-    plexus::testing::reset_alloc_count();
-    const auto before = plexus::testing::alloc_count();
-    for(std::int32_t i = 0; i < K; ++i)
-        sink += build_and_invoke(0xD0000000u + static_cast<std::uint32_t>(i));
-    const auto after = plexus::testing::alloc_count();
+    const auto [before, after] = measure_steps(K, 0xD0000000u, accumulate);
 
     REQUIRE(sink == static_cast<std::size_t>((warm + K) * 4));
     REQUIRE(after - before == 0);

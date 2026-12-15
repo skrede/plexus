@@ -3,18 +3,7 @@
 // query the registry now exposes. Two (and, for the surrender leg, three) engines over one inproc bus, each owning its
 // forwarders, its peer-session registry, its known-peers table and the dial-trigger hook. Every drop is induced by a
 // REAL channel close on the REMOTE engine's accepted end (so the local dialer observes on_error from its own receive
-// path) — this oracle injects nothing; it never calls the driver's established-drop trigger by hand. It proves, looped
-// where behavioral:
-//   - real-drop -> automatic re-dial: closing B's accepted end advances A's slot-B
-//     attempt_count by exactly 1 with no injected drop, then re-handshakes a
-//     strictly-later epoch on the next backoff;
-//   - clean-close-no-redial: a clean tear_down on A's OWN B-session advances no
-//     attempt_count (the m_torn_down guard + the silent-closing-end contract);
-//   - surrender-without-collateral: a real drop and the refused re-dials after it cross
-//     a max_attempts bound on B's slot, marking is_dead(id_b) true while a co-resident
-//     live peer C stays connected and is_dead(id_c) false.
-// The scaffold (manual_clock/manual_policy, k_seed/k_long_timeout, the discovery
-// stub, the two_node rendezvous + drive/advance idiom) mirrors the routing oracle.
+// path) — this oracle injects nothing; it never calls the driver's established-drop trigger by hand.
 
 #include "plexus/io/observer.h"
 #include "plexus/io/congestion.h"
@@ -125,18 +114,16 @@ constexpr auto k_long_timeout  = std::chrono::hours(1);
 constexpr std::uint64_t k_seed = 0xC0FFEEu; // fixed seed -> reproducible backoff
 constexpr auto k_ceiling       = std::chrono::milliseconds(10001);
 
-handshake_fsm_config make_cfg(std::uint8_t id_seed)
-{
-    plexus::node_id id{};
-    id[0] = std::byte{id_seed};
-    return handshake_fsm_config{.self_id = id, .version_major = 1, .version_minor = 0, .compatible_version_major = 1, .compatible_version_minor = 0};
-}
-
 plexus::node_id make_id(std::uint8_t seed)
 {
     plexus::node_id id{};
     id[0] = std::byte{seed};
     return id;
+}
+
+handshake_fsm_config make_cfg(std::uint8_t id_seed)
+{
+    return handshake_fsm_config{.self_id = make_id(id_seed), .version_major = 1, .version_minor = 0, .compatible_version_major = 1, .compatible_version_minor = 0};
 }
 
 reconnect_options forever_cfg()
@@ -214,9 +201,9 @@ struct discovery_stub
     }
 };
 
-// A two-node rendezvous on one bus, the redial config selectable so the surrender
-// leg can arm a bounded B slot. Member ORDER: bus/executor/transport BEFORE the
-// engines so destruction unwinds the engines' channels before the bus.
+// A two-node rendezvous on one bus, A's redial config selectable. Member ORDER: bus/executor/transport BEFORE the
+// engines so destruction unwinds the engines' channels before the bus. B lives in an optional so a leg can destroy it
+// mid-session.
 struct two_node
 {
     inproc_bus<manual_clock> bus;
@@ -230,7 +217,7 @@ struct two_node
     plexus::log::null_logger sink; // B's inert sink
 
     engine a;
-    engine b;
+    std::optional<engine> b;
 
     discovery_stub discovery;
     plexus::node_id id_a;
@@ -243,14 +230,14 @@ struct two_node
             , transport_a{ex, bus}
             , transport_b{ex, bus}
             , a(transport_a, ex, make_cfg(0xA1), k_long_timeout, a_redial, k_seed, a_logger, false)
-            , b(transport_b, ex, make_cfg(0xB2), k_long_timeout, forever_cfg(), k_seed, sink, false)
+            , b(std::in_place, transport_b, ex, make_cfg(0xB2), k_long_timeout, forever_cfg(), k_seed, sink, false)
             , id_a{make_id(0xA1)}
             , id_b{make_id(0xB2)}
             , ep_a{"inproc", "node-a"}
             , ep_b{"inproc", "node-b"}
     {
         a.links().listen(ep_a);
-        b.links().listen(ep_b);
+        b->links().listen(ep_b);
     }
 
     void drive()
@@ -261,6 +248,76 @@ struct two_node
     {
         manual_clock::advance(d);
         drive();
+    }
+
+    void reach_b()
+    {
+        discovery.announce(a, id_b, ep_b);
+        a.links().reach_peer(id_b);
+        drive();
+        REQUIRE(a.sessions().directory().is_connected(id_b));
+    }
+
+    void receive_on_a(std::span<const std::byte> frame)
+    {
+        auto *a_session = a.sessions().directory().session_for(id_b);
+        REQUIRE(a_session != nullptr);
+        a_session->intake().receive(frame);
+        drive();
+    }
+};
+
+// Three engines on one bus. A's B slot is bounded (max_attempts) so enough real drops surrender it; C is forever, so
+// it is the live co-resident peer the surrender must not touch.
+struct three_node
+{
+    inproc_bus<manual_clock> bus;
+    inproc_executor<manual_clock> ex;
+    transport_t transport_a;
+    transport_t transport_b;
+    transport_t transport_c;
+    plexus::log::null_logger sink;
+    engine a;
+    engine b;
+    engine c;
+    plexus::node_id id_b;
+    plexus::node_id id_c;
+    endpoint ep_b;
+    endpoint ep_c;
+
+    explicit three_node(std::uint32_t b_max_attempts)
+            : ex{bus}
+            , transport_a{ex, bus}
+            , transport_b{ex, bus}
+            , transport_c{ex, bus}
+            , a(transport_a, ex, make_cfg(0xA1), k_long_timeout, bounded_cfg(b_max_attempts), k_seed, sink, false)
+            , b(transport_b, ex, make_cfg(0xB2), k_long_timeout, forever_cfg(), k_seed, sink, false)
+            , c(transport_c, ex, make_cfg(0xC3), k_long_timeout, forever_cfg(), k_seed, sink, false)
+            , id_b{make_id(0xB2)}
+            , id_c{make_id(0xC3)}
+            , ep_b{"inproc", "node-b"}
+            , ep_c{"inproc", "node-c"}
+    {
+        a.links().listen({"inproc", "node-a"});
+        b.links().listen(ep_b);
+        c.links().listen(ep_c);
+    }
+
+    void reach_b_and_c()
+    {
+        a.note_peer(id_b, ep_b);
+        a.note_peer(id_c, ep_c);
+        a.links().reach_peer(id_b);
+        a.links().reach_peer(id_c);
+        ex.drain();
+        REQUIRE(a.sessions().directory().is_connected(id_b));
+        REQUIRE(a.sessions().directory().is_connected(id_c));
+    }
+
+    void advance(std::chrono::nanoseconds d)
+    {
+        manual_clock::advance(d);
+        ex.drain();
     }
 };
 
@@ -396,6 +453,33 @@ private:
     broadcast_ring m_ring;
 };
 
+// A best_effort + drop_newest channel whose ring a held reader lap pins fully, so the next send finds no recyclable
+// cell and surfaces congested; the registry is borrowed by a byte channel only for its destructor's release, a no-op
+// for this never-acquired ring.
+struct congested_shm
+{
+    pinned_ring pinned;
+    null_notifier notify;
+    shm_channel<null_notifier> channel;
+    stub_broker broker;
+    shm_topic_registry<stub_broker, null_notifier> registry;
+
+    congested_shm()
+            : channel(pinned.ring(), notify, plexus::io::reliability::best_effort, plexus::io::congestion::drop_newest)
+            , registry(broker, plexus::io::reliability::best_effort, plexus::io::congestion::drop_newest)
+    {
+    }
+};
+
+template<class Channel>
+void send_word(Channel &channel)
+{
+    std::uint32_t payload = 0xFEEDFACEu;
+    std::byte bytes[sizeof(payload)];
+    std::memcpy(bytes, &payload, sizeof(payload));
+    channel.send(std::span<const std::byte>(bytes, sizeof(bytes)));
+}
+
 }
 
 TEST_CASE("inproc drop seam: a REAL partner-end close drives an automatic re-dial with no "
@@ -409,17 +493,14 @@ TEST_CASE("inproc drop seam: a REAL partner-end close drives an automatic re-dia
         manual_clock::reset();
         two_node net;
 
-        net.discovery.announce(net.a, net.id_b, net.ep_b);
-        net.a.links().reach_peer(net.id_b);
-        net.drive();
-        REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
+        net.reach_b();
         const auto pre_epoch = net.a.sessions().directory().session_for(net.id_b)->status().session_id();
         const auto before    = net.a.sessions().directory().attempt_count(net.id_b);
 
         // Induce a REAL transport drop by closing B's ACCEPTED end: A's dialer
         // observes on_error from its own receive path and the production drop seam
         // routes that to A's slot-B driver — no hand-injected established-drop call.
-        auto *b_inbound = net.b.sessions().directory().session_for(net.id_a);
+        auto *b_inbound = net.b->sessions().directory().session_for(net.id_a);
         REQUIRE(b_inbound != nullptr);
         b_inbound->tear_down();
         net.drive();
@@ -443,10 +524,7 @@ TEST_CASE("inproc drop seam: a clean tear_down on the dialer's OWN session drive
         manual_clock::reset();
         two_node net;
 
-        net.discovery.announce(net.a, net.id_b, net.ep_b);
-        net.a.links().reach_peer(net.id_b);
-        net.drive();
-        REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
+        net.reach_b();
         const auto before = net.a.sessions().directory().attempt_count(net.id_b);
 
         // A clean, self-initiated tear_down on A's OWN B-session sets m_torn_down
@@ -471,62 +549,30 @@ TEST_CASE("inproc drop seam: crossing a surrender bound marks is_dead and re-dia
     for(int iter = 0; iter < k_iterations; ++iter)
     {
         manual_clock::reset();
+        three_node net{k_max_attempts};
+        net.reach_b_and_c();
 
-        inproc_bus<manual_clock> bus;
-        inproc_executor<manual_clock> ex{bus};
-        transport_t transport_a{ex, bus};
-        transport_t transport_b{ex, bus};
-        transport_t transport_c{ex, bus};
-
-        // A's B slot is bounded (max_attempts) so enough real drops surrender it; C
-        // is forever, so it is the live co-resident peer the surrender must not touch.
-        plexus::log::null_logger sink;
-        engine a(transport_a, ex, make_cfg(0xA1), k_long_timeout, bounded_cfg(k_max_attempts), k_seed, sink, false);
-        engine b(transport_b, ex, make_cfg(0xB2), k_long_timeout, forever_cfg(), k_seed, sink, false);
-        engine c(transport_c, ex, make_cfg(0xC3), k_long_timeout, forever_cfg(), k_seed, sink, false);
-
-        plexus::node_id id_b = make_id(0xB2);
-        plexus::node_id id_c = make_id(0xC3);
-        endpoint ep_b{"inproc", "node-b"};
-        endpoint ep_c{"inproc", "node-c"};
-        a.links().listen({"inproc", "node-a"});
-        b.links().listen(ep_b);
-        c.links().listen(ep_c);
-
-        a.note_peer(id_b, ep_b);
-        a.note_peer(id_c, ep_c);
-        a.links().reach_peer(id_b);
-        a.links().reach_peer(id_c);
-        ex.drain();
-        REQUIRE(a.sessions().directory().is_connected(id_b));
-        REQUIRE(a.sessions().directory().is_connected(id_c));
-
-        // A completed re-dial resets the attempt counter, so B stops listening before
-        // the one real drop: the drop and each refused re-dial advance A's slot-B
-        // counter by 1, and the last refusal reports B dead and arms no backoff.
-        transport_b.close();
-        auto *b_inbound = b.sessions().directory().session_for(make_id(0xA1));
+        // A completed re-dial resets the attempt counter, so B stops listening before the one real drop: the drop and
+        // each refused re-dial advance A's slot-B counter by 1, and the last refusal reports B dead and arms no backoff.
+        net.transport_b.close();
+        auto *b_inbound = net.b.sessions().directory().session_for(make_id(0xA1));
         REQUIRE(b_inbound != nullptr);
         b_inbound->tear_down();
-        ex.drain();
+        net.ex.drain();
         for(std::uint32_t n = 1; n < k_max_attempts; ++n)
-        {
-            manual_clock::advance(k_ceiling);
-            ex.drain();
-        }
+            net.advance(k_ceiling);
 
-        REQUIRE(a.sessions().directory().is_dead(id_b));
-        REQUIRE(a.sessions().directory().attempt_count(id_b) == k_max_attempts);
+        REQUIRE(net.a.sessions().directory().is_dead(net.id_b));
+        REQUIRE(net.a.sessions().directory().attempt_count(net.id_b) == k_max_attempts);
 
         // No further re-dial after surrender: another advance moves nothing.
-        const auto frozen = a.sessions().directory().attempt_count(id_b);
-        manual_clock::advance(k_ceiling);
-        ex.drain();
-        REQUIRE(a.sessions().directory().attempt_count(id_b) == frozen);
+        const auto frozen = net.a.sessions().directory().attempt_count(net.id_b);
+        net.advance(k_ceiling);
+        REQUIRE(net.a.sessions().directory().attempt_count(net.id_b) == frozen);
 
         // Surrender without collateral: C is still connected and not dead.
-        REQUIRE(a.sessions().directory().is_connected(id_c));
-        REQUIRE(!a.sessions().directory().is_dead(id_c));
+        REQUIRE(net.a.sessions().directory().is_connected(net.id_c));
+        REQUIRE(!net.a.sessions().directory().is_dead(net.id_c));
         ++proven;
     }
     REQUIRE(proven == k_iterations);
@@ -543,10 +589,7 @@ TEST_CASE("inproc drop seam: a SEMANTIC protocol-error close (an FSM abort from 
         manual_clock::reset();
         two_node net;
 
-        net.discovery.announce(net.a, net.id_b, net.ep_b);
-        net.a.links().reach_peer(net.id_b);
-        net.drive();
-        REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
+        net.reach_b();
         const auto before      = net.a.sessions().directory().attempt_count(net.id_b);
         const int warns_before = net.a_logger.warns;
 
@@ -554,11 +597,7 @@ TEST_CASE("inproc drop seam: a SEMANTIC protocol-error close (an FSM abort from 
         // production decode + FSM path returns abort, which the close funnel routes
         // through close_for_protocol_error — ONE warn + tear_down + the latched
         // protocol-error disposition that short-circuits the transport-drop re-dial.
-        auto *a_session = net.a.sessions().directory().session_for(net.id_b);
-        REQUIRE(a_session != nullptr);
-        auto reject = make_handshake_response(plexus::wire::handshake_status::version_incompatible);
-        a_session->intake().receive(reject);
-        net.drive();
+        net.receive_on_a(make_handshake_response(plexus::wire::handshake_status::version_incompatible));
 
         REQUIRE(net.a_logger.warns == warns_before + 1);               // exactly one warn, never per-byte
         REQUIRE(!net.a.sessions().directory().is_connected(net.id_b)); // the session was torn down
@@ -585,21 +624,14 @@ TEST_CASE("inproc drop seam: a header-undecodable complete frame closes via the 
         manual_clock::reset();
         two_node net;
 
-        net.discovery.announce(net.a, net.id_b, net.ep_b);
-        net.a.links().reach_peer(net.id_b);
-        net.drive();
-        REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
+        net.reach_b();
         const auto before      = net.a.sessions().directory().attempt_count(net.id_b);
         const int warns_before = net.a_logger.warns;
 
         // A complete frame whose header does NOT decode is a frame-level protocol violation:
         // on_receive warns it as malformed, then close_for_protocol_error warns and tears down.
         // It is NOT routed and NOT re-dialed (the short-circuit).
-        auto *a_session = net.a.sessions().directory().session_for(net.id_b);
-        REQUIRE(a_session != nullptr);
-        auto bad = make_undecodable_frame();
-        a_session->intake().receive(bad);
-        net.drive();
+        net.receive_on_a(make_undecodable_frame());
 
         REQUIRE(net.a_logger.warns == warns_before + 2);
         REQUIRE(!net.a.sessions().directory().is_connected(net.id_b));
@@ -622,10 +654,7 @@ TEST_CASE("inproc drop seam: a benign unknown-topic data frame reaches the forwa
         manual_clock::reset();
         two_node net;
 
-        net.discovery.announce(net.a, net.id_b, net.ep_b);
-        net.a.links().reach_peer(net.id_b);
-        net.drive();
-        REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
+        net.reach_b();
         const auto before = net.a.sessions().directory().attempt_count(net.id_b);
 
         // A data frame for a topic nobody subscribed is the forwarder's benign
@@ -688,45 +717,26 @@ TEST_CASE("inproc drop seam: an engine-installed observer sees an unroutable inp
     for(int loop = 0; loop < 4; ++loop)
     {
         manual_clock::reset();
-        inproc_bus<manual_clock> bus;
-        inproc_executor<manual_clock> ex{bus};
-        transport_t transport_a{ex, bus};
-        transport_t transport_b{ex, bus};
+        two_node net;
 
-        plexus::log::null_logger sink;
-        engine a(transport_a, ex, make_cfg(0xA1), k_long_timeout, forever_cfg(), k_seed, sink, false);
-        // B's engine is destroyed mid-test to make A's heartbeat target vanish, so it
-        // lives in an optional A's slot outlives (no clock advance => no re-dial yet).
-        std::optional<engine> b;
-        b.emplace(transport_b, ex, make_cfg(0xB2), k_long_timeout, forever_cfg(), k_seed, sink, false);
-
-        plexus::node_id id_b = make_id(0xB2);
-        endpoint ep_b{"inproc", "node-b"};
-        a.links().listen({"inproc", "node-a"});
-        b->links().listen(ep_b);
-
-        // The observer is installed ONLY through the engine's observer fan-out — the
-        // test never touches the channel's on_drop. The drop must reach it solely via the
-        // engine's wire_channel_drop binding the dialer channel's on_drop to drop_sink().
+        // The observer is installed ONLY through the engine's observer fan-out — the test never touches the channel's
+        // on_drop. The drop must reach it solely via the engine's wire_channel_drop binding the dialer channel's on_drop
+        // to drop_sink().
         recording_drop_observer observer;
-        a.observation().fanout().add(observer);
+        net.a.observation().fanout().add(observer);
+        net.reach_b();
 
-        a.note_peer(id_b, ep_b);
-        a.links().reach_peer(id_b);
-        ex.drain();
-        REQUIRE(a.sessions().directory().is_connected(id_b));
-
-        // Destroy B: its accepted inproc_channel deregisters from the bus, so A's dialer's
-        // resolved partner key now matches no live channel. A's slot is untouched.
-        b.reset();
+        // Destroy B (no clock advance, so A's slot does not re-dial yet): its accepted inproc_channel deregisters from
+        // the bus, so A's dialer's resolved partner key now matches no live channel. A's slot is untouched.
+        net.b.reset();
 
         // A heartbeat on A's OWN live session sends a frame the bus cannot route — the
         // unmatched-partner path in deliver_one fires report_unroutable on A's channel,
         // which the engine bound to its posted drop_sink at dial time.
-        auto *a_session = a.sessions().directory().session_for(id_b);
+        auto *a_session = net.a.sessions().directory().session_for(net.id_b);
         REQUIRE(a_session != nullptr);
         a_session->sender().emit_heartbeat();
-        ex.drain(); // the bus fails to match inside the step loop, then the posted drop fans out
+        net.drive(); // the bus fails to match inside the step loop, then the posted drop fans out
 
         REQUIRE(observer.any());
         REQUIRE(observer.seen.front() == plexus::io::detail::drop_cause::unroutable);
@@ -739,37 +749,30 @@ TEST_CASE("inproc drop seam: a congested shm send surfaces the congestion verdic
 {
     for(int loop = 0; loop < 4; ++loop)
     {
-        pinned_ring pinned;
-        null_notifier notify;
         recording_drop_observer observer;
+        congested_shm shm;
 
-        // A best_effort + drop_newest channel whose ring is fully pinned by a held reader
-        // lap: the next send finds no recyclable cell and surfaces congested (the verdict
-        // the shm congestion drop edge posts into the observer). The byte_channel wraps the
-        // channel and owns the on_drop edge; the registry is borrowed only for its dtor
-        // release, which is a no-op for this hand-built (never-acquired) ring.
-        shm_channel<null_notifier> channel(pinned.ring(), notify, plexus::io::reliability::best_effort, plexus::io::congestion::drop_newest);
-        stub_broker broker;
-        shm_topic_registry<stub_broker, null_notifier> registry(broker, plexus::io::reliability::best_effort, plexus::io::congestion::drop_newest);
+        // The byte_channel wraps the congested channel and owns the on_drop edge the shm congestion drop posts through.
         plexus::testing::posted_queue posted;
         plexus::shm::post_fn post = posted.post();
-        shm_bytes bytechan(registry, post, channel, "shm-topic", plexus::node_id{}, plexus::io::endpoint{"shm", "shm-topic"}, plexus::shm::ring_role::producer);
+        shm_bytes bytechan(shm.registry, post, shm.channel, "shm-topic", plexus::node_id{}, plexus::io::endpoint{"shm", "shm-topic"}, plexus::shm::ring_role::producer);
         bytechan.on_drop([&](const plexus::io::detail::drop_event &ev) { observer.on_drop(ev); });
 
-        std::uint32_t payload = 0xFEEDFACEu;
-        std::byte bytes[sizeof(payload)];
-        std::memcpy(bytes, &payload, sizeof(payload));
         // The byte_channel send hits the congested verdict and emits the drop edge
         // ADDITIVELY (on_error stays available); the observer sees the congestion drop.
-        bytechan.send(std::span<const std::byte>(bytes, sizeof(bytes)));
+        send_word(bytechan);
 
         REQUIRE(observer.any());
         REQUIRE(observer.seen.front() == plexus::io::detail::drop_cause::blocked);
 
-        pinned.release();
+        shm.pinned.release();
     }
 }
 
+// The engine is the drop_sink owner + posted fan-out + observer registry — the SAME role it plays for a real shm node. A
+// same-host shm member only ever rides the multiplexer, so its channel reaches the engine ERASED as a
+// polymorphic_byte_channel; the engine binds on_drop through that erasure (wire_channel_drop). This proves the erased
+// on_drop forwards to the concrete shm channel and posts to the observer.
 TEST_CASE("inproc drop seam: a congested shm send reaches an engine-installed observer through the "
           "ERASED production binding and the posted fan-out",
           "[integration][drop_seam][shm][congested][production]")
@@ -777,12 +780,6 @@ TEST_CASE("inproc drop seam: a congested shm send reaches an engine-installed ob
     for(int loop = 0; loop < 4; ++loop)
     {
         manual_clock::reset();
-
-        // The engine is the drop_sink owner + posted fan-out + observer registry — the SAME
-        // role it plays for a real shm node. A same-host shm member only ever rides the
-        // multiplexer, so its channel reaches the engine ERASED as a polymorphic_byte_channel;
-        // the engine binds on_drop through that erasure (wire_channel_drop). This proves the
-        // erased on_drop forwards to the concrete shm channel and posts to the observer.
         inproc_bus<manual_clock> bus;
         inproc_executor<manual_clock> ex{bus};
         transport_t transport{ex, bus};
@@ -790,34 +787,25 @@ TEST_CASE("inproc drop seam: a congested shm send reaches an engine-installed ob
         engine eng(transport, ex, make_cfg(0xA1), k_long_timeout, forever_cfg(), k_seed, sink, false);
         recording_drop_observer observer;
         eng.observation().fanout().add(observer);
+        congested_shm shm;
 
-        pinned_ring pinned;
-        null_notifier notify;
-
-        shm_channel<null_notifier> channel(pinned.ring(), notify, plexus::io::reliability::best_effort, plexus::io::congestion::drop_newest);
-        stub_broker broker;
-        shm_topic_registry<stub_broker, null_notifier> registry(broker, plexus::io::reliability::best_effort, plexus::io::congestion::drop_newest);
-
-        // Erase the concrete shm channel behind the production polymorphic_byte_channel and
-        // install the engine's posted drop_sink through the ERASED on_drop verb — exactly
-        // the call wire_channel_drop makes for a muxed shm node. NO concrete on_drop is bound
-        // by the test; remove either the erasure forward or the engine binding and this fails.
+        // Erase the concrete shm channel behind the production polymorphic_byte_channel and install the engine's posted
+        // drop_sink through the ERASED on_drop verb — exactly the call wire_channel_drop makes for a muxed shm node. NO
+        // concrete on_drop is bound by the test; remove either the erasure forward or the engine binding and this fails.
         plexus::shm::post_fn post = [&ex](plexus::detail::move_only_function<void()> fn) { ex.post(std::move(fn)); };
-        auto concrete = std::make_unique<shm_bytes>(registry, post, channel, "shm-topic", plexus::node_id{}, plexus::io::endpoint{"shm", "shm-topic"}, plexus::shm::ring_role::producer);
+        auto concrete =
+                std::make_unique<shm_bytes>(shm.registry, post, shm.channel, "shm-topic", plexus::node_id{}, plexus::io::endpoint{"shm", "shm-topic"}, plexus::shm::ring_role::producer);
         plexus::io::polymorphic_byte_channel erased(std::make_unique<plexus::io::channel_adapter<shm_bytes>>(std::move(concrete)));
         erased.on_drop(eng.sessions().sinks().make_drop_sink());
 
-        std::uint32_t payload = 0xFEEDFACEu;
-        std::byte bytes[sizeof(payload)];
-        std::memcpy(bytes, &payload, sizeof(payload));
         // The send hits the congested verdict and emits the drop edge; it travels concrete
         // on_drop -> engine drop_sink -> POSTED fan-out. Drain the executor for the posted turn.
-        erased.send(std::span<const std::byte>(bytes, sizeof(bytes)));
+        send_word(erased);
         ex.drain();
 
         REQUIRE(observer.any());
         REQUIRE(observer.seen.front() == plexus::io::detail::drop_cause::blocked);
 
-        pinned.release();
+        shm.pinned.release();
     }
 }
