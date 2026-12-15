@@ -48,6 +48,12 @@ graph::snapshot_result sweep_topics(const Table &table, std::span<graph::topic_r
     return graph::snapshot_result{filled, truncated};
 }
 
+template<typename Table>
+graph::snapshot_result topics_of(const Table &table, const plexus::node_id &node, graph::topic_role role, std::span<graph::topic_record> out)
+{
+    return sweep_topics(table, out, [&](const graph::topic_record &rec) { return rec.node == node && rec.role == role; });
+}
+
 template<typename Known>
 graph::snapshot_result sweep_participants(const Known &known, std::span<graph::participant_record> out)
 {

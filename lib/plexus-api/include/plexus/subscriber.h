@@ -2,6 +2,7 @@
 #define HPP_GUARD_PLEXUS_SUBSCRIBER_H
 
 #include "plexus/node.h"
+#include "plexus/node_fwd.h"
 #include "plexus/typed_codec.h"
 #include "plexus/recording_qos.h"
 
@@ -26,9 +27,6 @@
 #include <system_error>
 
 namespace plexus {
-
-template<typename Codec>
-class subscriber;
 
 // posture is the typed attach gate (lenient attaches to an untyped producer; strict refuses).
 // on_decode_failure absent is drop+count+warn, present hands the raw bytes + errc. type_id

@@ -2,6 +2,7 @@
 #define HPP_GUARD_PLEXUS_PUBLISHER_H
 
 #include "plexus/node.h"
+#include "plexus/node_fwd.h"
 #include "plexus/topic_qos.h"
 #include "plexus/wire_bytes.h"
 #include "plexus/typed_codec.h"
@@ -25,9 +26,6 @@
 #include <string_view>
 
 namespace plexus {
-
-template<typename Codec>
-class publisher;
 
 // LIFETIME: a publisher must NOT outlive its node (member-init aggregation, node ref first, so
 // reverse destruction retires the handle before the node). A moved-from handle is inert, and under

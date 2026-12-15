@@ -1,9 +1,9 @@
 #ifndef HPP_GUARD_PLEXUS_NODE_H
 #define HPP_GUARD_PLEXUS_NODE_H
 
-#include "plexus/muxify.h"
 #include "plexus/policy.h"
 #include "plexus/node_id.h"
+#include "plexus/node_fwd.h"
 #include "plexus/recorder.h"
 #include "plexus/topic_qos.h"
 #include "plexus/peer_status.h"
@@ -20,18 +20,14 @@
 #include "plexus/io/null_logger.h"
 #include "plexus/io/message_info.h"
 #include "plexus/io/endpoint_seam.h"
-#include "plexus/io/handshake_fsm.h"
 #include "plexus/io/route_options.h"
 #include "plexus/io/object_carrier.h"
 #include "plexus/io/routing_engine.h"
 #include "plexus/io/subscriber_qos.h"
 #include "plexus/io/upgrade_channel.h"
-#include "plexus/io/transport_backend.h"
 #include "plexus/io/observation_events.h"
 #include "plexus/io/same_host_geometry.h"
 #include "plexus/io/transport_selector.h"
-#include "plexus/io/intra_node_transport.h"
-#include "plexus/io/multiplexing_transport.h"
 #include "plexus/io/null_peer_report_emitter.h"
 #include "plexus/io/polymorphic_byte_channel.h"
 #include "plexus/io/process_loopback_channel.h"
@@ -55,6 +51,7 @@
 #include "plexus/detail/node_rpc.h"
 #include "plexus/detail/self_route.h"
 #include "plexus/detail/graph_sweep.h"
+#include "plexus/detail/node_traits.h"
 #include "plexus/detail/address_parse.h"
 #include "plexus/detail/node_identity.h"
 #include "plexus/detail/node_security.h"
@@ -89,93 +86,17 @@
 
 namespace plexus {
 
-namespace detail {
-
-template<typename Policy, typename... Transports>
-using node_engine_policy = std::conditional_t<sizeof...(Transports) == 1, Policy, muxify<Policy>>;
-
-// True when the transport pack carries an intra_node_transport<Policy> — the node then self-attaches
-// its loopback channel. The pure single-transport case AND a composed intra-node+network node both
-// match; only a pack with no intra-node member leaves the self-route idle.
-template<typename Policy, typename... Transports>
-constexpr bool pack_has_intra_node = (std::is_same_v<Transports, io::intra_node_transport<Policy>> || ...);
-
-// The variadic ctor lets the node's member-init use ONE in-place construction expression for
-// both glue kinds (this type ignores the leaves; the mux consumes them).
-struct no_mux_glue
-{
-    no_mux_glue() = default;
-    template<typename... Ignored>
-    explicit no_mux_glue(Ignored &&...) noexcept
-    {
-    }
-};
-
-// A `::type` indirection rather than std::conditional_t, so the multiplexing_transport branch is
-// never instantiated for a single transport (eager instantiation would fail mux_member for it).
-template<bool Single, typename... Transports>
-struct mux_selection
-{
-    using transport = io::multiplexing_transport<Transports...>;
-    using glue      = io::multiplexing_transport<Transports...>;
-};
-
-template<typename... Transports>
-struct mux_selection<true, Transports...>
-{
-    using transport = std::tuple_element_t<0, std::tuple<Transports...>>;
-    using glue      = no_mux_glue;
-};
-
-template<typename... Transports>
-using node_engine_transport = typename mux_selection<sizeof...(Transports) == 1, Transports...>::transport;
-
-template<typename... Transports>
-using node_mux_glue = typename mux_selection<sizeof...(Transports) == 1, Transports...>::glue;
-
-}
-
-struct value_logger_options;
-struct no_projection;
-
-template<typename Codec = void>
-class publisher;
-
-template<typename Codec = void>
-class subscriber;
-
-template<typename Codec, typename Projection = no_projection>
-class value_logger;
-
-template<typename T>
-struct no_codec;
-
-template<typename Sig = void, template<typename> class CReq = no_codec, template<typename> class CRes = CReq>
-class caller;
-
-template<typename Sig = void, template<typename> class CReq = no_codec, template<typename> class CRes = CReq>
-class procedure;
-
-// LIFETIME: the node BORROWS its executor, discovery, and transport leaves, which MUST outlive it, and OWNS only the
-// engine and (for >1 transport) the multiplexing glue. Its posts and waits capture `this`, so it is non-copyable and
-// non-movable. A closed node may be destroyed inside or after its on_closed while the executor keeps running; a node
-// never closed is destroyed only with its executor not run again. Destroying it inside any other of its own callbacks,
-// a completion one of its member transports is delivering included, is undefined; PLEXUS_AFFINITY_CHECKS aborts it
-// inside one of the node's own subscription deliveries only.
-// THREADING: one thread drives the executor and makes every member and handle call; other threads hand work in through
-// plexus::post, and executor() and id() are safe from any thread. The first call binds its caller; the driver claims the
-// executor on its first step or handler (the node's creation post is one) and holds it until plexus::release_driver, its
-// last act, and then the next caller binds. Construction and destruction are exempt. PLEXUS_AFFINITY_CHECKS (on in
-// Debug) aborts a call from any other thread, a second driver included; a call made before the driver's claim is not.
+// LIFETIME: the executor, discovery and transports are borrowed and must outlive the node, whose posts capture `this`.
+// It may be destroyed inside or after its on_closed, or never closed only with its executor not run again; inside any
+// other of its own callbacks that is undefined (PLEXUS_AFFINITY_CHECKS aborts it inside its subscription deliveries).
+// THREADING: one thread drives the executor and makes every node and handle call but executor() and id(), construction
+// and destruction exempt; others hand work in through plexus::post. The driver claims the executor on its first step or
+// handler and holds it until plexus::release_driver; PLEXUS_AFFINITY_CHECKS (on in Debug) aborts a call from any other
+// thread, a second driver included.
 template<typename Profile, typename... Transports>
-    requires detail::target_profile<Profile> && (sizeof...(Transports) >= 1) &&
-        (sizeof...(Transports) == 1 ? io::transport_backend<std::tuple_element_t<0, std::tuple<Transports..., void>>, typename detail::profile_traits<Profile>::policy>
-                                    : (io::mux_member<Transports> && ...)) &&
-        detail::seals_declared_schemes<typename detail::profile_traits<Profile>::policy::byte_channel_type, Transports...>
+    requires detail::node_composition<Profile, Transports...>
 class basic_node
 {
-    // The registration/retire seams are private; the endpoint handles reach them only as friends
-    // (there is no public node.publish/subscribe factory).
     template<typename C>
     friend class publisher;
     template<typename C>
@@ -189,11 +110,8 @@ class basic_node
 
     using engine_policy    = detail::node_engine_policy<typename detail::profile_traits<Profile>::policy, Transports...>;
     using engine_transport = detail::node_engine_transport<Transports...>;
-    // The engine owns forward-splice selection: a relay profile (a real peer_report_emitter) threads the
-    // real forward_splice keyed on the ENGINE policy — a mux relay's engine channel is
-    // polymorphic_byte_channel, so keying on the profile policy would mis-type against it — while a
-    // non-relay profile (the null emitter) threads the byte-identical null twin that reaches no
-    // forwarding-send code. The emitter pivot is the single relay-vs-leaf discriminator the profile carries.
+    // Keyed on the engine policy, since a mux relay's engine channel is polymorphic_byte_channel; a non-relay profile
+    // threads the null twin, which reaches no forwarding-send code.
     using engine_forward_splice = std::conditional_t<std::is_same_v<typename detail::profile_traits<Profile>::peer_report_emitter, io::null_peer_report_emitter>,
                                                      io::null_forward_splice, io::forward_splice<engine_policy>>;
     // Storage is threaded off the profile, never off engine_policy/muxify — muxify re-exports only
@@ -213,32 +131,31 @@ public:
     basic_node(executor_type executor, discovery::discovery &disc, const plexus::node_id &id, Transports &...transports, const node_options &opts)
             : m_id(id)
             , m_executor(executor)
-            , m_logger(resolve_logger(opts))
+            , m_logger(detail::resolve_logger(opts, m_default_logger))
             , m_relay_posture_warned(false)
             , m_service_name(opts.name.empty() ? io::node_name_of(id) : opts.name)
             , m_max_message_bytes(opts.max_message_bytes)
             , m_wire_crypto_position(opts.wire.position)
             , m_ops()
             , m_close_notification()
-            // The leaves are BORROWED three ways and never consumed (mux glue, resolve_hook's
-            // by-ref capture, engine_leaf's re-read), so a future edit must NOT move into the mux
-            // ctor — that would invalidate the subsequent engine_leaf / resolve_hook reads.
+            // The leaves are borrowed, never consumed: resolve_hook captures them by reference and engine_leaf reads
+            // them again, so the mux constructor must not move from them.
             , m_glue(transports..., io::transport_selector{}, detail::resolve_hook(transports...))
-            , m_leaf(engine_leaf(transports...))
+            , m_leaf(detail::engine_leaf(m_glue, transports...))
             , m_peer_watch(*this, m_discovery)
             , m_object_dispatch_mismatch()
             , m_presence()
             , m_self_route(executor, m_service_name)
             , m_security(detail::checked_security<engine_channel, Transports...>(opts))
-            , m_engine(m_leaf, executor, make_fsm_cfg(id, opts, m_security.gate()), opts.handshake_timeout, detail::checked_reconnect(opts), detail::resolved_redial_seed(id, opts),
-                       resolve_logger(opts), opts.dial_eagerly, opts.max_message_bytes, opts.liveliness, opts.routes, opts.report, io::forward_options{}, opts.subscribe_retry)
+            , m_engine(m_leaf, executor, detail::make_fsm_cfg(id, opts, m_security.gate()), opts.handshake_timeout, detail::checked_reconnect(opts),
+                       detail::resolved_redial_seed(id, opts), m_logger, opts.dial_eagerly, opts.max_message_bytes, opts.liveliness, opts.routes, opts.report, io::forward_options{},
+                       opts.subscribe_retry)
             , m_discovery(m_engine, disc, m_subscriptions, m_id, m_service_name, m_logger)
             , m_rpc(m_engine, executor, m_id)
     {
         (detail::apply_dial_timeout(transports, opts.dial_timeout), ...);
         (detail::apply_handshake_timeout(transports, opts.handshake_timeout), ...);
-        // The routes are installed and the card advertised synchronously in the ctor turn, before
-        // any session is built (the set-before-listen contract).
+        // Set before listen: the routes are installed in the constructor's turn, before any session is built.
         m_engine.sessions().on_message_route([this](std::string_view fqn, std::span<const std::byte> bytes, const io::message_info &info) { dispatch_message(fqn, bytes, info); });
         m_engine.sessions().on_object_route([this](std::string_view fqn, const io::object_carrier &carrier) { dispatch_object(fqn, carrier); });
         m_engine.observation().fanout().add(m_peer_watch);
@@ -260,7 +177,7 @@ public:
     basic_node(basic_node &&)                 = delete;
     basic_node &operator=(basic_node &&)      = delete;
 
-    // A dtor must not throw — the post is wrapped. A closed node posted its destroyed edge when it closed.
+    // A destructor must not throw, so the post is wrapped; a closed node posted its destroyed edge when it closed.
     ~basic_node()
     {
         detail::check_not_delivering(m_subscriptions.dispatching());
@@ -296,9 +213,7 @@ public:
         notify_node_closed();
     }
 
-    // An advertised listen requires an EXPLICIT port ("host:port"): a port-0 auto-assign cannot be
-    // advertised (the transport_backend concept exposes no bound-port accessor), so it binds the
-    // engine but advertises no port key.
+    // An advertised listen needs an explicit port: a port-0 listen binds but advertises none (no bound-port accessor).
     void listen(const io::endpoint &ep)
     {
         affine("listen");
@@ -306,8 +221,7 @@ public:
         m_discovery.note_listen(ep);
     }
 
-    // A directly-dialed endpoint is not advertisable (no card, no listen key): forward to the engine
-    // and nothing else. The peer's real id arrives in the handshake.
+    // A dialed endpoint is not advertised; the peer's id arrives in its handshake.
     void dial(const io::endpoint &ep)
     {
         affine("dial");
@@ -356,8 +270,7 @@ public:
         return m_executor;
     }
 
-    // Sweeps the awareness table with no lock and no allocation, filling out to capacity and reporting overflow as a
-    // count plus a flag — never abort, never evict (reject-and-count at the span boundary).
+    // No lock, no allocation: fills out to capacity and reports overflow as a count and a flag (reject-and-count).
     graph::snapshot_result participants(std::span<graph::participant_record> out) const
     {
         affine("participants");
@@ -377,10 +290,8 @@ public:
         return detail::lookup_peer_status(m_engine.awareness().routes().peers(), m_engine.sessions().directory(), id);
     }
 
-    // Non-blocking; sweeps engine state with no lock and no allocation (the participants() shape) and discloses the
-    // posture through the logger at least once so relay involvement is never silent (the default_discovery::self_check()
-    // warn-once precedent). offering_relay is decided at COMPILE time off the emitter twin: a node not spelled relay<>
-    // instantiates none of the offering-query branch, so no emitter-query symbol reaches the leaf image.
+    // Discloses the posture through the logger at least once, so relay involvement is never silent. offering_relay is
+    // decided at compile time, so a node not spelled relay<> links no emitter-query symbol.
     relay_posture self_check() const
     {
         affine("self_check");
@@ -389,23 +300,17 @@ public:
         return posture;
     }
 
-    // One record per (participant, topic, role) edge, so a topic with both a publisher and a subscriber yields both —
-    // these edges are the substrate the counts and by-node views reduce over, which is why neither keeps an index of its
-    // own. A filter admits only the topics its keyset intersects.
+    // One record per (participant, topic, role) edge, so a topic with a publisher and a subscriber yields both; a
+    // filter admits only the topics its keyset intersects.
     graph::snapshot_result topics(std::span<graph::topic_record> out, const std::optional<match::key_pattern> &filter = std::nullopt) const
     {
         affine("topics");
         return detail::sweep_topics(m_engine.awareness().routes().topics(), out, [&](const graph::topic_record &rec) { return detail::topic_in(rec.fqn, filter); });
     }
 
-    // Registers a graph-change observer through the engine's observer fan-out and returns a move-only
-    // RAII handle whose dtor deregisters: the teardown ordering is off the consumer, closing the
-    // re-entry footgun. A callback taking a graph::graph_change subscribes to the host {who, kind}
-    // delta — present on the heap profile, structurally absent on bounded<> (its null log twin holds
-    // nothing); a callback taking the coarse std::uint64_t generation dedupes on it and re-snapshots
-    // participants()/topics() only when the generation advanced. The engine drains posted over the
-    // borrowed executor (the class's LIFETIME contract), so the handle must be dropped before the
-    // executor stops.
+    // A callback taking graph::graph_change receives each {who, kind} delta (none on bounded<>), one taking the
+    // std::uint64_t generation re-snapshots when it advanced. The handle deregisters on destruction and must be dropped
+    // before the executor stops.
     template<typename Cb>
     graph_change_handle on_graph_change(Cb cb)
     {
@@ -416,8 +321,6 @@ public:
             return graph_change_handle{m_engine, m_executor, std::move(cb)};
     }
 
-    // Counted over the same edges topics() enumerates: a maintained counter would be a second truth to keep coherent
-    // with the table.
     std::size_t count_publishers(std::string_view fqn) const
     {
         affine("count_publishers");
@@ -430,17 +333,16 @@ public:
         return detail::count_topic_role(m_engine.awareness().routes().topics(), fqn, graph::topic_role::subscriber);
     }
 
-    // The same edges keyed by participant rather than by topic.
     graph::snapshot_result topics_published_by(const plexus::node_id &node, std::span<graph::topic_record> out) const
     {
         affine("topics_published_by");
-        return topics_of(node, graph::topic_role::publisher, out);
+        return detail::topics_of(m_engine.awareness().routes().topics(), node, graph::topic_role::publisher, out);
     }
 
     graph::snapshot_result topics_subscribed_by(const plexus::node_id &node, std::span<graph::topic_record> out) const
     {
         affine("topics_subscribed_by");
-        return topics_of(node, graph::topic_role::subscriber, out);
+        return detail::topics_of(m_engine.awareness().routes().topics(), node, graph::topic_role::subscriber, out);
     }
 
     node_statistics statistics() const noexcept
@@ -456,8 +358,7 @@ public:
                                .forward_rpc_dropped      = awareness.sequencer().dropped()};
     }
 
-    // The codec FAMILY is spelled explicitly (Family is NON-defaulted, sidestepping the MSVC
-    // template-template defaulting hazard); the signature/value type is DEDUCED from the callable.
+    // Family is not defaulted, sidestepping the MSVC template-template default hazard; the signature is deduced.
     template<template<typename> class Family, typename Handler>
     procedure<detail::handler_signature_t<Handler>, Family> serve(std::string_view fqn, Handler handler)
     {
@@ -503,8 +404,7 @@ public:
         return value_logger<Codec, Projection>(*this, fqn, opts, std::move(codec), std::move(projection));
     }
 
-    // An RAII recorder handle that registers its tap on the engine and deregisters before
-    // teardown. The sink MUST outlive the handle; the drain rides this node's executor turns.
+    // The sink must outlive the handle; the drain rides this node's executor turns.
     recorder<engine_type, policy_type> record(io::recording::byte_sink &sink, recorder_options opts = {})
     {
         affine("record");
@@ -516,21 +416,13 @@ private:
     using subscription = detail::subscription;
     using peer_watch   = detail::peer_watch<basic_node, detail::discovery_binding<engine_type>>;
 
-    // The self-route engages whenever the pack carries an intra_node_transport: the pure
-    // single-transport node binds the loopback channel as channel_type (concrete, zero erasure,
-    // object fast path); a composed intra-node+network node binds polymorphic_byte_channel, so the
-    // self-channel is wrapped (erased, framed bytes lane only — no zero-copy self-lane there). Any
-    // pack with no intra-node member leaves the self-route idle.
     static constexpr bool k_has_self_loopback = detail::pack_has_intra_node<policy_type, Transports...>;
 
-    // Single-transport: the engine's channel IS the concrete loopback channel, attached directly.
-    // Multi-transport: the engine's channel is the erased polymorphic_byte_channel, so the concrete
-    // self-channel is reference-adapter wrapped to satisfy the registry's reference_wrapper.
+    // A composed node's engine channel is the erased polymorphic_byte_channel, so its self channel is wrapped (bytes
+    // lane only, no zero-copy self lane).
     static constexpr bool k_self_route_erased = k_has_self_loopback && !std::is_same_v<engine_channel, io::process_loopback_channel<policy_type>>;
 
-    // The fallback self-carrier: when no intra-node transport serves self but the pack has an shm
-    // member, a same-node publish self-delivers over a node-local shm self-ring (the framed bytes
-    // lane). Mutually exclusive with the intra-node self-route — at most one carrier per node.
+    // Without an intra-node transport, an shm member self-delivers same-node publishes over a node-local self-ring.
     static constexpr bool k_has_shm_self_carrier = !k_has_self_loopback && detail::pack_has_shm_member<Transports...>;
     static_assert(!(k_has_self_loopback && k_has_shm_self_carrier), "a node installs at most one self-route carrier (intra-node OR shm self-ring), never both");
     static_assert(detail::shm_member_count<Transports...> <= 1, "a node composes at most one shared-memory member");
@@ -539,8 +431,6 @@ private:
 
     using registration_id = std::uint64_t;
 
-    // The route count at which a leaf's via-relay reach is first disclosed: a value of 1
-    // discloses any relayed reach.
     static constexpr std::size_t k_relay_routes_disclosure_threshold = 1;
 
     plexus::node_id m_id;
@@ -591,11 +481,6 @@ private:
         return self;
     }
 
-    graph::snapshot_result topics_of(const plexus::node_id &node, graph::topic_role role, std::span<graph::topic_record> out) const
-    {
-        return detail::sweep_topics(m_engine.awareness().routes().topics(), out, [&](const graph::topic_record &rec) { return rec.node == node && rec.role == role; });
-    }
-
     registration_id register_subscriber_seam(std::string_view fqn, const io::subscriber_qos &qos,
                                              plexus::detail::move_only_function<void(std::span<const std::byte>, const io::message_info &)> cb,
                                              std::optional<std::uint64_t> type_id = std::nullopt, std::string_view type_name = {}, object_entry obj = {},
@@ -625,8 +510,7 @@ private:
             retire_fqn_demand(*fqn);
     }
 
-    // Reached only once the LAST subscriber on the fqn is gone, which is what makes dropping the
-    // one (participant, topic, subscriber) edge here correct: N handles are one edge, not N.
+    // Reached only after the fqn's last subscriber is gone, so its one (participant, topic, subscriber) edge drops.
     void retire_fqn_demand(std::string_view fqn)
     {
         self_detach(fqn);
@@ -681,8 +565,7 @@ private:
                 sub.cb(bytes, info);
     }
 
-    // reception / reception_read are threaded by reference so the receive clock is read once on
-    // first need and shared across the fan; a subscriber wanting no info gets a 0 stamp.
+    // The receive clock is read once, on first need, and shared across the fan; a subscriber wanting no info gets 0.
     static io::message_info object_info_for(const subscription &sub, const io::object_carrier &carrier, std::uint64_t &reception, bool &reception_read)
     {
         io::message_info info{};
@@ -707,8 +590,6 @@ private:
     {
         detail::subscription_table::dispatch_guard guard{m_subscriptions};
 
-        // The receive clock is read at most once, and only if a matching subscriber wants
-        // message_info.
         std::uint64_t reception = 0;
         bool reception_read     = false;
 
@@ -732,9 +613,8 @@ private:
             m_self_route.bind([this](const io::object_carrier &carrier) { loopback_object(carrier); }, [this](std::span<const std::byte> framed) { loopback_bytes(framed); });
     }
 
-    // The object self-route: resolve the fqn from the carrier's topic_hash and re-enter the node's
-    // own dispatch (which re-scans m_subscriptions, so a retired sub is a safe no-op). The carrier
-    // arrives addref'd by the channel's posted send_object; the channel releases after this returns.
+    // The carrier arrives addref'd by the channel's posted send_object and is released after this returns; a retired
+    // subscriber is a safe no-op, since the dispatch re-scans the table.
     void loopback_object(const io::object_carrier &carrier)
     {
         const std::string_view fqn = m_engine.messages().registry().fqn_for(carrier.topic_hash);
@@ -742,8 +622,6 @@ private:
             dispatch_object(fqn, carrier);
     }
 
-    // The bytes self-route: strip the frame header off the posted frame and route the inner through
-    // the forwarder's decode (fqn resolve + intra-process stamp) into the node's own dispatch.
     void loopback_bytes(std::span<const std::byte> framed)
     {
         if constexpr(k_has_self_loopback)
@@ -760,10 +638,8 @@ private:
         }
     }
 
-    // Compile-time route selection: the intra-node self-channel when the pack carries one, else the
-    // shm self-ring fallback when an shm member is present. The two are mutually exclusive per node.
-    // The intra-node attach is a free registry entry, so it engages on every first-subscribe; the
-    // shm self-ring mints an OS region, so it engages only when a same-node pub+sub actually coexist.
+    // The intra-node attach is a free registry entry, so it engages on every first subscribe; the shm self-ring mints
+    // an OS region, so it engages only when a same-node publisher and subscriber coexist.
     void self_attach(std::string_view fqn, const io::subscriber_qos &qos, std::optional<std::uint64_t> type_id)
     {
         if constexpr(k_has_self_loopback)
@@ -785,10 +661,8 @@ private:
         m_self_route.sync(m_engine, m_presence, m_subscriptions, fqn, [this](const std::string &key) { install_shm_self_carrier(key); });
     }
 
-    // The node's own subscriber holds the topic's lane as its self-route and reads the same ring as one more consumer, so
-    // one write serves the node and every co-host reader. Its latched replay reaches the node alone, on a later executor turn
-    // as a ring frame would, as one operation of the node. A lost ring tears the carrier down; the next pub/sub seam that
-    // re-drives the sync installs it.
+    // The node's own subscriber reads its publisher's ring as one more consumer, so one write serves the node and every
+    // co-host reader; its latched replay reaches the node alone, posted as one operation of the node.
     void install_shm_self_carrier(const std::string &fqn)
     {
         engine_channel *lane = m_engine.upgrade().coordinator().hold_self(fqn);
@@ -813,8 +687,7 @@ private:
         m_engine.messages().attach_local(fqn, *lane, m_service_name, m_subscriptions.qos_for(fqn), m_subscriptions.type_id_for(fqn), replay);
     }
 
-    // The read half: a consumer registration on the node's own publisher ring, type-erased so the self-route holds one map
-    // value type; dropping it clears the sink and releases the ring. It is resumed at its attach, since the node's own
+    // Type-erased so the self-route holds one map value type, and resumed at its attach, since the node's own
     // subscriber receives no wire copy.
     std::shared_ptr<void> mint_self_reader(const std::string &fqn)
     {
@@ -830,9 +703,8 @@ private:
         return reader;
     }
 
-    // A frame of the node's own ring re-enters the node's own dispatch through the forwarder's decode, bypassing the
-    // session-keyed intake receive (a node has no session to itself). The topic's lane is the deliver peer's
-    // channel, never dereferenced; a frame that arrives with no live lane is dropped.
+    // Bypasses the session-keyed intake (a node has no session to itself); the topic's lane is the deliver peer's
+    // channel, never dereferenced.
     void self_carrier_bytes(std::string_view fqn, std::span<const std::byte> framed)
     {
         if constexpr(k_has_shm_self_carrier)
@@ -850,7 +722,6 @@ private:
         }
     }
 
-    // The if-constexpr capability check makes a composition with no shm member a compile-time no-op.
     template<typename F>
     void for_each_shm_member(F &&fn)
     {
@@ -871,16 +742,13 @@ private:
         }
     }
 
-    // An absent per-topic override resolves to each shm member's own default_geometry(); a composition with no shm member
-    // is a no-op.
     void provision_same_host_ring(std::string_view fqn, std::size_t effective_bytes, std::optional<io::same_host_geometry> geometry)
     {
         std::string key{fqn};
         for_each_shm_member([&](auto &m) { m.set_topic_geometry(key, effective_bytes, geometry.value_or(m.default_geometry())); });
     }
 
-    // Each shm member learns the node's id and universe before any ring is minted. No shm member is inert: no gate and no
-    // policy installed.
+    // Each shm member learns the node's id and universe before any ring is minted.
     void install_upgrade_coordinator(std::uint32_t universe)
     {
         for_each_shm_member(
@@ -898,8 +766,8 @@ private:
         for_each_shm_member([](auto &m) { m.registry().on_fallback(nullptr); });
     }
 
-    // Each verb is a captureless static lambda (a plain fn-ptr, zero alloc) recovering the node through affine() and
-    // forwarding to the private *_seam, so the concrete Policy stays inside those bodies.
+    // Captureless lambdas (plain function pointers, no allocation) that recover the node through affine(), so the
+    // concrete policy stays inside the seam bodies.
     io::endpoint_seam endpoint_seam_for() noexcept
     {
         io::endpoint_seam s{};
@@ -921,32 +789,6 @@ private:
         { affine(ctx, "call").call_seam(fqn, param, std::move(on_reply), deadline); };
         s.affine = [](void *ctx, const char *member) { affine(ctx, member); };
         return s;
-    }
-
-    static io::handshake_fsm_config make_fsm_cfg(const plexus::node_id &id, const node_options &opts, const io::security::attach_policy *gate)
-    {
-        return io::handshake_fsm_config{.self_id                  = id,
-                                        .version_major            = opts.handshake.version_major,
-                                        .version_minor            = opts.handshake.version_minor,
-                                        .compatible_version_major = opts.handshake.compatible_version_major,
-                                        .compatible_version_minor = opts.handshake.compatible_version_minor,
-                                        .local_fingerprint        = opts.handshake.local_fingerprint,
-                                        .attach_policy            = gate,
-                                        .handshake_retry          = opts.handshake_retry};
-    }
-
-    log::logger &resolve_logger(const node_options &opts)
-    {
-        return opts.logger != nullptr ? *opts.logger : m_default_logger;
-    }
-
-    // The one borrowed transport, or the node-owned mux glue when composing several.
-    engine_transport &engine_leaf([[maybe_unused]] Transports &...transports) noexcept
-    {
-        if constexpr(sizeof...(Transports) == 1)
-            return std::get<0>(std::tie(transports...));
-        else
-            return m_glue;
     }
 
     // The peer watcher is deregistered first, so the destroyed edge's observer snapshot (captured in place of the engine,
@@ -1030,9 +872,6 @@ private:
     }
 };
 
-// Transitional: every existing plexus::node<...> spelling migrates onto basic_node through this
-// alias. It retires once call sites respell, freeing the plexus::node name for the eventual
-// non-templated native default.
 template<typename Policy, typename... Transports>
 using node = basic_node<Policy, Transports...>;
 

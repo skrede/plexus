@@ -3,6 +3,7 @@
 
 #include "plexus/node.h"
 #include "plexus/expected.h"
+#include "plexus/node_fwd.h"
 #include "plexus/typed_codec.h"
 
 #include "plexus/io/endpoint_seam.h"
@@ -21,9 +22,6 @@
 #include <system_error>
 
 namespace plexus {
-
-template<typename Sig, template<typename> class CReq, template<typename> class CRes>
-class procedure;
 
 // The handler is invoked with the inbound request's opaque param bytes and a reply& it must
 // invoke once; the reply is a node-owned reused callable handed by reference (no per-dispatch

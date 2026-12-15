@@ -3,6 +3,7 @@
 
 #include "plexus/node.h"
 #include "plexus/expected.h"
+#include "plexus/node_fwd.h"
 #include "plexus/call_error.h"
 #include "plexus/typed_codec.h"
 #include "plexus/publisher_gid.h"
@@ -34,9 +35,6 @@ struct call_options
 {
     std::optional<std::chrono::nanoseconds> deadline{};
 };
-
-template<typename Sig, template<typename> class CReq, template<typename> class CRes>
-class caller;
 
 // CALLBACK-ONLY: there is no blocking/future form (a blocking call on the borrowed
 // single-thread loop is a deadlock by construction).
