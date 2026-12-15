@@ -30,7 +30,6 @@
 #include "plexus/io/transport_selector.h"
 #include "plexus/io/null_peer_report_emitter.h"
 #include "plexus/io/polymorphic_byte_channel.h"
-#include "plexus/io/process_loopback_channel.h"
 
 #include "plexus/log/logger.h"
 
@@ -42,11 +41,10 @@
 
 #include "plexus/match/key_pattern.h"
 
-#include "plexus/wire/frame_codec.h"
+#include "plexus/wire/topic_hash.h"
 
 #include "plexus/detail/compat.h"
 #include "plexus/detail/node_rpc.h"
-#include "plexus/detail/self_route.h"
 #include "plexus/detail/graph_sweep.h"
 #include "plexus/detail/node_traits.h"
 #include "plexus/detail/address_parse.h"
@@ -62,6 +60,7 @@
 #include "plexus/detail/discovery_binding.h"
 #include "plexus/detail/peer_status_sweep.h"
 #include "plexus/detail/node_relay_posture.h"
+#include "plexus/detail/node_self_delivery.h"
 #include "plexus/detail/node_subscriptions.h"
 #include "plexus/detail/node_close_sequence.h"
 #include "plexus/detail/node_upgrade_wiring.h"
@@ -70,9 +69,7 @@
 
 #include <span>
 #include <tuple>
-#include <memory>
 #include <string>
-#include <vector>
 #include <cstddef>
 #include <cstdint>
 #include <utility>
@@ -140,13 +137,13 @@ public:
             // The leaves are borrowed, never consumed: resolve_hook captures them by reference and engine_leaf reads
             // them again, so the mux constructor must not move from them.
             , m_glue(transports..., io::transport_selector{}, detail::resolve_hook(transports...))
-            , m_leaf(detail::engine_leaf(m_glue, transports...))
+            , m_same_host(detail::engine_leaf(m_glue, transports...))
             , m_peer_watch(*this, m_discovery)
             , m_dispatch(m_subscriptions)
             , m_presence()
-            , m_self_route(executor, m_service_name)
+            , m_self_delivery(executor, m_service_name, m_engine, m_same_host, m_id, m_logger, m_close_sequence.ops(), m_dispatch, m_presence, m_subscriptions)
             , m_security(detail::checked_security<engine_channel, Transports...>(opts))
-            , m_engine(m_leaf, executor, detail::make_fsm_cfg(id, opts, m_security.gate()), opts.handshake_timeout, detail::checked_reconnect(opts),
+            , m_engine(m_same_host.leaf(), executor, detail::make_fsm_cfg(id, opts, m_security.gate()), opts.handshake_timeout, detail::checked_reconnect(opts),
                        detail::resolved_redial_seed(id, opts), m_logger, opts.dial_eagerly, opts.max_message_bytes, opts.liveliness, opts.routes, opts.report, io::forward_options{},
                        opts.subscribe_retry)
             , m_discovery(m_engine, disc, m_subscriptions, m_id, m_service_name, m_logger)
@@ -160,8 +157,8 @@ public:
         m_engine.observation().fanout().add(m_peer_watch);
         m_security.install(m_engine, opts);
         m_discovery.start();
-        install_upgrade_coordinator(opts.report.universe);
-        install_self_loopback();
+        m_same_host.install_upgrade_coordinator(m_engine, m_id, opts.report.universe);
+        m_self_delivery.install_loopback();
         m_engine.observation().capture().set_default(opts.capture.to_rule());
         m_engine.observation().fanout().post_participant({io::participant_edge::created, m_id});
     }
@@ -180,7 +177,7 @@ public:
     {
         detail::check_not_delivering(m_subscriptions.dispatching());
         m_close_sequence.announce_destroyed(m_engine, m_peer_watch, m_id);
-        withdraw_fallback_counting();
+        m_same_host.withdraw_fallback_counting();
     }
 
     // Withdraws the node from discovery and closes every session, channel, transport, timer and pending call it holds
@@ -188,7 +185,7 @@ public:
     void close()
     {
         affine("close");
-        m_close_sequence.close(m_engine, m_peer_watch, m_discovery, m_self_route, m_id);
+        m_close_sequence.close(m_engine, m_peer_watch, m_discovery, m_self_delivery.route(), m_id);
     }
 
     // A handler installed after the node settled is posted when installed; a delivered notification never repeats.
@@ -401,16 +398,13 @@ private:
 
     static constexpr bool k_has_self_loopback = detail::pack_has_intra_node<policy_type, Transports...>;
 
-    // A composed node's engine channel is the erased polymorphic_byte_channel, so its self channel is wrapped (bytes
-    // lane only, no zero-copy self lane).
-    static constexpr bool k_self_route_erased = k_has_self_loopback && !std::is_same_v<engine_channel, io::process_loopback_channel<policy_type>>;
-
     // Without an intra-node transport, an shm member self-delivers same-node publishes over a node-local self-ring.
     static constexpr bool k_has_shm_self_carrier = !k_has_self_loopback && detail::pack_has_shm_member<Transports...>;
     static_assert(!(k_has_self_loopback && k_has_shm_self_carrier), "a node installs at most one self-route carrier (intra-node OR shm self-ring), never both");
     static_assert(detail::shm_member_count<Transports...> <= 1, "a node composes at most one shared-memory member");
 
-    using self_route_type = detail::self_route<policy_type, engine_type, k_self_route_erased, k_has_shm_self_carrier>;
+    using same_host     = detail::node_same_host<engine_transport, (sizeof...(Transports) > 1)>;
+    using self_delivery = detail::node_self_delivery<policy_type, engine_type, same_host, k_has_self_loopback, k_has_shm_self_carrier>;
 
     using registration_id = std::uint64_t;
 
@@ -430,7 +424,7 @@ private:
     // zero-size overlap as an empty member.
     PLEXUS_NO_UNIQUE_ADDRESS detail::node_mux_glue<Transports...> m_glue;
 
-    engine_transport &m_leaf;
+    same_host m_same_host;
 
     // The engine's fan-out holds this watch, which calls m_discovery; the close sequence removes it, on close or in the
     // destructor body, before any member is destroyed.
@@ -440,8 +434,9 @@ private:
 
     detail::local_presence<engine_type> m_presence;
 
-    // Declared BEFORE m_engine so the self channel outlives the registry references that hold it.
-    self_route_type m_self_route;
+    // Declared before m_engine so the self channel outlives the registry references that hold it; it binds the engine
+    // before the engine is built and first reaches it from the constructor body.
+    self_delivery m_self_delivery;
 
     // Declared before the engine, whose sessions hold a pointer to its attach gate.
     detail::node_security m_security;
@@ -470,13 +465,13 @@ private:
         const registration_id rid = m_subscriptions.add(subscription{std::string{fqn}, qos, type_id, std::string{type_name}, std::move(cb), std::move(obj)});
         if(first_for_fqn)
         {
-            self_attach(fqn, qos, type_id);
+            m_self_delivery.attach(fqn, qos, type_id);
             m_engine.upgrade().coordinator().on_local_subscriber(fqn, true);
         }
         if(capture)
             m_engine.observation().capture().set_topic(wire::fqn_topic_hash(fqn), *capture);
         m_engine.upgrade().coordinator().set_topic_hint(fqn, qos.dispatch);
-        provision_same_host_ring(fqn, subscriber_effective_bytes(qos), std::nullopt);
+        m_same_host.provision_ring(fqn, subscriber_effective_bytes(qos), std::nullopt);
         m_engine.awareness().note_local_topic(fqn, type_name, type_id, graph::topic_role::subscriber);
         m_engine.observation().fanout().post_endpoint(fqn, {io::endpoint_edge::subscriber_registered, wire::fqn_topic_hash(fqn), type_id});
         m_discovery.for_each_demand_target([&](const plexus::node_id &peer)
@@ -493,7 +488,7 @@ private:
     // Reached only after the fqn's last subscriber is gone, so its one (participant, topic, subscriber) edge drops.
     void retire_fqn_demand(std::string_view fqn)
     {
-        self_detach(fqn);
+        m_self_delivery.detach(fqn);
         m_engine.upgrade().coordinator().on_local_subscriber(fqn, false);
         m_engine.awareness().forget_local_topic(fqn, graph::topic_role::subscriber);
         m_engine.observation().fanout().post_endpoint(fqn, {io::endpoint_edge::subscriber_retired, wire::fqn_topic_hash(fqn), std::nullopt});
@@ -512,18 +507,18 @@ private:
         m_engine.observation().capture().declare_topic(wire::fqn_topic_hash(fqn), capture);
         m_engine.observation().fanout().post_endpoint(fqn, {io::endpoint_edge::publisher_declared, wire::fqn_topic_hash(fqn), type_id, type_name, schema_hint});
         const std::size_t effective_bytes = io::effective_max(qos, m_max_message_bytes);
-        provision_same_host_ring(fqn, effective_bytes, geometry);
+        m_same_host.provision_ring(fqn, effective_bytes, geometry);
         m_engine.upgrade().coordinator().set_topic_hint(fqn, qos.dispatch);
         m_presence.note_publisher(m_engine, fqn, type_name, type_id);
         if constexpr(k_has_shm_self_carrier)
-            sync_self_carrier(fqn);
+            m_self_delivery.sync_carrier(fqn);
     }
 
     void retire_publisher_seam(std::string_view fqn)
     {
         m_presence.forget_publisher(m_engine, fqn);
         if constexpr(k_has_shm_self_carrier)
-            sync_self_carrier(fqn);
+            m_self_delivery.sync_carrier(fqn);
         m_engine.observation().fanout().post_endpoint(fqn, {io::endpoint_edge::publisher_dropped, wire::fqn_topic_hash(fqn), std::nullopt});
     }
 
@@ -535,165 +530,6 @@ private:
     std::size_t subscriber_effective_bytes(const io::subscriber_qos &qos) const noexcept
     {
         return qos.requested_max_message_bytes != 0 ? static_cast<std::size_t>(qos.requested_max_message_bytes) : m_max_message_bytes;
-    }
-
-    void install_self_loopback()
-    {
-        if constexpr(k_has_self_loopback)
-            m_self_route.bind([this](const io::object_carrier &carrier) { loopback_object(carrier); }, [this](std::span<const std::byte> framed) { loopback_bytes(framed); });
-    }
-
-    // The carrier arrives addref'd by the channel's posted send_object and is released after this returns; a retired
-    // subscriber is a safe no-op, since the dispatch re-scans the table.
-    void loopback_object(const io::object_carrier &carrier)
-    {
-        const std::string_view fqn = m_engine.messages().registry().fqn_for(carrier.topic_hash);
-        if(!fqn.empty())
-            m_dispatch.deliver(fqn, carrier, m_logger);
-    }
-
-    void loopback_bytes(std::span<const std::byte> framed)
-    {
-        if constexpr(k_has_self_loopback)
-        {
-            const auto hdr = wire::decode_header(framed);
-            if(!hdr)
-                return;
-            const std::span<const std::byte> inner = framed.subspan(wire::header_size);
-            const bool has_source_identity         = (hdr->flags & wire::k_flag_source_identity) != 0;
-            io::message_info info{};
-            info.from_intra_process = true;
-            m_engine.messages().delivery().deliver(inner, info, m_id, has_source_identity,
-                                                   [this](std::string_view fqn, std::span<const std::byte> data, const io::message_info &mi) { m_dispatch.deliver(fqn, data, mi); });
-        }
-    }
-
-    // The intra-node attach is a free registry entry, so it engages on every first subscribe; the shm self-ring mints
-    // an OS region, so it engages only when a same-node publisher and subscriber coexist.
-    void self_attach(std::string_view fqn, const io::subscriber_qos &qos, std::optional<std::uint64_t> type_id)
-    {
-        if constexpr(k_has_self_loopback)
-            m_engine.messages().attach_local(fqn, m_self_route.route(), m_service_name, qos, type_id);
-        else if constexpr(k_has_shm_self_carrier)
-            sync_self_carrier(fqn);
-    }
-
-    void self_detach(std::string_view fqn)
-    {
-        if constexpr(k_has_self_loopback)
-            m_engine.messages().detach_local(fqn, m_self_route.route());
-        else if constexpr(k_has_shm_self_carrier)
-            sync_self_carrier(fqn);
-    }
-
-    void sync_self_carrier(std::string_view fqn)
-    {
-        m_self_route.sync(m_engine, m_presence, m_subscriptions, fqn, [this](const std::string &key) { install_shm_self_carrier(key); });
-    }
-
-    // The node's own subscriber reads its publisher's ring as one more consumer, so one write serves the node and every
-    // co-host reader; its latched replay reaches the node alone, posted as one operation of the node.
-    void install_shm_self_carrier(const std::string &fqn)
-    {
-        engine_channel *lane = m_engine.upgrade().coordinator().hold_self(fqn);
-        if(lane == nullptr)
-            return;
-        std::shared_ptr<void> reader = mint_self_reader(fqn);
-        if(!reader)
-            return m_engine.upgrade().coordinator().release_self(fqn);
-        m_self_route.add_carrier(fqn, std::move(reader));
-        auto replay = [this, fqn](std::span<const std::byte> framed)
-        {
-            if(m_close_sequence.ops().settled())
-                return;
-            m_close_sequence.ops().begin();
-            policy_type::post(m_executor,
-                              [this, fqn, owned = std::vector<std::byte>(framed.begin(), framed.end())]
-                              {
-                                  m_close_sequence.ops().end();
-                                  self_carrier_bytes(fqn, owned);
-                              });
-        };
-        m_engine.messages().attach_local(fqn, *lane, m_service_name, m_subscriptions.qos_for(fqn), m_subscriptions.type_id_for(fqn), replay);
-    }
-
-    // Type-erased so the self-route holds one map value type, and resumed at its attach, since the node's own
-    // subscriber receives no wire copy.
-    std::shared_ptr<void> mint_self_reader(const std::string &fqn)
-    {
-        std::shared_ptr<void> reader;
-        for_each_shm_member(
-                [&](auto &m)
-                {
-                    auto held = m.mint_receive_companion(fqn, m.self_id(), [this, fqn] { m_self_route.teardown(m_engine, fqn); });
-                    if(held)
-                        held->resume([this, fqn](std::span<const std::byte> framed) { self_carrier_bytes(fqn, framed); });
-                    reader = std::shared_ptr<void>{std::move(held)};
-                });
-        return reader;
-    }
-
-    // Bypasses the session-keyed intake (a node has no session to itself); the topic's lane is the deliver peer's
-    // channel, never dereferenced.
-    void self_carrier_bytes(std::string_view fqn, std::span<const std::byte> framed)
-    {
-        if constexpr(k_has_shm_self_carrier)
-        {
-            engine_channel *lane = m_engine.upgrade().coordinator().self_channel(fqn);
-            const auto hdr       = wire::decode_header(framed);
-            if(lane == nullptr || !hdr)
-                return;
-            const std::span<const std::byte> inner = framed.subspan(wire::header_size);
-            const bool has_source_identity         = (hdr->flags & wire::k_flag_source_identity) != 0;
-            io::message_info info{};
-            info.from_intra_process = true;
-            m_engine.messages().delivery().deliver(inner, info, m_id, has_source_identity,
-                                                   [this](std::string_view fqn, std::span<const std::byte> data, const io::message_info &mi) { m_dispatch.deliver(fqn, data, mi); });
-        }
-    }
-
-    template<typename F>
-    void for_each_shm_member(F &&fn)
-    {
-        if constexpr(std::tuple_size_v<transport_tuple> == 1)
-        {
-            if constexpr(detail::member_has_shm_ring<engine_transport>)
-                fn(m_leaf);
-        }
-        else
-        {
-            m_leaf.for_each_member(
-                    [&](auto &m)
-                    {
-                        using M = std::remove_reference_t<decltype(m)>;
-                        if constexpr(detail::member_has_shm_ring<M>)
-                            fn(m);
-                    });
-        }
-    }
-
-    void provision_same_host_ring(std::string_view fqn, std::size_t effective_bytes, std::optional<io::same_host_geometry> geometry)
-    {
-        std::string key{fqn};
-        for_each_shm_member([&](auto &m) { m.set_topic_geometry(key, effective_bytes, geometry.value_or(m.default_geometry())); });
-    }
-
-    // Each shm member learns the node's id and universe before any ring is minted.
-    void install_upgrade_coordinator(std::uint32_t universe)
-    {
-        for_each_shm_member(
-                [this, universe](auto &m)
-                {
-                    m.bind_node(m_id, universe);
-                    m_engine.upgrade().coordinator().on_policy(m.upgrade_policy());
-                    detail::install_same_host_upgrade(m_engine, m);
-                });
-    }
-
-    // A member may outlive the node, so the node withdraws the counting its registry reports into before the engine goes.
-    void withdraw_fallback_counting()
-    {
-        for_each_shm_member([](auto &m) { m.registry().on_fallback(nullptr); });
     }
 
     // Captureless lambdas (plain function pointers, no allocation) that recover the node through affine(), so the
