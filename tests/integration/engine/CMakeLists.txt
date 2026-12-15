@@ -102,12 +102,21 @@ plexus_add_catch_test(test_null_relay_role
     SOURCES test_null_relay_role.cpp
     LINKS plexus::core plexus::wire plexus::inproc plexus::testing)
 
-# A leaf engine holds the empty relay twin: nm over the leaf-only binary finds no relay role, report emitter, splice or
-# report-encode symbol. Registered only where the toolchain provides nm, since the scan cannot run without one.
+# A leaf engine holds the empty relay twin: the leaf-only binary carries no relay role, report emitter, splice or
+# report-encode symbol. The scan reads nm output, or the PDB where an MSVC-ABI linker keeps the symbols there; it is
+# registered only where the toolchain provides nm.
 if(CMAKE_NM)
+    if(MSVC)
+        cmake_path(GET CMAKE_NM PARENT_PATH nm_dir)
+        cmake_path(GET CMAKE_CXX_COMPILER PARENT_PATH cxx_dir)
+        find_program(PLEXUS_LLVM_PDBUTIL NAMES llvm-pdbutil HINTS ${nm_dir} ${cxx_dir})
+        set(symbol_source -DPDB=$<TARGET_PDB_FILE:test_null_relay_role> -DPDBUTIL=${PLEXUS_LLVM_PDBUTIL})
+    else()
+        set(symbol_source -DNM=${CMAKE_NM})
+    endif()
     add_test(NAME integration.null_relay_no_relay_symbol
         COMMAND ${CMAKE_COMMAND}
             -DBINARY=$<TARGET_FILE:test_null_relay_role>
-            -DNM=${CMAKE_NM}
+            ${symbol_source}
             -P ${CMAKE_CURRENT_SOURCE_DIR}/null_relay_symbol_guard.cmake)
 endif()
