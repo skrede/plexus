@@ -88,10 +88,12 @@ struct manual_clock
     {
         return current;
     }
+
     static void reset() noexcept
     {
         current = time_point{};
     }
+
     static void advance(duration d) noexcept
     {
         current += d;
@@ -244,6 +246,7 @@ struct two_node
     {
         ex.drain();
     }
+
     void advance(std::chrono::nanoseconds d)
     {
         manual_clock::advance(d);
@@ -330,6 +333,7 @@ struct recording_drop_observer final : plexus::io::observer
     {
         seen.push_back(ev.cause);
     }
+
     bool any() const
     {
         return !seen.empty();
@@ -356,6 +360,7 @@ struct backing_region
         m_data       = reinterpret_cast<std::byte *>(aligned);
         m_size       = bytes;
     }
+
     std::span<std::byte> span() const noexcept
     {
         return {m_data, m_size};
@@ -392,10 +397,12 @@ public:
     {
         return plexus::shm::region_status::failed;
     }
+
     plexus::shm::region_status attach(std::string_view, region_handle &)
     {
         return plexus::shm::region_status::not_found;
     }
+
     void set_attach_policy(plexus::detail::move_only_function<bool(std::string_view)>)
     {
     }
