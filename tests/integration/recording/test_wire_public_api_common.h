@@ -10,6 +10,7 @@
 // witness proves it), and a recorder on it records no wire_frame. The opt-in is a designated-
 // initializer node_options field (consumer-sovereign, RAII), never a setter.
 
+#include "recorded_stream.h"
 #include "in_memory_byte_sink.h"
 
 #include "plexus/node.h"
@@ -42,6 +43,7 @@
 #include <vector>
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 #include <system_error>
 
 namespace wire_public_api_fixture {
@@ -129,6 +131,18 @@ inline plexus::node_options base_opts(bool eager)
     opts.redial_seed  = 0xD00Du;
     opts.dial_eagerly = eager;
     return opts;
+}
+
+inline void publish_readings(typed_publisher &pub, inproc_executor<> &ex, int count)
+{
+    for(int i = 0; i < count; ++i)
+    {
+        auto loan = pub.borrow();
+        REQUIRE(loan);
+        loan->value = static_cast<std::uint32_t>(i);
+        pub.publish(std::move(loan));
+        ex.drain();
+    }
 }
 
 inline std::size_t count_wire_frames(std::span<const std::byte> stream)

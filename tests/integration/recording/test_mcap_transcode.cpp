@@ -8,10 +8,10 @@
 // round-trip verbatim), proving the serializer-agnostic contract end to end.
 
 #include "in_memory_byte_sink.h"
+#include "test_capture_session_common.h"
 
 #include "plexus/tools/flat_to_mcap.h"
 
-#include "plexus/node.h"
 #include "plexus/expected.h"
 #include "plexus/recorder.h"
 #include "plexus/publisher.h"
@@ -19,23 +19,9 @@
 #include "plexus/wire_bytes.h"
 #include "plexus/type_schema.h"
 #include "plexus/typed_codec.h"
-#include "plexus/node_options.h"
-#include "plexus/recording_qos.h"
 #include "plexus/recorder_options.h"
-#include "plexus/wire_capture_qos.h"
-
-#include "plexus/io/capture_policy.h"
-#include "plexus/io/recording_channel.h"
-#include "plexus/io/wire_capturing_transport.h"
 
 #include "plexus/wire/topic_hash.h"
-
-#include "plexus/inproc/inproc_bus.h"
-#include "plexus/inproc/inproc_policy.h"
-#include "plexus/inproc/inproc_executor.h"
-#include "plexus/inproc/inproc_transport.h"
-
-#include "plexus/discovery/static_discovery.h"
 
 #include "plexus/hints/robotics.h"
 
@@ -48,7 +34,6 @@
 
 #include <span>
 #include <cctype>
-#include <chrono>
 #include <string>
 #include <vector>
 #include <cstddef>
@@ -62,155 +47,9 @@
 #include <unordered_map>
 #include <unordered_set>
 
+using namespace capture_session_fixture;
+
 namespace {
-
-using plexus::inproc::inproc_bus;
-using plexus::inproc::inproc_policy;
-using plexus::inproc::inproc_executor;
-using plexus::inproc::inproc_transport;
-using plexus::discovery::static_discovery;
-
-using plexus::io::wire_capturing_policy;
-using plexus::io::wire_capturing_transport;
-
-using wire_policy    = wire_capturing_policy<inproc_policy>;
-using wire_transport = wire_capturing_transport<inproc_transport<>, inproc_policy>;
-
-using bare_node = plexus::node<inproc_policy, inproc_transport<>>;
-using wire_node = plexus::node<wire_policy, wire_transport>;
-
-struct reading
-{
-    std::uint32_t value{};
-};
-
-struct reading_codec
-{
-    using value_type = reading;
-
-    plexus::wire_bytes<> encode(const reading &v) const
-    {
-        auto owner = std::make_shared<std::vector<std::byte>>(4);
-        for(int i = 0; i < 4; ++i)
-            (*owner)[i] = static_cast<std::byte>((v.value >> (8 * i)) & 0xff);
-        std::span<const std::byte> view{owner->data(), owner->size()};
-        return plexus::wire_bytes<>{view, std::move(owner)};
-    }
-
-    plexus::expected<void, std::error_code> decode(std::span<const std::byte> bytes, reading &out) const
-    {
-        if(bytes.size() != 4)
-            return plexus::expected<void, std::error_code>{plexus::unexpect, std::make_error_code(std::errc::invalid_argument)};
-        std::uint32_t v = 0;
-        for(int i = 0; i < 4; ++i)
-            v |= static_cast<std::uint32_t>(static_cast<std::uint8_t>(bytes[i])) << (8 * i);
-        out.value = v;
-        return {};
-    }
-
-    plexus::type_identity type_info() const
-    {
-        return {0x9A9A0001u, "reading"};
-    }
-};
-
-static_assert(plexus::typed_codec<reading_codec>);
-
-using typed_publisher  = plexus::publisher<reading_codec>;
-using typed_subscriber = plexus::subscriber<reading_codec>;
-
-plexus::node_id make_id(std::uint8_t seed)
-{
-    plexus::node_id id{};
-    id[0] = std::byte{seed};
-    return id;
-}
-
-plexus::node_options base_opts(plexus::wire_capture_qos wire = {})
-{
-    plexus::node_options opts;
-    opts.reconnect    = plexus::io::reconnect_options{std::chrono::milliseconds(50), std::chrono::milliseconds(2000), std::nullopt, std::nullopt};
-    opts.redial_seed  = 0xD00Du;
-    opts.dial_eagerly = true;
-    opts.wire         = wire;
-    return opts;
-}
-
-plexus::typed_publisher_options payload_capture_opts()
-{
-    plexus::typed_publisher_options popts;
-    popts.capture = plexus::recording_qos{.fidelity = plexus::io::capture_fidelity::payload};
-    return popts;
-}
-
-struct bare_pair
-{
-    inproc_bus<> bus;
-    inproc_executor<> ex{bus};
-    static_discovery disc{{}};
-    inproc_transport<> consumer_tp{ex, bus};
-    inproc_transport<> producer_tp{ex, bus};
-    bare_node consumer{ex, disc, make_id(0x0A), consumer_tp, base_opts()};
-    bare_node producer{ex, disc, make_id(0x0B), producer_tp, base_opts()};
-
-    void listen()
-    {
-        consumer.listen({"inproc", "host-a:5000"});
-        producer.listen({"inproc", "host-b:6000"});
-        ex.drain();
-    }
-};
-
-template<typename Recorder>
-void drain_recorder(Recorder &recorder)
-{
-    while(recorder.pump())
-        ;
-    recorder.flush();
-}
-
-void publish_readings(typed_publisher &pub, inproc_executor<> &ex, int count)
-{
-    for(int i = 0; i < count; ++i)
-    {
-        auto loan = pub.borrow();
-        REQUIRE(loan);
-        loan->value = static_cast<std::uint32_t>(i);
-        pub.publish(std::move(loan));
-        ex.drain();
-    }
-}
-
-std::vector<std::byte> capture_session(int count)
-{
-    inproc_bus<> bus;
-    inproc_executor<> ex{bus};
-    static_discovery disc{{}};
-
-    inproc_transport<> consumer_tp{ex, bus};
-    inproc_transport<> producer_inner{ex, bus};
-    wire_transport producer_tp{producer_inner};
-
-    bare_node consumer{ex, disc, make_id(0x0A), consumer_tp, base_opts()};
-    wire_node producer{ex, disc, make_id(0x0B), producer_tp, base_opts({.enabled = true, .position = plexus::wire_crypto_position::cleartext})};
-
-    in_memory_byte_sink sink;
-    auto recorder = producer.record(sink);
-
-    consumer.listen({"inproc", "host-a:5000"});
-    producer.listen({"inproc", "host-b:6000"});
-    ex.drain();
-
-    typed_subscriber sub{consumer, "telemetry", [](const reading &) {}};
-    typed_publisher pub{producer, "telemetry", plexus::typed_publisher_options{}, reading_codec{}};
-    ex.drain();
-
-    publish_readings(pub, ex, count);
-    drain_recorder(recorder);
-
-    const auto span = sink.bytes();
-    return std::vector<std::byte>(span.begin(), span.end());
-}
 
 struct read_back
 {
@@ -314,24 +153,71 @@ std::vector<std::byte> slurp(const std::filesystem::path &path)
     return out;
 }
 
+// A scratch path under the temp directory, cleared before a case writes it and removed when the case ends.
+struct temp_output
+{
+    std::filesystem::path path;
+
+    explicit temp_output(std::string_view name)
+            : path(std::filesystem::temp_directory_path() / std::filesystem::path{name})
+    {
+        std::filesystem::remove_all(path);
+    }
+
+    temp_output(const temp_output &)            = delete;
+    temp_output &operator=(const temp_output &) = delete;
+
+    ~temp_output()
+    {
+        std::filesystem::remove_all(path);
+    }
+};
+
+// Every "json" message channel references a legal schema encoding ("jsonschema" or none). Returns whether any
+// channel references a jsonschema.
+bool require_legal_json_channels(const read_back &rb)
+{
+    bool saw_jsonschema = false;
+    for(const auto &[topic, enc] : rb.channel_encodings)
+    {
+        const auto &[msg_enc, schema_enc] = enc;
+        if(msg_enc == "json")
+        {
+            REQUIRE((schema_enc.empty() || schema_enc == "jsonschema"));
+            if(schema_enc == "jsonschema")
+                saw_jsonschema = true;
+        }
+    }
+    return saw_jsonschema;
 }
 
-TEST_CASE("mcap transcode round-trips a captured session through the mcap reader", "[mcap_transcode][mcap]")
+struct captured_session
 {
-    const int count = 8;
-    const auto flat = capture_session(count);
+    int count;
+    std::vector<std::byte> flat;
+    temp_output out;
+
+    captured_session()
+            : count(8)
+            , flat(capture_session(count))
+            , out("plexus_transcode_roundtrip.mcap")
+    {
+    }
+};
+
+}
+
+TEST_CASE_METHOD(captured_session, "mcap transcode round-trips a captured session through the mcap reader", "[mcap_transcode][mcap]")
+{
     REQUIRE(!flat.empty());
 
-    const auto out = std::filesystem::temp_directory_path() / std::filesystem::path{"plexus_transcode_roundtrip.mcap"};
-    std::filesystem::remove(out);
-
-    const auto result = plexus::tools::flat_to_mcap(flat, out);
+    const auto result = plexus::tools::flat_to_mcap(flat, out.path);
     REQUIRE(result.ok);
     REQUIRE(result.messages > 0);
     REQUIRE(result.channels > 0);
     REQUIRE(result.recovered >= static_cast<std::size_t>(count));
 
-    const auto rb = read_mcap(out);
+    const auto rb = read_mcap(out.path);
     REQUIRE(rb.total_messages > 0);
 
     // The sample topic round-trips as its own per-topic channel carrying the captured
@@ -355,32 +241,28 @@ TEST_CASE("mcap transcode round-trips a captured session through the mcap reader
     // through the transcode with no decode in the path.
     for(std::uint32_t v = 0; v < static_cast<std::uint32_t>(count); ++v)
         REQUIRE(rb.wire_tail_values.count(v) == 1);
+}
 
-    // Every "json" message channel references a legal schema encoding ("jsonschema" or
-    // none) — the exact rule Foxglove rejected when the transcode emitted "json" as the
-    // schema encoding. The synthesized event + wire-meta channels carry a real jsonschema.
-    bool saw_jsonschema = false;
-    for(const auto &[topic, enc] : rb.channel_encodings)
-    {
-        const auto &[msg_enc, schema_enc] = enc;
-        if(msg_enc == "json")
-        {
-            REQUIRE((schema_enc.empty() || schema_enc == "jsonschema"));
-            if(schema_enc == "jsonschema")
-                saw_jsonschema = true;
-        }
-    }
+TEST_CASE_METHOD(captured_session, "mcap transcode writes legal json channels and an indexed summary for a captured session", "[mcap_transcode][mcap]")
+{
+    REQUIRE(!flat.empty());
+
+    const auto result = plexus::tools::flat_to_mcap(flat, out.path);
+    REQUIRE(result.ok);
+
+    // The exact rule Foxglove rejected when the transcode emitted "json" as the schema
+    // encoding. The synthesized event + wire-meta channels carry a real jsonschema.
+    const auto rb             = read_mcap(out.path);
+    const bool saw_jsonschema = require_legal_json_channels(rb);
     REQUIRE(saw_jsonschema);
 
     // The output is INDEXED: the Summary section parses on its own (no fallback rescan), and
     // carries chunk indexes + statistics. A relapse to an unindexed (noChunking) write — the
     // state Foxglove warns about — fails this guard.
-    const auto sc = read_summary(out);
+    const auto sc = read_summary(out.path);
     REQUIRE(sc.summary_ok);
     REQUIRE(sc.chunk_indexes > 0);
     REQUIRE(sc.message_count > 0);
-
-    std::filesystem::remove(out);
 }
 
 namespace {
@@ -462,17 +344,16 @@ TEST_CASE("mcap transcode labels a declared data channel from a codec-keyed prov
     const auto flat = capture_declared_and_opaque(count);
     REQUIRE(!flat.empty());
 
-    const auto out = std::filesystem::temp_directory_path() / std::filesystem::path{"plexus_transcode_declared.mcap"};
-    std::filesystem::remove(out);
+    const temp_output out{"plexus_transcode_declared.mcap"};
 
     // Bind the declared type's schema through the escape-hatch provider keyed on the codec's own
     // type_info().type_id — the id is stated once in type_info() and read here, never restated.
     std::unordered_map<std::uint64_t, plexus::tools::mcap_schema> declared_schemas;
     declared_schemas.emplace(json_reading_codec{}.type_info().type_id, plexus::tools::mcap_schema{"json", "json_reading", "jsonschema", std::string{k_reading_jsonschema}});
-    const auto result = plexus::tools::flat_to_mcap(flat, out, plexus::tools::provider_from_map(std::move(declared_schemas)));
+    const auto result = plexus::tools::flat_to_mcap(flat, out.path, plexus::tools::provider_from_map(std::move(declared_schemas)));
     REQUIRE(result.ok);
 
-    const auto rb = read_mcap(out);
+    const auto rb = read_mcap(out.path);
     REQUIRE(rb.topics.count("declared.telemetry") == 1);
     REQUIRE(rb.topics.count("opaque.telemetry") == 1);
 
@@ -489,14 +370,7 @@ TEST_CASE("mcap transcode labels a declared data channel from a codec-keyed prov
 
     // The json-channel legality rule (the Foxglove doctor rule) still holds for every json
     // channel — including the now-declared data channel.
-    for(const auto &[topic, enc] : rb.channel_encodings)
-    {
-        const auto &[msg_enc, schema_enc] = enc;
-        if(msg_enc == "json")
-            REQUIRE((schema_enc.empty() || schema_enc == "jsonschema"));
-    }
-
-    std::filesystem::remove(out);
+    require_legal_json_channels(rb);
 }
 
 namespace {
@@ -696,17 +570,16 @@ TEST_CASE("mcap transcode: the consumer type_id provider wins over the hint tran
 // capture DECODES; it CANNOT and does NOT establish "plots in Foxglove" — that is the manual
 // human-gated GUI spot-check (examples/recording/foxglove-plot-check.md) that headless execution
 // cannot fake.
-TEST_CASE("mcap decode-level acceptance: bundled file_sink + rotation decode standalone (never asserts a plot)", "[mcap_transcode][mcap]")
+TEST_CASE("mcap decode-level acceptance: a bundled file_sink capture decodes standalone (never asserts a plot)", "[mcap_transcode][mcap]")
 {
     const int count = 4;
 
-    const auto bundled_dir = std::filesystem::temp_directory_path() / std::filesystem::path{"plexus_transcode_bundled"};
-    std::filesystem::remove_all(bundled_dir);
-    std::filesystem::create_directories(bundled_dir);
+    const temp_output bundled_dir{"plexus_transcode_bundled"};
+    std::filesystem::create_directories(bundled_dir.path);
 
-    // (1) The bundled host file_sink: drain a live capture straight to a file, read it back, and
-    // transcode. The pose channel's foxglove.PoseInFrame decoration is derived from the codec hint alone.
-    const auto plxr = bundled_dir / "pose.plxr";
+    // Drain a live capture straight to a file, read it back, and transcode. The pose channel's
+    // foxglove.PoseInFrame decoration is derived from the codec hint alone.
+    const auto plxr = bundled_dir.path / "pose.plxr";
     {
         plexus::recording::host::file_sink fs{plxr};
         run_pose_session(fs, count);
@@ -714,7 +587,7 @@ TEST_CASE("mcap decode-level acceptance: bundled file_sink + rotation decode sta
     const auto flat = slurp(plxr);
     REQUIRE(!flat.empty());
 
-    const auto mcap   = bundled_dir / "pose.mcap";
+    const auto mcap   = bundled_dir.path / "pose.mcap";
     const auto result = plexus::tools::flat_to_mcap(flat, mcap, plexus::tools::schema_provider{}, plexus::tools::well_known_schema_translator());
     REQUIRE(result.ok);
 
@@ -730,14 +603,18 @@ TEST_CASE("mcap decode-level acceptance: bundled file_sink + rotation decode sta
     REQUIRE(sc.summary_ok);
     REQUIRE(sc.chunk_indexes > 0);
     REQUIRE(sc.message_count > 0);
+}
 
-    // (2) The bundled rotating_sink: each rotated segment must transcode and decode standalone via
-    // its own Summary (the primed preamble makes every segment self-contained).
-    const auto rot_dir = std::filesystem::temp_directory_path() / std::filesystem::path{"plexus_transcode_rot"};
-    std::filesystem::remove_all(rot_dir);
-    std::filesystem::create_directories(rot_dir);
+TEST_CASE("mcap decode-level acceptance: every rotated segment decodes standalone (never asserts a plot)", "[mcap_transcode][mcap]")
+{
+    const int count = 4;
 
-    const auto segments = capture_pose_rotating(rot_dir, count);
+    // Each rotated segment must transcode and decode standalone via its own Summary (the primed
+    // preamble makes every segment self-contained).
+    const temp_output rot_dir{"plexus_transcode_rot"};
+    std::filesystem::create_directories(rot_dir.path);
+
+    const auto segments = capture_pose_rotating(rot_dir.path, count);
     REQUIRE(segments.size() == 2);
 
     for(std::size_t i = 0; i < segments.size(); ++i)
@@ -745,7 +622,7 @@ TEST_CASE("mcap decode-level acceptance: bundled file_sink + rotation decode sta
         const auto seg_flat = slurp(segments[i]);
         REQUIRE(!seg_flat.empty());
 
-        const auto seg_mcap   = rot_dir / std::filesystem::path{"seg_" + std::to_string(i) + ".mcap"};
+        const auto seg_mcap   = rot_dir.path / std::filesystem::path{"seg_" + std::to_string(i) + ".mcap"};
         const auto seg_result = plexus::tools::flat_to_mcap(seg_flat, seg_mcap, plexus::tools::schema_provider{}, plexus::tools::well_known_schema_translator());
         REQUIRE(seg_result.ok);
 
@@ -759,9 +636,6 @@ TEST_CASE("mcap decode-level acceptance: bundled file_sink + rotation decode sta
             if(enc.first == "json")
                 REQUIRE((enc.second.empty() || enc.second == "jsonschema"));
     }
-
-    std::filesystem::remove_all(bundled_dir);
-    std::filesystem::remove_all(rot_dir);
 }
 
 namespace {

@@ -116,6 +116,32 @@ inline plexus::node_options base_opts()
     return opts;
 }
 
+// A consumer and a producer on one inproc bus, both listening.
+struct capture_pair
+{
+    inproc_bus<> bus;
+    inproc_executor<> ex;
+    static_discovery disc;
+    inproc_transport<> consumer_tp;
+    inproc_transport<> producer_tp;
+    bare_node consumer;
+    bare_node producer;
+
+    capture_pair(std::uint8_t consumer_seed, std::uint8_t producer_seed, const plexus::node_options &producer_opts)
+            : bus()
+            , ex{bus}
+            , disc{{}}
+            , consumer_tp{ex, bus}
+            , producer_tp{ex, bus}
+            , consumer{ex, disc, make_id(consumer_seed), consumer_tp, base_opts()}
+            , producer{ex, disc, make_id(producer_seed), producer_tp, producer_opts}
+    {
+        consumer.listen({"inproc", "host-a:5000"});
+        producer.listen({"inproc", "host-b:6000"});
+        ex.drain();
+    }
+};
+
 inline std::span<const std::byte> as_bytes(std::string_view s)
 {
     return {reinterpret_cast<const std::byte *>(s.data()), s.size()};

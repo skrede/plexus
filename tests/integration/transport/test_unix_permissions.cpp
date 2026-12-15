@@ -88,6 +88,20 @@ struct deny_all_peer_cred final : public pio::security::peer_cred_policy
     }
 };
 
+::asio::local::stream_protocol::socket connect_local(::asio::io_context &io, const std::string &path)
+{
+    ::asio::local::stream_protocol::socket client{io};
+    client.connect(::asio::local::stream_protocol::endpoint(path));
+    return client;
+}
+
+void poll_for(::asio::io_context &io, std::chrono::milliseconds window)
+{
+    auto bound = std::chrono::steady_clock::now() + window;
+    while(std::chrono::steady_clock::now() < bound)
+        io.poll();
+}
+
 }
 
 TEST_CASE("unix_permissions: the socket file is created owner-only 0700 by default", "[integration][unix][permissions]")
@@ -132,13 +146,13 @@ TEST_CASE("unix_permissions: a permissive process umask never widens the socket 
     REQUIRE((mode_of(t.path) & 0777) == 0700); // never widened by the permissive umask
 }
 
+// accept_any (the default) admits the local peer — a channel is handed up. A deny-all
+// policy refuses the accept fail-closed: the connect succeeds at the socket layer but no
+// channel is handed up, the session stays unestablished.
 TEST_CASE("unix_permissions: accept_any admits a local peer while a deny-all policy refuses "
           "fail-closed",
           "[integration][unix][permissions]")
 {
-    // accept_any (the default) admits the local peer — a channel is handed up. A deny-all
-    // policy refuses the accept fail-closed: the connect succeeds at the socket layer but no
-    // channel is handed up, the session stays unestablished.
     SECTION("accept_any admits")
     {
         temp_dir t;
@@ -154,8 +168,7 @@ TEST_CASE("unix_permissions: accept_any admits a local peer while a deny-all pol
                 });
         listener.start(pio::endpoint{"unix", t.path});
 
-        ::asio::local::stream_protocol::socket client{io};
-        client.connect(::asio::local::stream_protocol::endpoint(t.path));
+        auto client = connect_local(io, t.path);
         plexus::testing::pump_until(io, [&] { return accepted > 0; }, k_pump_bound);
         REQUIRE(accepted == 1);
     }
@@ -170,12 +183,9 @@ TEST_CASE("unix_permissions: accept_any admits a local peer while a deny-all pol
         listener.on_accepted([&](std::unique_ptr<pasio::unix_channel>) { ++accepted; });
         listener.start(pio::endpoint{"unix", t.path});
 
-        ::asio::local::stream_protocol::socket client{io};
-        client.connect(::asio::local::stream_protocol::endpoint(t.path));
+        auto client = connect_local(io, t.path);
 
-        auto bound = std::chrono::steady_clock::now() + std::chrono::milliseconds(300);
-        while(std::chrono::steady_clock::now() < bound)
-            io.poll();
+        poll_for(io, std::chrono::milliseconds(300));
         REQUIRE(accepted == 0); // refused fail-closed: no channel handed up
     }
 }

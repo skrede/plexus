@@ -11,6 +11,7 @@
 // supplied only in the test to interpret a sample's payload, proving the stream itself
 // carries raw bytes.
 
+#include "recorded_stream.h"
 #include "in_memory_byte_sink.h"
 
 #include "plexus/io/message_info.h"
@@ -80,13 +81,38 @@ inline std::span<const std::byte> bytes_of(const std::string &s)
     return {reinterpret_cast<const std::byte *>(s.data()), s.size()};
 }
 
-// Encode a complete in-memory stream of mixed-category records through a real byte_ring
-// drain into an in-memory sink. Returns the framed byte stream the reader consumes.
-inline std::vector<std::byte> encode_mixed_stream(record_stream_writer &w, byte_ring &ring, in_memory_byte_sink &sink, const std::string &payload)
+// A stream whose head is in the sink and whose sync marker is the ring's first record; drained() moves every
+// pushed record into the sink and returns the framed byte stream the reader consumes.
+struct stream_rig
 {
-    sink.write(w.begin_stream(7u, make_node(1), topic_capture_rule{}, {}));
+    record_stream_writer w;
+    byte_ring ring;
+    in_memory_byte_sink sink;
 
-    ring.try_push(w.sync_marker());
+    stream_rig(std::uint64_t clock_epoch, const node_id &node)
+            : w()
+            , ring(64u * 1024u)
+            , sink()
+    {
+        sink.write(w.begin_stream(clock_epoch, node, topic_capture_rule{}, {}));
+        ring.try_push(w.sync_marker());
+    }
+
+    std::span<const std::byte> drained()
+    {
+        while(ring.drain(sink, 4096))
+            ;
+        return sink.bytes();
+    }
+};
+
+// Encode a complete in-memory stream of mixed-category records through a real byte_ring
+// drain into an in-memory sink.
+inline std::vector<std::byte> encode_mixed_stream(const std::string &payload)
+{
+    stream_rig rig{7u, make_node(1)};
+    record_stream_writer &w = rig.w;
+    byte_ring &ring         = rig.ring;
 
     message_info info{};
     info.publication_sequence = 42;
@@ -110,10 +136,8 @@ inline std::vector<std::byte> encode_mixed_stream(record_stream_writer &w, byte_
     ee.type_id    = 0xC0DEu;
     ring.try_push(w.endpoint(14u, "topic/a", ee));
 
-    while(ring.drain(sink, 4096))
-        ;
-
-    return {sink.bytes().begin(), sink.bytes().end()};
+    const auto stream = rig.drained();
+    return {stream.begin(), stream.end()};
 }
 
 }

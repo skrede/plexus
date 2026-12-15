@@ -2,6 +2,30 @@
 
 using namespace host_sink_fixture;
 
+namespace {
+
+// A caller-forced rotation between two sample runs. Each new segment is primed with the recorder's
+// preamble, which is returned; the sink closes before the caller reads the segments back.
+std::vector<std::byte> capture_two_segments(const rotating_sink::options &opts)
+{
+    rotating_sink rs{opts};
+    flat_recorder rec{rs, 64u * 1024u, [n = std::uint64_t{0}]() mutable { return ++n; }};
+    rec.open(make_node(5), topic_capture_rule{});
+    rs.prime_preamble(rec.preamble());
+    const std::vector<std::byte> preamble_bytes{rec.preamble().begin(), rec.preamble().end()};
+
+    recording_sink tap{rec};
+    deliver_samples(tap, "seg/a", "first-", 0, 3);
+    drain_recorder(rec);
+
+    rs.rotate();
+    deliver_samples(tap, "seg/a", "second-", 100, 3);
+    drain_recorder(rec);
+    return preamble_bytes;
+}
+
+}
+
 TEST_CASE("recording_host_sink file_sink is byte_identical to the in-memory sink", "[recording_host_sink][file]")
 {
     in_memory_byte_sink mem;
@@ -68,44 +92,9 @@ TEST_CASE("recording_host_sink rotating_sink two-segment capture decodes standal
     opts.directory = dir;
     opts.basename  = "seg";
 
-    std::vector<std::byte> preamble_bytes;
-    {
-        rotating_sink rs{opts};
-        flat_recorder rec{rs, 64u * 1024u, [n = std::uint64_t{0}]() mutable { return ++n; }};
-        rec.open(make_node(5), topic_capture_rule{});
-        rs.prime_preamble(rec.preamble());
-        preamble_bytes.assign(rec.preamble().begin(), rec.preamble().end());
+    const std::vector<std::byte> preamble_bytes = capture_two_segments(opts);
 
-        recording_sink tap{rec};
-        for(int i = 0; i < 3; ++i)
-        {
-            message_info info{};
-            info.publication_sequence = static_cast<std::uint64_t>(i);
-            const std::string body    = "first-" + std::to_string(i);
-            tap.on_message_delivered("seg/a", info, message_view{bytes_of(body), {}});
-        }
-        while(rec.pump())
-            ;
-        rec.flush();
-
-        rs.rotate();
-        for(int i = 0; i < 3; ++i)
-        {
-            message_info info{};
-            info.publication_sequence = static_cast<std::uint64_t>(100 + i);
-            const std::string body    = "second-" + std::to_string(i);
-            tap.on_message_delivered("seg/a", info, message_view{bytes_of(body), {}});
-        }
-        while(rec.pump())
-            ;
-        rec.flush();
-    }
-
-    std::vector<std::filesystem::path> segs;
-    for(const auto &entry : std::filesystem::directory_iterator(dir))
-        if(entry.is_regular_file())
-            segs.push_back(entry.path());
-    std::sort(segs.begin(), segs.end());
+    const std::vector<std::filesystem::path> segs = sorted_segments(dir);
     REQUIRE(segs.size() == 2);
 
     REQUIRE_FALSE(preamble_bytes.empty());

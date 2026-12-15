@@ -279,6 +279,18 @@ std::vector<std::string> lines_of(const std::string &text)
     return out;
 }
 
+std::vector<std::string> log_temperature(net &n, plexus::log_format format)
+{
+    std::ostringstream out;
+    auto logger = n.sub_node.log<temperature_codec>("temp", plexus::value_logger_options{.out = out, .format = format}, temperature_codec{});
+    plexus::publisher<temperature_codec> pub{n.pub_node, "temp", {}, temperature_codec{}};
+    n.drive();
+
+    pub.publish(temperature{21});
+    n.drive();
+    return lines_of(out.str());
+}
+
 }
 
 TEST_CASE("value logger: a projection emits a named CSV header and per-sample rows", "[integration]")
@@ -327,15 +339,7 @@ TEST_CASE("value logger: a projection-less streamable type uses the operator<< t
 
     SECTION("csv single value column")
     {
-        std::ostringstream out;
-        auto logger = n.sub_node.log<temperature_codec>("temp", plexus::value_logger_options{.out = out, .format = plexus::log_format::csv}, temperature_codec{});
-        plexus::publisher<temperature_codec> pub{n.pub_node, "temp", {}, temperature_codec{}};
-        n.drive();
-
-        pub.publish(temperature{21});
-        n.drive();
-
-        const auto lines = lines_of(out.str());
+        const auto lines = log_temperature(n, plexus::log_format::csv);
         REQUIRE(lines.size() == 2);
         REQUIRE(lines[0] == "publication_sequence,value");
         REQUIRE(lines[1].find(",21C") != std::string::npos);
@@ -343,30 +347,14 @@ TEST_CASE("value logger: a projection-less streamable type uses the operator<< t
 
     SECTION("json single string field")
     {
-        std::ostringstream out;
-        auto logger = n.sub_node.log<temperature_codec>("temp", plexus::value_logger_options{.out = out, .format = plexus::log_format::jsonl}, temperature_codec{});
-        plexus::publisher<temperature_codec> pub{n.pub_node, "temp", {}, temperature_codec{}};
-        n.drive();
-
-        pub.publish(temperature{21});
-        n.drive();
-
-        const auto lines = lines_of(out.str());
+        const auto lines = log_temperature(n, plexus::log_format::jsonl);
         REQUIRE(lines.size() == 1);
         REQUIRE(lines[0] == "{\"value\":\"21C\"}");
     }
 
     SECTION("text line")
     {
-        std::ostringstream out;
-        auto logger = n.sub_node.log<temperature_codec>("temp", plexus::value_logger_options{.out = out, .format = plexus::log_format::text}, temperature_codec{});
-        plexus::publisher<temperature_codec> pub{n.pub_node, "temp", {}, temperature_codec{}};
-        n.drive();
-
-        pub.publish(temperature{21});
-        n.drive();
-
-        const auto lines = lines_of(out.str());
+        const auto lines = log_temperature(n, plexus::log_format::text);
         REQUIRE(lines.size() == 1);
         REQUIRE(lines[0].find("21C") != std::string::npos);
     }

@@ -2,7 +2,29 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <string_view>
+
 using namespace record_stream_fixture;
+
+namespace {
+
+void emit_participant_created(recording_sink<flat_recorder> &tap, const node_id &self)
+{
+    plexus::io::participant_event pe{};
+    pe.edge = plexus::io::participant_edge::created;
+    pe.self = self;
+    tap.on_participant(pe);
+}
+
+void emit_publisher_declared(recording_sink<flat_recorder> &tap, std::string_view fqn)
+{
+    endpoint_event ee{};
+    ee.edge       = endpoint_edge::publisher_declared;
+    ee.topic_hash = plexus::wire::fqn_topic_hash(fqn);
+    tap.on_endpoint(fqn, ee);
+}
+
+}
 
 TEST_CASE("recording_sink captures synthetic edges through the recorder to a byte_sink", "[record_stream][recorder]")
 {
@@ -15,15 +37,8 @@ TEST_CASE("recording_sink captures synthetic edges through the recorder to a byt
     recording_sink tap{recorder};
     REQUIRE(tap.observes_data_path());
 
-    plexus::io::participant_event pe{};
-    pe.edge = plexus::io::participant_edge::created;
-    pe.self = make_node(2);
-    tap.on_participant(pe);
-
-    endpoint_event ee{};
-    ee.edge       = endpoint_edge::publisher_declared;
-    ee.topic_hash = plexus::wire::fqn_topic_hash("sensor/imu");
-    tap.on_endpoint("sensor/imu", ee);
+    emit_participant_created(tap, make_node(2));
+    emit_publisher_declared(tap, "sensor/imu");
 
     const std::string body = "imu-sample-bytes";
     const plexus::io::message_view view{bytes_of(body), {}};
@@ -31,17 +46,11 @@ TEST_CASE("recording_sink captures synthetic edges through the recorder to a byt
     info.publication_sequence = 9;
     tap.on_message_delivered("sensor/imu", info, view);
 
-    while(recorder.pump())
-        ;
-    recorder.flush();
+    drain_recorder(recorder);
 
-    record_stream_reader r{sink.bytes()};
-    stream_definitions defs;
-    REQUIRE(r.read_definitions(defs));
+    const auto [defs, out, res] = read_recorded(sink.bytes());
     REQUIRE(defs.node == make_node(2));
 
-    std::vector<decoded_record> out;
-    const recovery_result res = r.recover(out);
     REQUIRE(res.header_ok);
     REQUIRE_FALSE(res.corruption_skipped);
     REQUIRE(out.size() == 3);

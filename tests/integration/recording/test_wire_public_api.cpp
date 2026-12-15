@@ -36,17 +36,8 @@ TEST_CASE("public API: a node that opts a transport into wire capture records wi
     typed_publisher pub{producer, "telemetry", plexus::typed_publisher_options{}, reading_codec{}};
     ex.drain();
 
-    for(int i = 0; i < 8; ++i)
-    {
-        auto loan = pub.borrow();
-        REQUIRE(loan);
-        loan->value = static_cast<std::uint32_t>(i);
-        pub.publish(std::move(loan));
-        ex.drain();
-    }
-    while(recorder.pump())
-        ;
-    recorder.flush();
+    publish_readings(pub, ex, 8);
+    drain_recorder(recorder);
 
     // The producer's recorder captured framed bytes off the live decorated channel: a node
     // that opted a transport into wire capture produces wire_frame records.

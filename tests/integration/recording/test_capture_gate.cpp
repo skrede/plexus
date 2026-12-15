@@ -44,6 +44,7 @@
 #include <vector>
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 #include <string_view>
 
 using plexus::inproc::inproc_bus;
@@ -241,6 +242,13 @@ int publish_k(capture_net &net, int k)
     return net.encode_calls;
 }
 
+void publish_tagged(capture_net &net, std::string value)
+{
+    counted_payload p;
+    p.value = std::move(value);
+    net.publish_once(p);
+}
+
 }
 
 TEST_CASE("capture gate: a metadata-only declaration forces no loan-path encode", "[integration][capture]")
@@ -323,9 +331,7 @@ TEST_CASE("capture gate: the default time_window mechanism admits one record per
     }
 }
 
-TEST_CASE("capture gate: the folded should_emit matches the dual gate across the observer x "
-          "selected matrix",
-          "[integration][capture]")
+TEST_CASE("capture gate: the folded should_emit matches the dual gate across the observer x selected matrix", "[integration][capture]")
 {
     SECTION("unselected topic WITH a data-path observer still posts the metadata floor")
     {
@@ -335,9 +341,7 @@ TEST_CASE("capture gate: the folded should_emit matches the dual gate across the
         net.b.observation().fanout().add(rec); // observes_data_path() == true
         net.drive();
 
-        counted_payload p;
-        p.value = "obs-no-select";
-        net.publish_once(p);
+        publish_tagged(net, "obs-no-select");
 
         REQUIRE(rec.for_topic(k_topic).published == 1);
         REQUIRE(net.encode_calls == 0); // observer-presence admits the floor, not a payload encode
@@ -349,9 +353,7 @@ TEST_CASE("capture gate: the folded should_emit matches the dual gate across the
         capture_net net;
         net.b.observation().capture().set_topic(topic_hash(), topic_capture_rule{.fidelity = capture_fidelity::payload});
 
-        counted_payload p;
-        p.value = "select-no-obs";
-        net.publish_once(p);
+        publish_tagged(net, "select-no-obs");
 
         REQUIRE(net.encode_calls == 1);
     }
@@ -362,9 +364,7 @@ TEST_CASE("capture gate: the folded should_emit matches the dual gate across the
         capture_net net;
         recording_observer rec; // registered ONLY as a tally; never added to the engine
 
-        counted_payload p;
-        p.value = "neither";
-        net.publish_once(p);
+        publish_tagged(net, "neither");
 
         REQUIRE(rec.for_topic(k_topic).published == 0);
         REQUIRE(net.encode_calls == 0);

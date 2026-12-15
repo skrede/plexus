@@ -34,17 +34,8 @@ TEST_CASE("public API: a default node records no wire frames (structural absence
     typed_publisher pub{producer, "telemetry", plexus::typed_publisher_options{}, reading_codec{}};
     ex.drain();
 
-    for(int i = 0; i < 8; ++i)
-    {
-        auto loan = pub.borrow();
-        REQUIRE(loan);
-        loan->value = static_cast<std::uint32_t>(i);
-        pub.publish(std::move(loan));
-        ex.drain();
-    }
-    while(recorder.pump())
-        ;
-    recorder.flush();
+    publish_readings(pub, ex, 8);
+    drain_recorder(recorder);
 
     // No wire opt-in, no decorator composed: the recorder captures the metadata/payload floor
     // but no wire_frame record — the wire tier is structurally absent.

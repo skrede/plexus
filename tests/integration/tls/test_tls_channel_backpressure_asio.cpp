@@ -1,6 +1,6 @@
 // The gated real-TLS bounded-outbox hardening leg
 // over asio loopback: the SECOND composition of the shared stream::detail::send_queue block (the
-// plaintext asio_channel pins the first via test #225). A real mutual-TLS pair handshakes over a
+// plaintext asio_channel composes the first). A real mutual-TLS pair handshakes over a
 // connected loopback socket; the server end NEVER reads, so the kernel send buffer fills
 // and the encrypted async_write stalls — the dialed channel's userspace outbox then
 // accumulates and the byte cap engages deterministically. A small cap (4 KiB) bounds the
@@ -56,7 +56,7 @@ using spki_digest = std::array<std::byte, 32>;
 namespace {
 
 // An ephemeral EC P-256 self-signed identity written to a temp dir (key 0600); the SPKI
-// digest is recorded for cross-pinning. Mirrors the tls_seam fixture.
+// digest is recorded for cross-pinning.
 struct identity_fixture
 {
     std::filesystem::path dir;
@@ -131,6 +131,92 @@ void pump(::asio::io_context &io, std::chrono::milliseconds window)
         io.poll();
 }
 
+void handshake(ptls::tls_channel &server, ptls::tls_channel &client, ::asio::io_context &server_io, ::asio::io_context &client_io)
+{
+    bool server_ready = false;
+    bool client_ready = false;
+    server.start_server_handshake([&] { server_ready = true; });
+    client.start_client_handshake("", [&] { client_ready = true; });
+
+    auto bound = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+    while(!(server_ready && client_ready) && std::chrono::steady_clock::now() < bound)
+    {
+        server_io.poll();
+        client_io.poll();
+    }
+    REQUIRE(server_ready);
+    REQUIRE(client_ready);
+}
+
+// Only the client context is pumped: the server stops reading, so its kernel/socket buffers
+// fill and the client's encrypted async_write stalls; the userspace outbox then accumulates
+// to the cap.
+void fill_outbox(ptls::tls_channel &client, ::asio::io_context &client_io, pio::congestion mode, std::size_t cap, const std::optional<pio::io_error> &err)
+{
+    std::vector<std::byte> kib(1024, std::byte{0x5A});
+    for(int i = 0; i < 8192; ++i)
+    {
+        client.send(kib);
+        client_io.poll();
+        REQUIRE(client.backpressured() <= cap); // NEVER grows past the cap
+        if(mode == pio::congestion::drop_newest && client.dropped_count() > 0)
+            break;
+        if(mode == pio::congestion::block && err.has_value())
+            break;
+    }
+}
+
+void require_congestion_edge(ptls::tls_channel &client, pio::congestion mode, std::size_t cap, const std::optional<pio::io_error> &err)
+{
+    if(mode == pio::congestion::drop_newest)
+    {
+        REQUIRE(client.dropped_count() > 0); // the overrun was shed at the publisher
+    }
+    else
+    {
+        REQUIRE(err.has_value());
+        REQUIRE(*err == pio::io_error::would_block); // block stalls, never grows
+        REQUIRE(client.dropped_count() == 0);        // block sheds nothing
+    }
+    REQUIRE(client.backpressured() <= cap);
+}
+
+void run_backpressure(const identity_fixture &server_id, const identity_fixture &client_id, pio::congestion mode)
+{
+    // TWO io_contexts: the server end runs on its own context that is pumped DURING the
+    // handshake but STOPPED once both ends are ready, so post-handshake the server's
+    // ssl::stream never reads. The kernel buffers then fill and the client's encrypted
+    // async_write stalls — the same never-reading-peer setup the plaintext leg
+    // uses (there a bare accepted socket that is never read; an ssl::stream cannot be
+    // "adopted without reading," so the equivalent is to stop servicing its reads).
+    ::asio::io_context client_io;
+    ::asio::io_context server_io;
+
+    ::asio::ip::tcp::acceptor acc{server_io, ::asio::ip::tcp::endpoint{::asio::ip::make_address("127.0.0.1"), 0}};
+    ::asio::ip::tcp::socket raw_server{server_io};
+    ::asio::ip::tcp::socket raw_client{client_io};
+    raw_client.connect(acc.local_endpoint());
+    acc.accept(raw_server);
+
+    auto server_cred = make_cred(server_id, client_id.digest);
+    auto client_cred = make_cred(client_id, server_id.digest);
+
+    constexpr std::size_t cap = 4096;
+    ptls::tls_channel server{server_io, std::move(raw_server), server_cred, {}, pio::congestion::block};
+    ptls::tls_channel client{client_io, std::move(raw_client), client_cred, stream::stream_inbound_options{}, mode, pio::egress_capacity::of_bytes(cap)};
+    handshake(server, client, server_io, client_io);
+
+    std::optional<pio::io_error> err;
+    client.on_error([&](pio::io_error e) { err = e; });
+    fill_outbox(client, client_io, mode, cap, err);
+    require_congestion_edge(client, mode, cap, err);
+
+    client.close();
+    server.close();
+    pump(client_io, std::chrono::milliseconds(20));
+    pump(server_io, std::chrono::milliseconds(20));
+}
+
 }
 
 TEST_CASE("tls channel: the bounded outbox sheds under congestion=drop and stalls under block over "
@@ -140,81 +226,6 @@ TEST_CASE("tls channel: the bounded outbox sheds under congestion=drop and stall
     identity_fixture server_id("srv");
     identity_fixture client_id("cli");
 
-    auto run = [&](pio::congestion mode)
-    {
-        // TWO io_contexts: the server end runs on its own context that is pumped DURING the
-        // handshake but STOPPED once both ends are ready, so post-handshake the server's
-        // ssl::stream never reads. The kernel buffers then fill and the client's encrypted
-        // async_write stalls — the same never-reading-peer setup the plaintext #225 leg
-        // uses (there a bare accepted socket that is never read; an ssl::stream cannot be
-        // "adopted without reading," so the equivalent is to stop servicing its reads).
-        ::asio::io_context client_io;
-        ::asio::io_context server_io;
-
-        ::asio::ip::tcp::acceptor acc{server_io, ::asio::ip::tcp::endpoint{::asio::ip::make_address("127.0.0.1"), 0}};
-        ::asio::ip::tcp::socket raw_server{server_io};
-        ::asio::ip::tcp::socket raw_client{client_io};
-        raw_client.connect(acc.local_endpoint());
-        acc.accept(raw_server);
-
-        auto server_cred = make_cred(server_id, client_id.digest);
-        auto client_cred = make_cred(client_id, server_id.digest);
-
-        constexpr std::size_t cap = 4096;
-        ptls::tls_channel server{server_io, std::move(raw_server), server_cred, {}, pio::congestion::block};
-        ptls::tls_channel client{client_io, std::move(raw_client), client_cred, stream::stream_inbound_options{}, mode, pio::egress_capacity::of_bytes(cap)};
-
-        bool server_ready = false;
-        bool client_ready = false;
-        server.start_server_handshake([&] { server_ready = true; });
-        client.start_client_handshake("", [&] { client_ready = true; });
-
-        // Drive the mutual handshake to completion (both contexts pumped).
-        auto bound = std::chrono::steady_clock::now() + std::chrono::seconds(30);
-        while(!(server_ready && client_ready) && std::chrono::steady_clock::now() < bound)
-        {
-            server_io.poll();
-            client_io.poll();
-        }
-        REQUIRE(server_ready);
-        REQUIRE(client_ready);
-
-        std::optional<pio::io_error> err;
-        client.on_error([&](pio::io_error e) { err = e; });
-
-        // Send 1 KiB frames until the byte cap engages. ONLY the client context is pumped:
-        // the server stops reading, so its kernel/socket buffers fill and the client's
-        // encrypted async_write stalls; the userspace outbox then accumulates to the cap.
-        std::vector<std::byte> kib(1024, std::byte{0x5A});
-        for(int i = 0; i < 8192; ++i)
-        {
-            client.send(kib);
-            client_io.poll();
-            REQUIRE(client.backpressured() <= cap); // NEVER grows past the cap
-            if(mode == pio::congestion::drop_newest && client.dropped_count() > 0)
-                break;
-            if(mode == pio::congestion::block && err.has_value())
-                break;
-        }
-
-        if(mode == pio::congestion::drop_newest)
-        {
-            REQUIRE(client.dropped_count() > 0); // the overrun was shed at the publisher
-        }
-        else
-        {
-            REQUIRE(err.has_value());
-            REQUIRE(*err == pio::io_error::would_block); // block stalls, never grows
-            REQUIRE(client.dropped_count() == 0);        // block sheds nothing
-        }
-        REQUIRE(client.backpressured() <= cap);
-
-        client.close();
-        server.close();
-        pump(client_io, std::chrono::milliseconds(20));
-        pump(server_io, std::chrono::milliseconds(20));
-    };
-
-    run(pio::congestion::drop_newest);
-    run(pio::congestion::block);
+    run_backpressure(server_id, client_id, pio::congestion::drop_newest);
+    run_backpressure(server_id, client_id, pio::congestion::block);
 }

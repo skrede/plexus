@@ -1,3 +1,4 @@
+#include "recorded_stream.h"
 #include "test_recording_channel_common.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -40,19 +41,12 @@ TEST_CASE("a wire_record reaches the recorder through recording_sink as a wire_f
     recording_channel<test_lower> ch{std::make_unique<test_lower>()};
 
     const node_id peer = make_node(9);
-    ch.on_wire(
-            [&](wire_direction dir, std::uint64_t seq, std::span<const std::byte> b)
-            {
-                const wire_record rec{dir, seq, peer, 0u, b};
-                tap.on_wire(rec);
-            });
+    ch.on_wire([&](wire_direction dir, std::uint64_t seq, std::span<const std::byte> b) { tap.on_wire(wire_record{dir, seq, peer, 0u, b}); });
 
     const auto frame = blob(0x30, 100);
     ch.send(std::span<const std::byte>{frame});
 
-    while(recorder.pump())
-        ;
-    recorder.flush();
+    drain_recorder(recorder);
 
     record_stream_reader r{sink.bytes()};
     stream_definitions defs;

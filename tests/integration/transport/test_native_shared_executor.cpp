@@ -57,6 +57,121 @@ std::string read_card_value(const std::vector<std::pair<std::string, std::string
     return {};
 }
 
+struct wired_sockets
+{
+    wiring_datagram_socket advertiser;
+    wiring_datagram_socket browser;
+
+    explicit wired_sockets(::asio::io_context &io)
+            : advertiser{io, "127.0.1.1"}
+            , browser{io, "127.0.1.2"}
+    {
+        advertiser.pair_with(browser);
+        browser.pair_with(advertiser);
+    }
+};
+
+// A native multicast_discovery pair on the shared context, over the wired datagram seam.
+struct discovery_pair
+{
+    wired_sockets sockets;
+    plexus::discovery::multicast_discovery<wiring_datagram_socket, pasio::asio_policy> advertiser;
+    plexus::discovery::multicast_discovery<wiring_datagram_socket, pasio::asio_policy> browser;
+    int resolved_count;
+    std::vector<std::pair<std::string, std::string>> resolved_metadata;
+
+    explicit discovery_pair(::asio::io_context &io)
+            : sockets(io)
+            , advertiser{io, sockets.advertiser}
+            , browser{io, sockets.browser}
+            , resolved_count(0)
+            , resolved_metadata()
+    {
+        browser.browse(
+                [this](const plexus::discovery::service_info &svc)
+                {
+                    ++resolved_count;
+                    if(!svc.metadata.empty())
+                        resolved_metadata = svc.metadata;
+                });
+    }
+
+    // The card is assembled the way a node assembles it (the codec demands a 32-hex
+    // node_id and "plexus/<transport>/port" keys; a hand-rolled card would fail the
+    // strict decode and emit no announcement).
+    std::string advertise()
+    {
+        plexus::node_id advertised_id{};
+        advertised_id[0]                 = std::byte{0x11};
+        advertised_id[15]                = std::byte{0xb4};
+        const std::string advertised_hex = plexus::discovery::detail::hex_encode(advertised_id);
+        plexus::discovery::service_info card{advertised_hex, {"tcp", "127.0.1.1:5555"}, plexus::discovery::assemble_contact_card(advertised_id, {{"tcp", 5555}})};
+        advertiser.advertise(card);
+        return advertised_hex;
+    }
+
+    void stop()
+    {
+        browser.stop();
+        advertiser.stop();
+    }
+};
+
+// A plexus asio TCP loopback on the shared context: the client routes every received frame's
+// unidirectional payload into `received`.
+struct loopback_link
+{
+    pasio::asio_listener listener;
+    std::unique_ptr<pasio::asio_channel> server_channel;
+    pasio::asio_channel client;
+    std::optional<std::vector<std::byte>> received;
+    plexus::log::null_logger router_sink;
+    pio::frame_router router;
+
+    explicit loopback_link(::asio::io_context &io)
+            : listener(io)
+            , server_channel()
+            , client(io)
+            , received()
+            , router_sink()
+            , router{router_sink}
+    {
+        listener.on_accepted([this](std::unique_ptr<pasio::asio_channel> ch) { server_channel = std::move(ch); });
+        listener.start({"tcp", "127.0.0.1:0"});
+        router.on_unidirectional(
+                [this](const wire::frame_header &, std::span<const std::byte> inner)
+                {
+                    auto decoded = wire::decode_unidirectional(inner);
+                    if(decoded)
+                        received = std::vector<std::byte>(decoded->data.begin(), decoded->data.end());
+                });
+        client.on_data([this](std::span<const std::byte> frame) { router.route(frame); });
+    }
+
+    void connect(::asio::io_context &io)
+    {
+        ::asio::ip::tcp::endpoint server_ep(::asio::ip::make_address("127.0.0.1"), listener.port());
+        client.socket().connect(server_ep);
+        client.start_read();
+        while(!server_channel)
+            io.poll_one();
+    }
+};
+
+// Drive the ONE context: the SAME poll loop runs the TCP accept/read/write completions
+// AND the discovery announce/decode handlers posted on the wired seam. Bounded so a
+// regression fails fast.
+void drive_both(::asio::io_context &io, const loopback_link &link, const discovery_pair &discovery)
+{
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while(std::chrono::steady_clock::now() < deadline && (!link.received || discovery.resolved_count == 0))
+    {
+        io.poll();
+        if(io.stopped())
+            io.restart();
+    }
+}
+
 }
 
 // The generic user-owned-shared-executor property: a native multicast_discovery and an
@@ -70,83 +185,25 @@ TEST_CASE("native discovery and plexus asio transport progress on one io_context
 {
     ::asio::io_context io; // the SINGLE shared executor
 
-    // --- Native discovery on the shared context ---
-    wiring_datagram_socket sock_advertiser{io, "127.0.1.1"};
-    wiring_datagram_socket sock_browser{io, "127.0.1.2"};
-    sock_advertiser.pair_with(sock_browser);
-    sock_browser.pair_with(sock_advertiser);
+    discovery_pair discovery{io};
+    const auto &resolved_count    = discovery.resolved_count;
+    const auto &resolved_metadata = discovery.resolved_metadata;
+    const auto advertised_hex     = discovery.advertise();
 
-    plexus::discovery::multicast_discovery<wiring_datagram_socket, pasio::asio_policy> advertiser{io, sock_advertiser};
-    plexus::discovery::multicast_discovery<wiring_datagram_socket, pasio::asio_policy> browser{io, sock_browser};
-
-    int resolved_count = 0;
-    std::vector<std::pair<std::string, std::string>> resolved_metadata;
-    browser.browse(
-            [&](const plexus::discovery::service_info &svc)
-            {
-                ++resolved_count;
-                if(!svc.metadata.empty())
-                    resolved_metadata = svc.metadata;
-            });
-
-    // The card is assembled the way a node assembles it (the codec demands a 32-hex
-    // node_id and "plexus/<transport>/port" keys; a hand-rolled card would fail the
-    // strict decode and emit no announcement).
-    plexus::node_id advertised_id{};
-    advertised_id[0]          = std::byte{0x11};
-    advertised_id[15]         = std::byte{0xb4};
-    const auto advertised_hex = plexus::discovery::detail::hex_encode(advertised_id);
-    plexus::discovery::service_info card{advertised_hex, {"tcp", "127.0.1.1:5555"}, plexus::discovery::assemble_contact_card(advertised_id, {{"tcp", 5555}})};
-    advertiser.advertise(card);
-
-    // --- Transport round-trip on the SAME context ---
-    pasio::asio_listener listener(io);
-    std::unique_ptr<pasio::asio_channel> server_channel;
-    listener.on_accepted([&](std::unique_ptr<pasio::asio_channel> ch) { server_channel = std::move(ch); });
-    listener.start({"tcp", "127.0.0.1:0"});
-    const auto port = listener.port();
-
-    pasio::asio_channel client(io);
-    std::optional<std::vector<std::byte>> received;
-    plexus::log::null_logger router_sink;
-    pio::frame_router router{router_sink};
-    router.on_unidirectional(
-            [&](const wire::frame_header &, std::span<const std::byte> inner)
-            {
-                auto decoded = wire::decode_unidirectional(inner);
-                if(decoded)
-                    received = std::vector<std::byte>(decoded->data.begin(), decoded->data.end());
-            });
-    client.on_data([&](std::span<const std::byte> frame) { router.route(frame); });
-
-    ::asio::ip::tcp::endpoint server_ep(::asio::ip::make_address("127.0.0.1"), port);
-    client.socket().connect(server_ep);
-    client.start_read();
-
-    while(!server_channel)
-        io.poll_one();
+    loopback_link link{io};
+    const auto &received = link.received;
+    link.connect(io);
 
     const auto payload    = bytes_of("shared-executor-payload");
     const std::string fqn = "demo._plexus._tcp.local.";
     plexus::log::null_logger sink;
     pio::message_forwarder<pasio::asio_policy> fwd{sink};
-    pio::message_forwarder<pasio::asio_policy>::peer sub{*server_channel, "peer-node"};
+    pio::message_forwarder<pasio::asio_policy>::peer sub{*link.server_channel, "peer-node"};
     REQUIRE(fwd.admission().attach_for_fanout(sub, fqn));
     fwd.publisher().publish(fqn, payload);
 
-    // Drive the ONE context: the SAME poll loop runs the TCP accept/read/write completions
-    // AND the discovery announce/decode handlers posted on the wired seam. Both subsystems
-    // progress to a result on the shared executor. Bounded so a regression fails fast.
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-    while(std::chrono::steady_clock::now() < deadline && (!received || resolved_count == 0))
-    {
-        io.poll();
-        if(io.stopped())
-            io.restart();
-    }
-
-    browser.stop();
-    advertiser.stop();
+    drive_both(io, link, discovery);
+    discovery.stop();
     io.poll();
 
     REQUIRE(received.has_value());

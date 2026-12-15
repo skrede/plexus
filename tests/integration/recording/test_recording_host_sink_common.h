@@ -5,6 +5,7 @@
 // sample sequence) fed to any byte_sink, plus file/stream helpers. The sink-behavior cases and the
 // record-rate QoS cases compile into one target over this header.
 
+#include "recorded_stream.h"
 #include "in_memory_byte_sink.h"
 
 #include "plexus/recording/host/file_sink.h"
@@ -39,6 +40,7 @@
 #include <iterator>
 #include <algorithm>
 #include <filesystem>
+#include <string_view>
 
 using plexus::node_id;
 using plexus::io::message_info;
@@ -84,6 +86,18 @@ inline std::vector<std::byte> read_file(const std::filesystem::path &p)
     return out;
 }
 
+// Sample i carries publication sequence first_sequence + i and the body prefix + i.
+inline void deliver_samples(recording_sink<flat_recorder> &tap, std::string_view topic, const std::string &prefix, std::uint64_t first_sequence, std::int32_t count)
+{
+    for(std::int32_t i = 0; i < count; ++i)
+    {
+        message_info info{};
+        info.publication_sequence = first_sequence + static_cast<std::uint64_t>(i);
+        const std::string body    = prefix + std::to_string(i);
+        tap.on_message_delivered(topic, info, message_view{bytes_of(body), {}});
+    }
+}
+
 // One deterministic capture: a fixed clock and a fixed sample sequence, so two sinks fed this
 // produce byte-identical streams.
 inline void capture_session(byte_sink &sink)
@@ -92,16 +106,18 @@ inline void capture_session(byte_sink &sink)
     rec.open(make_node(3), topic_capture_rule{});
 
     recording_sink tap{rec};
-    for(int i = 0; i < 6; ++i)
-    {
-        message_info info{};
-        info.publication_sequence = static_cast<std::uint64_t>(i);
-        const std::string body    = "sample-payload-" + std::to_string(i);
-        tap.on_message_delivered("sensor/imu", info, message_view{bytes_of(body), {}});
-    }
-    while(rec.pump())
-        ;
-    rec.flush();
+    deliver_samples(tap, "sensor/imu", "sample-payload-", 0, 6);
+    drain_recorder(rec);
+}
+
+inline std::vector<std::filesystem::path> sorted_segments(const std::filesystem::path &dir)
+{
+    std::vector<std::filesystem::path> segs;
+    for(const auto &entry : std::filesystem::directory_iterator(dir))
+        if(entry.is_regular_file())
+            segs.push_back(entry.path());
+    std::sort(segs.begin(), segs.end());
+    return segs;
 }
 
 inline std::size_t count_samples(std::span<const std::byte> stream, std::uint64_t topic_hash)

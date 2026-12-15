@@ -13,6 +13,7 @@
 // claim is never made from a single run). Deterministic header-only core (no backend, no
 // socket): the relay is an in-process function, the drop a fixed index.
 
+#include "recorded_stream.h"
 #include "in_memory_byte_sink.h"
 
 #include "plexus/io/endpoint.h"
@@ -165,6 +166,62 @@ std::optional<std::uint64_t> lost_out_seq(const std::vector<captured_frame> &sen
     return std::nullopt;
 }
 
+std::vector<std::uint64_t> contiguous(std::size_t n)
+{
+    std::vector<std::uint64_t> s(n);
+    for(std::size_t i = 0; i < n; ++i)
+        s[i] = i;
+    return s;
+}
+
+// Two recorders on DELIBERATELY skewed, independent clocks: the receiver's clock runs a large
+// fixed offset ahead of the sender's, so any join that read capture_ts across nodes would be
+// wrong. The loss reconstruction never touches capture_ts.
+struct skewed_recorders
+{
+    in_memory_byte_sink sender_sink;
+    in_memory_byte_sink receiver_sink;
+    flat_recorder sender_rec;
+    flat_recorder receiver_rec;
+
+    skewed_recorders(const node_id &sender_id, const node_id &receiver_id)
+            : sender_sink()
+            , receiver_sink()
+            , sender_rec{sender_sink, 256u * 1024u, [tick = std::uint64_t{0}]() mutable { return ++tick; }}
+            , receiver_rec{receiver_sink, 256u * 1024u, [tick = std::uint64_t{1'000'000'000ull}]() mutable { return tick += 1000; }}
+    {
+        sender_rec.open(sender_id, plexus::io::topic_capture_rule{});
+        receiver_rec.open(receiver_id, plexus::io::topic_capture_rule{});
+    }
+};
+
+// The sender stamps its OUT run; the receiver stamps its IN run. The peer recorded on each side is
+// the OTHER node's identity (the slot the channel belongs to). The relay ferries every framed send
+// to the receiver's lower feed (driving the receiver's IN tap) EXCEPT the one injected drop, which
+// is silently discarded in transit — exactly a packet lost on the link.
+void relay_with_drop(skewed_recorders &recs, const node_id &sender_id, const node_id &receiver_id, std::size_t frames, std::uint64_t drop)
+{
+    auto sender_lower_owned   = std::make_unique<test_lower>();
+    auto &sender_lower        = *sender_lower_owned;
+    auto receiver_lower_owned = std::make_unique<test_lower>();
+    auto &receiver_lower      = *receiver_lower_owned;
+    recording_channel<test_lower> sender_ch{std::move(sender_lower_owned)};
+    recording_channel<test_lower> receiver_ch{std::move(receiver_lower_owned)};
+
+    sender_ch.on_wire([&](wire_direction dir, std::uint64_t seq, std::span<const std::byte> b) { recs.sender_rec.record_wire(dir, seq, receiver_id, b); });
+    receiver_ch.on_wire([&](wire_direction dir, std::uint64_t seq, std::span<const std::byte> b) { recs.receiver_rec.record_wire(dir, seq, sender_id, b); });
+
+    std::uint64_t out_index = 0;
+    for(std::size_t i = 0; i < frames; ++i)
+    {
+        const auto frame = frame_of(static_cast<std::uint8_t>(0x10 + i), 32 + i);
+        sender_ch.send(std::span<const std::byte>{frame}); // OUT seq = out_index
+        if(out_index != drop)
+            receiver_lower.feed(std::span<const std::byte>{sender_lower.last()});
+        ++out_index;
+    }
+}
+
 }
 
 TEST_CASE("two-node loss-join: an injected drop is a structural sequence gap, clock-skew-immune", "[wire_loss_join][wire]")
@@ -179,75 +236,27 @@ TEST_CASE("two-node loss-join: an injected drop is a structural sequence gap, cl
         const node_id sender_id   = make_node(0xA1);
         const node_id receiver_id = make_node(0xB2);
 
-        in_memory_byte_sink sender_sink;
-        in_memory_byte_sink receiver_sink;
+        skewed_recorders recs{sender_id, receiver_id};
+        relay_with_drop(recs, sender_id, receiver_id, k_frames, k_drop);
+        drain_recorder(recs.sender_rec);
+        drain_recorder(recs.receiver_rec);
 
-        // Two recorders on DELIBERATELY skewed, independent clocks: the receiver's clock runs
-        // a large fixed offset ahead of the sender's, so any join that read capture_ts across
-        // nodes would be wrong. The loss reconstruction below never touches capture_ts.
-        std::uint64_t sender_tick   = 0;
-        std::uint64_t receiver_tick = 1'000'000'000ull; // +1s skew, monotonic on its own axis
-        flat_recorder sender_rec{sender_sink, 256u * 1024u, [&sender_tick] { return ++sender_tick; }};
-        flat_recorder receiver_rec{receiver_sink, 256u * 1024u, [&receiver_tick] { return receiver_tick += 1000; }};
-        sender_rec.open(sender_id, plexus::io::topic_capture_rule{});
-        receiver_rec.open(receiver_id, plexus::io::topic_capture_rule{});
-
-        auto sender_lower_owned   = std::make_unique<test_lower>();
-        auto &sender_lower        = *sender_lower_owned;
-        auto receiver_lower_owned = std::make_unique<test_lower>();
-        auto &receiver_lower      = *receiver_lower_owned;
-        recording_channel<test_lower> sender_ch{std::move(sender_lower_owned)};
-        recording_channel<test_lower> receiver_ch{std::move(receiver_lower_owned)};
-
-        // The sender stamps its OUT run; the receiver stamps its IN run. The peer recorded on
-        // each side is the OTHER node's identity (the slot the channel belongs to).
-        sender_ch.on_wire([&](wire_direction dir, std::uint64_t seq, std::span<const std::byte> b) { sender_rec.record_wire(dir, seq, receiver_id, b); });
-        receiver_ch.on_wire([&](wire_direction dir, std::uint64_t seq, std::span<const std::byte> b) { receiver_rec.record_wire(dir, seq, sender_id, b); });
-
-        // The relay: every framed send the sender emits is ferried to the receiver's lower
-        // feed (driving the receiver's IN tap) EXCEPT the one injected drop, which is silently
-        // discarded in transit — exactly a packet lost on the link.
-        std::uint64_t out_index = 0;
-        for(std::size_t i = 0; i < k_frames; ++i)
-        {
-            const auto frame = frame_of(static_cast<std::uint8_t>(0x10 + i), 32 + i);
-            sender_ch.send(std::span<const std::byte>{frame}); // OUT seq = out_index
-            if(out_index != k_drop)
-                receiver_lower.feed(std::span<const std::byte>{sender_lower.last()});
-            ++out_index;
-        }
-
-        while(sender_rec.pump())
-            ;
-        sender_rec.flush();
-        while(receiver_rec.pump())
-            ;
-        receiver_rec.flush();
-
-        const auto sent_run = frame_run(sender_sink.bytes(), wire_direction::out, receiver_id);
-        const auto recv_run = frame_run(receiver_sink.bytes(), wire_direction::in, sender_id);
+        const auto sent_run = frame_run(recs.sender_sink.bytes(), wire_direction::out, receiver_id);
+        const auto recv_run = frame_run(recs.receiver_sink.bytes(), wire_direction::in, sender_id);
 
         // Each per-direction counter is contiguous on its OWN axis: the sender OUT run is
         // 0..k_frames-1 (every send is stamped) and the receiver IN run is 0..k_frames-2
         // (it stamps one fewer because one frame never arrived). Neither run has an internal
         // gap — the loss shows up as a COUNT difference across the two nodes, not a hole in
         // either node's own monotonic count.
-        std::vector<std::uint64_t> sent_contiguous(k_frames);
-        for(std::size_t i = 0; i < k_frames; ++i)
-            sent_contiguous[i] = i;
-        std::vector<std::uint64_t> recv_contiguous(k_frames - 1);
-        for(std::size_t i = 0; i + 1 < k_frames; ++i)
-            recv_contiguous[i] = i;
+        const std::vector<std::uint64_t> sent_contiguous = contiguous(k_frames);
+        const std::vector<std::uint64_t> recv_contiguous = contiguous(k_frames - 1);
         REQUIRE(seqs_of(sent_run) == sent_contiguous);
         REQUIRE(seqs_of(recv_run) == recv_contiguous);
 
         // Exactly one packet lost: the sender observed one more frame than the receiver.
         REQUIRE(sent_run.size() == recv_run.size() + 1);
 
-        // The lost packet is identified STRUCTURALLY: its sender OUT seq is the one whose
-        // framed bytes appear in the sender's OUT capture but in no received frame. The join
-        // reads only seq/dir/peer/bytes — never a cross-node capture timestamp (the two
-        // recorders ran on a deliberate +1s clock skew, which the answer is immune to).
         const auto lost = lost_out_seq(sent_run, recv_run);
         REQUIRE(lost.has_value());
         REQUIRE(*lost == k_drop);
