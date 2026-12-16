@@ -128,10 +128,12 @@ public:
     {
         m_hooks.stall = &stall;
     }
+
     void use_fault_flag(const bool &fault)
     {
         m_hooks.fault = &fault;
     }
+
     void use_close_witness(std::atomic<std::thread::id> &witness)
     {
         m_hooks.close_witness = &witness;

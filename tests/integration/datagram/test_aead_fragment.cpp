@@ -63,30 +63,37 @@ public:
         if(m_sink)
             m_sink(std::span<const std::byte>{m_last});
     }
+
     void close()
     {
         m_closed = true;
     }
+
     plexus::io::endpoint remote_endpoint() const
     {
         return {"wire", ""};
     }
+
     void on_data(plexus::detail::move_only_function<void(std::span<const std::byte>)> cb)
     {
         m_on_data = std::move(cb);
     }
+
     void on_closed(plexus::detail::move_only_function<void()> cb)
     {
         m_on_closed = std::move(cb);
     }
+
     void on_error(plexus::detail::move_only_function<void(plexus::io::io_error)> cb)
     {
         m_on_error = std::move(cb);
     }
+
     void on_protocol_close(plexus::detail::move_only_function<void(plexus::wire::close_cause)> cb)
     {
         m_on_protocol_close = std::move(cb);
     }
+
     std::size_t backpressured() const
     {
         return 0;

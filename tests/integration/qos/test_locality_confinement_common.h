@@ -96,22 +96,28 @@ struct tagged_channel
     {
         ++sends;
     }
+
     void close()
     {
     }
+
     plexus::io::endpoint remote_endpoint() const
     {
         return {m_scheme, ""};
     }
+
     void on_data(plexus::detail::move_only_function<void(std::span<const std::byte>)>)
     {
     }
+
     void on_closed(plexus::detail::move_only_function<void()>)
     {
     }
+
     void on_error(plexus::detail::move_only_function<void(plexus::io::io_error)>)
     {
     }
+
     void on_protocol_close(plexus::detail::move_only_function<void(plexus::wire::close_cause)>)
     {
     }
@@ -125,15 +131,19 @@ struct tagged_timer
     explicit tagged_timer(tagged_executor &)
     {
     }
+
     tagged_timer(tagged_executor &, std::error_code &)
     {
     }
+
     void expires_after(std::chrono::milliseconds)
     {
     }
+
     void async_wait(plexus::detail::move_only_function<void(std::error_code)>)
     {
     }
+
     void cancel()
     {
     }

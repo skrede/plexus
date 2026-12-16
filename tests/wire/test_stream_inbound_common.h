@@ -65,10 +65,12 @@ struct manual_clock
     {
         return current;
     }
+
     static void reset() noexcept
     {
         current = time_point{};
     }
+
     static void advance(duration d) noexcept
     {
         current += d;
@@ -142,6 +144,7 @@ struct fixture
     {
         stream.feed(bytes);
     }
+
     void advance(std::chrono::nanoseconds d)
     {
         manual_clock::advance(d);

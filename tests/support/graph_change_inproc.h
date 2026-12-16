@@ -168,6 +168,7 @@ struct two_node
     {
         ex.drain();
     }
+
     void advance(std::chrono::nanoseconds d)
     {
         manual_clock::advance(d);

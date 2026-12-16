@@ -28,29 +28,37 @@ struct local_stream_channel
     void send(std::span<const std::byte>)
     {
     }
+
     void close()
     {
     }
+
     plexus::io::endpoint remote_endpoint() const
     {
         return ep;
     }
+
     void on_data(plexus::detail::move_only_function<void(std::span<const std::byte>)>)
     {
     }
+
     void on_closed(plexus::detail::move_only_function<void()>)
     {
     }
+
     void on_error(plexus::detail::move_only_function<void(plexus::io::io_error)>)
     {
     }
+
     void on_protocol_close(plexus::detail::move_only_function<void(plexus::wire::close_cause)>)
     {
     }
+
     std::size_t backpressured() const noexcept
     {
         return 0;
     }
+
     std::uint64_t scheduler_key() const noexcept
     {
         return key;
@@ -73,22 +81,28 @@ struct local_stream_member
     void listen(const plexus::io::endpoint &)
     {
     }
+
     void dial(const plexus::io::endpoint &)
     {
         dialed = true;
     }
+
     void close()
     {
     }
+
     void on_accepted(plexus::detail::move_only_function<void(std::unique_ptr<local_stream_channel>)>)
     {
     }
+
     void on_dialed(plexus::detail::move_only_function<void(std::unique_ptr<local_stream_channel>, const plexus::io::endpoint &)>)
     {
     }
+
     void on_dial_failed(plexus::detail::move_only_function<void(const plexus::io::endpoint &, plexus::io::io_error)>)
     {
     }
+
     void on_error(plexus::detail::move_only_function<void(plexus::io::io_error)>)
     {
     }

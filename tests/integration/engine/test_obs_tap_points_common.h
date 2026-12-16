@@ -63,10 +63,12 @@ struct manual_clock
     {
         return current;
     }
+
     static void reset() noexcept
     {
         current = time_point{};
     }
+
     static void advance(duration d) noexcept
     {
         current += d;
@@ -185,6 +187,7 @@ struct rpc_net
     {
         return make_id(k_caller_seed);
     }
+
     static plexus::node_id provider_id()
     {
         return make_id(k_provider_seed);

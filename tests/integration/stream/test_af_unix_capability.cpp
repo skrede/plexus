@@ -87,6 +87,7 @@ public:
     {
         return false;
     }
+
     bool accepts_without_credentials() const noexcept override
     {
         return false;

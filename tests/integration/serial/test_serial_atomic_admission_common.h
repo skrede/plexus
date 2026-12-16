@@ -74,11 +74,13 @@ struct mock_channel
         if(!queue.enqueue(bytes))
             ++full_events;
     }
+
     void enqueue_egress_owned(plexus::wire_bytes<> bytes)
     {
         if(!queue.enqueue(std::move(bytes)))
             ++full_events;
     }
+
     void enqueue_egress_unit(std::span<plexus::wire_bytes<>> nodes)
     {
         if(!queue.enqueue_unit(nodes))

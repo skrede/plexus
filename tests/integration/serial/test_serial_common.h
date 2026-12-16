@@ -150,6 +150,7 @@ struct pty_pair
         if(slave >= 0)
             ::close(slave);
     }
+
     pty_pair(const pty_pair &)            = delete;
     pty_pair &operator=(const pty_pair &) = delete;
 

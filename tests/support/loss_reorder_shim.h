@@ -47,10 +47,12 @@ public:
     {
         return m_front.local_endpoint().port();
     }
+
     std::size_t dropped() const noexcept
     {
         return m_sched.dropped();
     }
+
     std::size_t forwarded() const noexcept
     {
         return m_forwarded;

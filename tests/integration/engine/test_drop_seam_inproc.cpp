@@ -379,6 +379,7 @@ class stub_region_handle : public plexus::testing::always_live_slots
 {
 public:
     stub_region_handle() = default;
+
     std::span<std::byte> bytes() const
     {
         return {};

@@ -131,6 +131,7 @@ struct rendezvous
     {
         ex.drain();
     }
+
     bool connected()
     {
         drive();

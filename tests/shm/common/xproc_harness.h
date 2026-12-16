@@ -108,6 +108,7 @@ public:
     {
         return m_name.c_str();
     }
+
     const std::string &str() const noexcept
     {
         return m_name;

@@ -103,6 +103,7 @@ struct fixture
     {
         return host.node();
     }
+
     void drive()
     {
         ex.drain();

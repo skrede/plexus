@@ -36,6 +36,7 @@ struct backing_region
         m_data       = reinterpret_cast<std::byte *>(aligned);
         m_size       = bytes;
     }
+
     std::span<std::byte> span() const noexcept
     {
         return {m_data, m_size};

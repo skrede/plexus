@@ -60,6 +60,7 @@ struct alt_codec
     {
         return echo_codec<T>{}.encode(v);
     }
+
     plexus::expected<void, std::error_code> decode(std::span<const std::byte> b, T &out) const
     {
         return echo_codec<T>{}.decode(b, out);

@@ -82,14 +82,17 @@ struct probe_observer final : plexus::io::observer
     {
         deltas.push_back(c);
     }
+
     void on_peer_liveliness(const plexus::io::peer_liveliness_event &e) override
     {
         verdicts.push_back(e);
     }
+
     bool observes_graph() const override
     {
         return true;
     }
+
     bool observes_liveliness() const override
     {
         return true;

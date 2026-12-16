@@ -37,30 +37,37 @@ public:
     {
         return m_inner.connect(std::move(ep));
     }
+
     std::optional<std::error_code> connect_outcome()
     {
         return m_inner.connect_outcome();
     }
+
     std::size_t send(std::span<const std::byte> bytes)
     {
         return m_inner.send(bytes);
     }
+
     std::size_t recv(std::span<std::byte> buf)
     {
         return m_inner.recv(buf);
     }
+
     bool closed() const
     {
         return m_inner.closed();
     }
+
     void close()
     {
         m_inner.close();
     }
+
     void set_blocking(bool blocking)
     {
         m_inner.set_blocking(blocking);
     }
+
     bool set_receive_timeout(std::chrono::milliseconds timeout)
     {
         return m_inner.set_receive_timeout(timeout);

@@ -59,6 +59,7 @@ struct verdict_net
     {
         ex.drain();
     }
+
     void advance(std::chrono::nanoseconds d)
     {
         manual_clock::advance(d);

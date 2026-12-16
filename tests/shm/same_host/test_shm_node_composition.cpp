@@ -93,10 +93,12 @@ struct probe_codec
     {
         return {};
     }
+
     plexus::expected<void, std::error_code> decode(std::span<const std::byte>, int &) const
     {
         return {};
     }
+
     plexus::type_identity type_info() const
     {
         return {0x9B0BEu, "probe"};

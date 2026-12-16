@@ -115,6 +115,7 @@ public:
     {
         m_bytes.insert(m_bytes.end(), bytes.begin(), bytes.end());
     }
+
     std::span<const std::byte> bytes() const noexcept
     {
         return m_bytes;

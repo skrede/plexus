@@ -47,10 +47,12 @@ public:
     {
         m_inner.listen(ep);
     }
+
     void dial(const plexus::io::endpoint &ep)
     {
         m_inner.dial(ep);
     }
+
     void close()
     {
         m_inner.close();
@@ -60,14 +62,17 @@ public:
     {
         m_inner.on_accepted(std::move(cb));
     }
+
     void on_dialed(plexus::detail::move_only_function<void(std::unique_ptr<channel_type>, const plexus::io::endpoint &)> cb)
     {
         m_inner.on_dialed(std::move(cb));
     }
+
     void on_dial_failed(plexus::detail::move_only_function<void(const plexus::io::endpoint &, plexus::io::io_error)> cb)
     {
         m_inner.on_dial_failed(std::move(cb));
     }
+
     void on_error(plexus::detail::move_only_function<void(plexus::io::io_error)> cb)
     {
         m_inner.on_error(std::move(cb));

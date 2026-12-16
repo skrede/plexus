@@ -41,22 +41,28 @@ public:
     void send(std::span<const std::byte>)
     {
     }
+
     void close()
     {
     }
+
     pio::endpoint remote_endpoint() const
     {
         return {};
     }
+
     void on_data(plexus::detail::move_only_function<void(std::span<const std::byte>)>)
     {
     }
+
     void on_closed(plexus::detail::move_only_function<void()>)
     {
     }
+
     void on_error(plexus::detail::move_only_function<void(pio::io_error)>)
     {
     }
+
     void on_protocol_close(plexus::detail::move_only_function<void(plexus::wire::close_cause)>)
     {
     }
@@ -70,22 +76,27 @@ public:
     {
         m_queue.push_back(std::move(fn));
     }
+
     bool post_from_thread(plexus::detail::move_only_function<void()> fn)
     {
         post(std::move(fn));
         return true;
     }
+
     bool running_in_this_thread() const noexcept
     {
         return true;
     }
+
     bool inside_executor() const noexcept
     {
         return false;
     }
+
     void release_driver() noexcept
     {
     }
+
     bool pump()
     {
         if(m_queue.empty())
@@ -107,17 +118,21 @@ public:
     explicit uart_timer(uart_executor &)
     {
     }
+
     uart_timer(uart_executor &ex, std::error_code &)
             : uart_timer(ex)
     {
     }
+
     void expires_after(std::chrono::milliseconds)
     {
     }
+
     void async_wait(plexus::detail::move_only_function<void(std::error_code)> cb)
     {
         m_handler_cb = std::move(cb);
     }
+
     void cancel()
     {
     }
@@ -142,24 +157,30 @@ public:
     void listen(const pio::endpoint &)
     {
     }
+
     void dial(const pio::endpoint &)
     {
     }
+
     void close()
     {
     }
+
     void on_accepted(plexus::detail::move_only_function<void(std::unique_ptr<uart_channel>)> cb)
     {
         m_on_accepted_cb = std::move(cb);
     }
+
     void on_dialed(plexus::detail::move_only_function<void(std::unique_ptr<uart_channel>, const pio::endpoint &)> cb)
     {
         m_on_dialed_cb = std::move(cb);
     }
+
     void on_dial_failed(plexus::detail::move_only_function<void(const pio::endpoint &, pio::io_error)> cb)
     {
         m_on_dial_failed_cb = std::move(cb);
     }
+
     void on_error(plexus::detail::move_only_function<void(pio::io_error)> cb)
     {
         m_on_error_cb = std::move(cb);

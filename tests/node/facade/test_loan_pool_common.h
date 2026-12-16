@@ -32,12 +32,14 @@ struct counted
         ++live;
         ++constructed;
     }
+
     counted(const counted &o)
             : value(o.value)
     {
         ++live;
         ++constructed;
     }
+
     ~counted()
     {
         --live;

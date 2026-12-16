@@ -42,11 +42,13 @@ struct recording_notifier
     {
         ++signals;
     }
+
     arm_status arm(std::uint32_t, plexus::detail::move_only_function<void()>)
     {
         armed = true;
         return arm_status::armed;
     }
+
     void disarm() noexcept
     {
         armed = false;
@@ -67,6 +69,7 @@ struct backing_region
         m_data       = reinterpret_cast<std::byte *>(aligned);
         m_size       = bytes;
     }
+
     std::span<std::byte> span() const noexcept
     {
         return {m_data, m_size};

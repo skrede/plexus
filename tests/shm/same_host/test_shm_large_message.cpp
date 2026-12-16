@@ -79,10 +79,12 @@ struct futex_signal_notifier
         if(generation)
             plexus::native::notifier_signal(*generation);
     }
+
     pio::arm_status arm(std::uint32_t, plexus::detail::move_only_function<void()>)
     {
         return pio::arm_status::armed;
     }
+
     void disarm() noexcept
     {
     }

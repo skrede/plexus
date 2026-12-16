@@ -53,10 +53,12 @@ class stub_handle : public plexus::testing::always_live_slots
 {
 public:
     stub_handle() = default;
+
     stub_handle(std::shared_ptr<region_store::region> region) noexcept
             : m_region(std::move(region))
     {
     }
+
     stub_handle(const stub_handle &)            = delete;
     stub_handle &operator=(const stub_handle &) = delete;
     stub_handle(stub_handle &&)                 = default;

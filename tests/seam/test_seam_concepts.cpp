@@ -29,9 +29,11 @@ namespace {
 struct fake_channel
 {
     fake_channel() = default;
+
     explicit fake_channel(int)
     {
     }
+
     fake_channel(int, std::error_code &)
     {
     }
@@ -39,22 +41,28 @@ struct fake_channel
     void send(std::span<const std::byte>)
     {
     }
+
     void close()
     {
     }
+
     plexus::io::endpoint remote_endpoint() const
     {
         return {};
     }
+
     void on_data(move_only_function<void(std::span<const std::byte>)>)
     {
     }
+
     void on_closed(move_only_function<void()>)
     {
     }
+
     void on_error(move_only_function<void(plexus::io::io_error)>)
     {
     }
+
     void on_protocol_close(move_only_function<void(plexus::wire::close_cause)>)
     {
     }
@@ -65,6 +73,7 @@ struct fake_timer
     explicit fake_timer(int)
     {
     }
+
     fake_timer(int, std::error_code &)
     {
     }
@@ -72,9 +81,11 @@ struct fake_timer
     void expires_after(std::chrono::milliseconds)
     {
     }
+
     void async_wait(move_only_function<void(std::error_code)>)
     {
     }
+
     void cancel()
     {
     }
