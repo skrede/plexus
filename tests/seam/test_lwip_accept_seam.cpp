@@ -50,18 +50,25 @@ host_tcp_socket dial_loopback(const plexus::io::endpoint &ep)
     return client;
 }
 
-}
-
-TEST_CASE("lwip_transport accepts a loopback client and delivers one poll-able channel", "[seam]")
+template<typename Transport>
+plexus::io::endpoint listen_on_ephemeral_port(Transport &transport)
 {
-    plexus::freertos::freertos_executor ex;
-    accept_transport<> transport{ex};
     host_tcp_listener probe;
     // Borrow the listener's bind to learn the ephemeral port the transport then binds.
     REQUIRE_FALSE(probe.bind_and_listen(plexus::io::endpoint{"tcp", "127.0.0.1:0"}));
     const auto address = probe.local_endpoint();
     probe.close();
     transport.listen(address);
+    return address;
+}
+
+}
+
+TEST_CASE("lwip_transport accepts a loopback client and delivers one poll-able channel", "[seam]")
+{
+    plexus::freertos::freertos_executor ex;
+    accept_transport<> transport{ex};
+    const auto address = listen_on_ephemeral_port(transport);
 
     std::unique_ptr<lwip_channel> accepted;
     transport.on_accepted([&](std::unique_ptr<lwip_channel> ch) { accepted = std::move(ch); });
@@ -80,15 +87,11 @@ TEST_CASE("lwip_transport accepts a loopback client and delivers one poll-able c
     REQUIRE(std::vector<std::byte>(inner.begin(), inner.end()) == std::vector<std::byte>(std::begin(payload), std::end(payload)));
 }
 
-TEST_CASE("lwip_transport accepts two clients under cap 2 and refuses a third under cap 1", "[seam]")
+TEST_CASE("lwip_transport accepts two clients under cap 2", "[seam]")
 {
     plexus::freertos::freertos_executor ex;
     accept_transport<2> two{ex};
-    host_tcp_listener probe;
-    REQUIRE_FALSE(probe.bind_and_listen(plexus::io::endpoint{"tcp", "127.0.0.1:0"}));
-    const auto address = probe.local_endpoint();
-    probe.close();
-    two.listen(address);
+    const auto address = listen_on_ephemeral_port(two);
 
     std::int32_t accepts = 0;
     std::vector<std::unique_ptr<lwip_channel>> kept;
@@ -103,14 +106,13 @@ TEST_CASE("lwip_transport accepts two clients under cap 2 and refuses a third un
     host_tcp_socket b = dial_loopback(address);
     plexus::test::poll_until([&] { two.poll(); }, [&] { return !(accepts < 2); });
     REQUIRE(accepts == 2);
+}
 
+TEST_CASE("lwip_transport refuses a second client under cap 1", "[seam]")
+{
     plexus::freertos::freertos_executor ex1;
     accept_transport<1> one{ex1};
-    host_tcp_listener probe1;
-    REQUIRE_FALSE(probe1.bind_and_listen(plexus::io::endpoint{"tcp", "127.0.0.1:0"}));
-    const auto address1 = probe1.local_endpoint();
-    probe1.close();
-    one.listen(address1);
+    const auto address1 = listen_on_ephemeral_port(one);
 
     std::int32_t accepts1 = 0;
     std::unique_ptr<lwip_channel> first;
@@ -135,11 +137,7 @@ TEST_CASE("lwip_transport clears an accepted channel's view on close so poll nev
 {
     plexus::freertos::freertos_executor ex;
     accept_transport<> transport{ex};
-    host_tcp_listener probe;
-    REQUIRE_FALSE(probe.bind_and_listen(plexus::io::endpoint{"tcp", "127.0.0.1:0"}));
-    const auto address = probe.local_endpoint();
-    probe.close();
-    transport.listen(address);
+    const auto address = listen_on_ephemeral_port(transport);
 
     std::unique_ptr<lwip_channel> accepted;
     transport.on_accepted([&](std::unique_ptr<lwip_channel> ch) { accepted = std::move(ch); });
@@ -162,11 +160,7 @@ TEST_CASE("lwip_transport leaves a closed channel's close notification to the ow
 {
     plexus::freertos::freertos_executor ex;
     accept_transport<> transport{ex};
-    host_tcp_listener probe;
-    REQUIRE_FALSE(probe.bind_and_listen(plexus::io::endpoint{"tcp", "127.0.0.1:0"}));
-    const auto address = probe.local_endpoint();
-    probe.close();
-    transport.listen(address);
+    const auto address = listen_on_ephemeral_port(transport);
 
     std::unique_ptr<lwip_channel> accepted;
     transport.on_accepted([&](std::unique_ptr<lwip_channel> ch) { accepted = std::move(ch); });

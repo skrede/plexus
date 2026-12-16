@@ -55,11 +55,7 @@ void expect_none(std::span<const std::byte> input, std::size_t start_consumed, s
     CHECK(consumed == start_consumed);
 }
 
-}
-
-// u16 table. Eleven sections covering bounds, multiply-overflow, and
-// start_consumed offsetting.
-TEST_CASE("read_length_prefixed<uint16_t> bounds + overflow table", "[wire][length_prefixed]")
+void u16_prefix_and_payload_bounds()
 {
     SECTION("empty input + non-zero consumed")
     {
@@ -89,6 +85,10 @@ TEST_CASE("read_length_prefixed<uint16_t> bounds + overflow table", "[wire][leng
     {
         expect_none<std::uint16_t>(with_payload<std::uint16_t>(16, 4), 0, 1);
     }
+}
+
+void u16_element_size_and_offset_bounds()
+{
     SECTION("element_size=2 fits")
     {
         expect_some<std::uint16_t>(with_payload<std::uint16_t>(3, 6), 0, 2, 8, 6);
@@ -108,6 +108,16 @@ TEST_CASE("read_length_prefixed<uint16_t> bounds + overflow table", "[wire][leng
     {
         expect_some<std::uint16_t>(with_payload<std::uint16_t>(0, 0), 0, 0, 2, 0);
     }
+}
+
+}
+
+// u16 table. Eleven sections covering bounds, multiply-overflow, and
+// start_consumed offsetting.
+TEST_CASE("read_length_prefixed<uint16_t> bounds + overflow table", "[wire][length_prefixed]")
+{
+    u16_prefix_and_payload_bounds();
+    u16_element_size_and_offset_bounds();
 }
 
 TEST_CASE("read_length_prefixed<uint8_t> bounds table", "[wire][length_prefixed]")

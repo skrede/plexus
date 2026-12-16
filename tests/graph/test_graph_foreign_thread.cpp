@@ -65,45 +65,69 @@ plexus::graph::topic_edge edge_for(int slot)
                                      plexus::graph::topic_role::publisher};
 }
 
+void poll_once(::asio::io_context &io)
+{
+    if(io.stopped())
+        io.restart();
+    io.poll();
+}
+
+template<typename Churn>
+std::thread owning_thread(::asio::io_context &io, const std::atomic<bool> &foreign_done, Churn churn)
+{
+    return std::thread(
+            [&io, &foreign_done, churn]
+            {
+                int tick = 0;
+                while(!foreign_done.load(std::memory_order_acquire))
+                {
+                    churn(tick);
+                    poll_once(io);
+                    ++tick;
+                }
+                poll_once(io);
+            });
+}
+
+struct asio_rig
+{
+    asio_rig()
+            : io{}
+            , transport{io}
+            , disc{{}}
+            , node{io, disc, make_id(0x01), transport, lazy_opts()}
+    {
+    }
+
+    ::asio::io_context io;
+    pasio::asio_transport transport;
+    plexus::discovery::static_discovery disc;
+    asio_node node;
+};
+
 }
 
 // A foreign thread reads the snapshot via participants_blocking in a loop while the OWNING
 // executor thread churns peers (note_peer/forget). The helper posts the fill onto the executor, so the
 // awareness table is only ever touched on that one thread — race-free by construction, and under
 // -fsanitize=thread the run reports no data race on the live table.
-TEST_CASE("foreign_thread: participants_blocking reads a churning table race-free", "[graph]")
+TEST_CASE_METHOD(asio_rig, "foreign_thread: participants_blocking reads a churning table race-free", "[graph]")
 {
-    ::asio::io_context io;
-    pasio::asio_transport transport{io};
-    plexus::discovery::static_discovery disc{{}};
-    asio_node node{io, disc, make_id(0x01), transport, lazy_opts()};
-
     constexpr int k_peers              = 6;
     constexpr int k_foreign_iterations = 2000;
 
     std::atomic<bool> foreign_done{false};
 
     // The owning thread: it alone touches the table (churn) and it alone runs the posted fills.
-    std::thread executor(
-            [&]
-            {
-                int tick = 0;
-                while(!foreign_done.load(std::memory_order_acquire))
-                {
-                    const int slot = tick % k_peers;
-                    if(tick % 2 == 0)
-                        plexus::testing::inspect(node).engine().note_peer(make_id(static_cast<std::uint8_t>(0x10 + slot)), make_ep(slot));
-                    else
-                        plexus::testing::inspect(node).engine().forget(make_id(static_cast<std::uint8_t>(0x10 + slot)));
-                    if(io.stopped())
-                        io.restart();
-                    io.poll();
-                    ++tick;
-                }
-                if(io.stopped())
-                    io.restart();
-                io.poll();
-            });
+    auto churn = [&](int tick)
+    {
+        const int slot = tick % k_peers;
+        if(tick % 2 == 0)
+            plexus::testing::inspect(node).engine().note_peer(make_id(static_cast<std::uint8_t>(0x10 + slot)), make_ep(slot));
+        else
+            plexus::testing::inspect(node).engine().forget(make_id(static_cast<std::uint8_t>(0x10 + slot)));
+    };
+    std::thread executor = owning_thread(io, foreign_done, churn);
 
     std::thread foreign(
             [&]
@@ -127,13 +151,8 @@ TEST_CASE("foreign_thread: participants_blocking reads a churning table race-fre
 // the OWNING executor thread folds edges into the table. topics_blocking posts the fill onto the
 // executor, so the topic table is only ever touched on that one thread — race-free by
 // construction, and under -fsanitize=thread the run reports no data race on the live table.
-TEST_CASE("foreign_thread: topics_blocking reads a churning topic table race-free", "[graph]")
+TEST_CASE_METHOD(asio_rig, "foreign_thread: topics_blocking reads a churning topic table race-free", "[graph]")
 {
-    ::asio::io_context io;
-    pasio::asio_transport transport{io};
-    plexus::discovery::static_discovery disc{{}};
-    asio_node node{io, disc, make_id(0x01), transport, lazy_opts()};
-
     constexpr int k_foreign_iterations = 2000;
     const auto sensors                 = plexus::match::key_pattern::make("sensor/*");
     REQUIRE(sensors.has_value());
@@ -141,22 +160,8 @@ TEST_CASE("foreign_thread: topics_blocking reads a churning topic table race-fre
     std::atomic<bool> foreign_done{false};
 
     // The owning thread: it alone folds edges into the table and it alone runs the posted fills.
-    std::thread executor(
-            [&]
-            {
-                int tick = 0;
-                while(!foreign_done.load(std::memory_order_acquire))
-                {
-                    plexus::testing::inspect(node).engine().messages().hooks().note_topic_edge(edge_for(tick % static_cast<int>(k_topic_names.size())));
-                    if(io.stopped())
-                        io.restart();
-                    io.poll();
-                    ++tick;
-                }
-                if(io.stopped())
-                    io.restart();
-                io.poll();
-            });
+    auto churn           = [&](int tick) { plexus::testing::inspect(node).engine().messages().hooks().note_topic_edge(edge_for(tick % static_cast<int>(k_topic_names.size()))); };
+    std::thread executor = owning_thread(io, foreign_done, churn);
 
     std::thread foreign(
             [&]

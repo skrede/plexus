@@ -46,6 +46,13 @@ lwip_channel make_faultable_sender(host_tcp_socket socket, plexus::freertos::fre
     socket.use_fault_flag(fault);
     return make_egress_channel(std::move(socket), ex, plexus::freertos::lwip_channel_limits::egress_cap_bytes, plexus::io::congestion::block);
 }
+
+void poll_both(lwip_channel &sender, lwip_channel &receiver)
+{
+    sender.poll();
+    receiver.poll();
+}
+
 }
 
 TEST_CASE("lwip_channel under block backpressures an over-cap send via would_block, never re-dials", "[seam]")
@@ -122,22 +129,13 @@ TEST_CASE("lwip_channel re-arms a transient short send and flushes once cleared,
     sender.send(on_wire(payload));
 
     for(std::int32_t turn = 0; turn < 50; ++turn)
-    {
-        sender.poll();
-        receiver.poll();
-    }
+        poll_both(sender, receiver);
     REQUIRE(deliveries == 0);
     REQUIRE(errors == 0);
     REQUIRE_FALSE(sender.closed());
 
     stall = false;
-    plexus::test::poll_until(
-            [&]
-            {
-                sender.poll();
-                receiver.poll();
-            },
-            [&] { return !(deliveries == 0); });
+    plexus::test::poll_until([&] { poll_both(sender, receiver); }, [&] { return !(deliveries == 0); });
 
     REQUIRE(deliveries == 1);
     REQUIRE(received.size() == plexus::wire::header_size + payload.size());

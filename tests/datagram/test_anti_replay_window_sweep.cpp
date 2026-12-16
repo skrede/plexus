@@ -98,6 +98,46 @@ std::size_t false_rejects(const std::vector<std::uint64_t> &arrival)
     return false_old;
 }
 
+// A schedule spanning the displacement classes the word-shift must get right:
+// by % 64 == 0 (pure word move, the shift-by-64 edge), by % 64 != 0 (intra-word
+// carry), by < 64, by > 64, by == Width - 1, and by >= Width (the fill-0 fast path).
+constexpr std::array<std::uint64_t, 18> k_by_classes{1,
+                                                     63,
+                                                     64,
+                                                     65,
+                                                     127,
+                                                     128,
+                                                     200,
+                                                     256,
+                                                     1000,
+                                                     1024,
+                                                     1025,
+                                                     plexus::datagram::k_anti_replay_window_bits - 1,
+                                                     plexus::datagram::k_anti_replay_window_bits,
+                                                     plexus::datagram::k_anti_replay_window_bits + 1,
+                                                     7,
+                                                     33,
+                                                     4095,
+                                                     8192};
+
+std::vector<std::uint64_t> displacement_class_schedule()
+{
+    std::vector<std::uint64_t> arrival;
+    std::uint64_t highest = 0;
+    for(std::uint64_t by : k_by_classes)
+    {
+        highest += by;
+        arrival.push_back(highest); // a forward advance that drives slide(by)
+        if(highest >= 5)
+        {
+            arrival.push_back(highest - 1); // an in-window fresh slot
+            arrival.push_back(highest - 5); // another, after the advance
+            arrival.push_back(highest - 1); // a replay of an already-set slot
+        }
+    }
+    return arrival;
+}
+
 }
 
 // A bit-by-bit reference of the sliding window: the same contract as anti_replay_window
@@ -174,41 +214,7 @@ TEST_CASE("anti_replay_window_sweep word-shift slide is bitmap-identical to the 
           "reference",
           "[datagram][anti_replay]")
 {
-    // A schedule spanning the displacement classes the word-shift must get right:
-    // by % 64 == 0 (pure word move, the shift-by-64 edge), by % 64 != 0 (intra-word
-    // carry), by < 64, by > 64, by == Width - 1, and by >= Width (the fill-0 fast path).
-    const std::array<std::uint64_t, 18> by_classes{1,
-                                                   63,
-                                                   64,
-                                                   65,
-                                                   127,
-                                                   128,
-                                                   200,
-                                                   256,
-                                                   1000,
-                                                   1024,
-                                                   1025,
-                                                   plexus::datagram::k_anti_replay_window_bits - 1,
-                                                   plexus::datagram::k_anti_replay_window_bits,
-                                                   plexus::datagram::k_anti_replay_window_bits + 1,
-                                                   7,
-                                                   33,
-                                                   4095,
-                                                   8192};
-
-    std::vector<std::uint64_t> arrival;
-    std::uint64_t highest = 0;
-    for(std::uint64_t by : by_classes)
-    {
-        highest += by;
-        arrival.push_back(highest); // a forward advance that drives slide(by)
-        if(highest >= 5)
-        {
-            arrival.push_back(highest - 1); // an in-window fresh slot
-            arrival.push_back(highest - 5); // another, after the advance
-            arrival.push_back(highest - 1); // a replay of an already-set slot
-        }
-    }
+    const auto arrival = displacement_class_schedule();
 
     REQUIRE(verdicts_match<64>(arrival));
     REQUIRE(verdicts_match<256>(arrival));

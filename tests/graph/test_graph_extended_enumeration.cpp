@@ -49,21 +49,36 @@ wire::peer_report reported_origin(const plexus::node_id &origin, std::string_vie
     return pr;
 }
 
+struct relayed_world
+{
+    relayed_world()
+            : h{}
+            , node{h.ex, h.disc, make_id(0x01), h.transport, make_opts()}
+            , id_relay{make_id(0x0A)}
+            , id_origin{make_id(0x0C)}
+    {
+    }
+
+    void relay_origin()
+    {
+        plexus::testing::inspect(node).engine().note_peer(id_relay, make_ep("host-a:5000"));
+        plexus::testing::inspect(node).engine().awareness().ingest_report(id_relay, reported_origin(id_origin, "sensor/temp", "Temp"));
+    }
+
+    host h;
+    inproc_node node;
+    const plexus::node_id id_relay;
+    const plexus::node_id id_origin;
+};
+
 }
 
-TEST_CASE("participants surfaces a reported peer as relayed beside an unblended direct peer", "[graph]")
+TEST_CASE_METHOD(relayed_world, "participants surfaces a reported peer as relayed beside an unblended direct peer", "[graph]")
 {
-    host h;
-    inproc_node node{h.ex, h.disc, make_id(0x01), h.transport, make_opts()};
-
     const auto id_direct = make_id(0x0B);
-    const auto id_relay  = make_id(0x0A);
-    const auto id_origin = make_id(0x0C);
     const auto ep_direct = make_ep("host-b:6000");
-    const auto ep_relay  = make_ep("host-a:5000");
     plexus::testing::inspect(node).engine().note_peer(id_direct, ep_direct);
-    plexus::testing::inspect(node).engine().note_peer(id_relay, ep_relay);
-    plexus::testing::inspect(node).engine().awareness().ingest_report(id_relay, reported_origin(id_origin, "sensor/temp", "Temp"));
+    relay_origin();
 
     std::array<plexus::graph::participant_record, 8> buffer{};
     const auto result = node.participants(buffer);
@@ -95,15 +110,9 @@ TEST_CASE("participants surfaces a reported peer as relayed beside an unblended 
     REQUIRE_FALSE(relay->reach.via.has_value());
 }
 
-TEST_CASE("topics folds a reported origin's topics-with-types under the origin's node_id", "[graph]")
+TEST_CASE_METHOD(relayed_world, "topics folds a reported origin's topics-with-types under the origin's node_id", "[graph]")
 {
-    host h;
-    inproc_node node{h.ex, h.disc, make_id(0x01), h.transport, make_opts()};
-
-    const auto id_relay  = make_id(0x0A);
-    const auto id_origin = make_id(0x0C);
-    plexus::testing::inspect(node).engine().note_peer(id_relay, make_ep("host-a:5000"));
-    plexus::testing::inspect(node).engine().awareness().ingest_report(id_relay, reported_origin(id_origin, "sensor/temp", "Temp"));
+    relay_origin();
 
     std::array<plexus::graph::topic_record, 8> buffer{};
     const auto result = node.topics(buffer);

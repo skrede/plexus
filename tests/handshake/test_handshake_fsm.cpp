@@ -110,13 +110,64 @@ handshake_response good_response(node_id peer) noexcept
 constexpr node_id k_self = id_with_tail(0x10);
 constexpr node_id k_peer = id_with_tail(0x20);
 
+handshake_fsm dialing(const handshake_fsm_config &cfg = config_for(k_self)) noexcept
+{
+    handshake_fsm fsm(cfg);
+    fsm.on_dial_started();
+    return fsm;
 }
 
-// Group A — full state x event matrix. Every reachable peer_fsm_state (4) crossed
-// with every on_* event (6) = 24 cells, ALL present and asserted, including the
-// "nonsensical" re-entry cells, so no cell is ever undefined. Each cell builds a
-// fresh FSM driven to the target state, then fires the event under test once.
-TEST_CASE("A: state x event matrix is total and defined", "[handshake]")
+handshake_fsm handshaking(const handshake_fsm_config &cfg = config_for(k_self)) noexcept
+{
+    auto fsm = dialing(cfg);
+    fsm.on_outbound_connected();
+    return fsm;
+}
+
+handshake_fsm resolved() noexcept
+{
+    auto fsm = handshaking();
+    fsm.on_response(good_response(k_peer));
+    return fsm;
+}
+
+// Drive one FSM whose self is `mine` through a simultaneous connect against a
+// peer `theirs`, returning the dedup verdict on the completing inbound.
+dedup_decision verdict_on_race(node_id mine, node_id theirs) noexcept
+{
+    auto fsm = handshaking(config_for(mine));
+    return fsm.on_request(good_request(theirs), false).dedup;
+}
+
+void not_connected_row_tail()
+{
+    SECTION("on_response -> none (unsolicited: no request was ever sent)")
+    {
+        // resolve_outbound is state-guarded: a response with no outbound dial in
+        // flight is unsolicited and ignored — the FSM does NOT fabricate an
+        // accept_outbound completion for a request it never sent.
+        handshake_fsm fsm(config_for(k_self));
+        auto r = fsm.on_response(good_response(k_peer));
+        REQUIRE(fsm.state() == peer_fsm_state::not_connected);
+        REQUIRE(r.action == fsm_action::none);
+    }
+    SECTION("on_timeout -> none, state unchanged")
+    {
+        handshake_fsm fsm(config_for(k_self));
+        auto r = fsm.on_timeout();
+        REQUIRE(fsm.state() == peer_fsm_state::not_connected);
+        REQUIRE(r.action == fsm_action::none);
+    }
+    SECTION("on_torn_down -> not_connected/none")
+    {
+        handshake_fsm fsm(config_for(k_self));
+        auto r = fsm.on_torn_down();
+        REQUIRE(fsm.state() == peer_fsm_state::not_connected);
+        REQUIRE(r.action == fsm_action::none);
+    }
+}
+
+void not_connected_row()
 {
     SECTION("not_connected")
     {
@@ -142,40 +193,42 @@ TEST_CASE("A: state x event matrix is total and defined", "[handshake]")
             REQUIRE(r.action == fsm_action::send_response);
             REQUIRE(r.outcome == handshake_outcome::accept_inbound);
         }
-        SECTION("on_response -> none (unsolicited: no request was ever sent)")
-        {
-            // resolve_outbound is state-guarded: a response with no outbound dial in
-            // flight is unsolicited and ignored — the FSM does NOT fabricate an
-            // accept_outbound completion for a request it never sent.
-            handshake_fsm fsm(config_for(k_self));
-            auto r = fsm.on_response(good_response(k_peer));
-            REQUIRE(fsm.state() == peer_fsm_state::not_connected);
-            REQUIRE(r.action == fsm_action::none);
-        }
-        SECTION("on_timeout -> none, state unchanged")
-        {
-            handshake_fsm fsm(config_for(k_self));
-            auto r = fsm.on_timeout();
-            REQUIRE(fsm.state() == peer_fsm_state::not_connected);
-            REQUIRE(r.action == fsm_action::none);
-        }
-        SECTION("on_torn_down -> not_connected/none")
-        {
-            handshake_fsm fsm(config_for(k_self));
-            auto r = fsm.on_torn_down();
-            REQUIRE(fsm.state() == peer_fsm_state::not_connected);
-            REQUIRE(r.action == fsm_action::none);
-        }
+        not_connected_row_tail();
     }
+}
 
+void dialing_row_tail()
+{
+    SECTION("on_response -> none (unsolicited: connection not yet established)")
+    {
+        // The dial is in flight but no outbound connection exists yet, so no
+        // send_request was emitted. A response here is unsolicited and ignored
+        // (the corrected resolve_outbound state guard).
+        auto fsm = dialing();
+        auto r   = fsm.on_response(good_response(k_peer));
+        REQUIRE(fsm.state() == peer_fsm_state::dialing);
+        REQUIRE(r.action == fsm_action::none);
+    }
+    SECTION("on_timeout -> retry, state stays dialing")
+    {
+        auto fsm = dialing();
+        auto r   = fsm.on_timeout();
+        REQUIRE(fsm.state() == peer_fsm_state::dialing);
+        REQUIRE(r.action == fsm_action::retry);
+    }
+    SECTION("on_torn_down -> not_connected/none")
+    {
+        auto fsm = dialing();
+        auto r   = fsm.on_torn_down();
+        REQUIRE(fsm.state() == peer_fsm_state::not_connected);
+        REQUIRE(r.action == fsm_action::none);
+    }
+}
+
+void dialing_row()
+{
     SECTION("dialing")
     {
-        auto dialing = []
-        {
-            handshake_fsm fsm(config_for(k_self));
-            fsm.on_dial_started();
-            return fsm;
-        };
         SECTION("on_dial_started again -> stays dialing/none (idempotent re-dial)")
         {
             auto fsm = dialing();
@@ -197,41 +250,40 @@ TEST_CASE("A: state x event matrix is total and defined", "[handshake]")
             REQUIRE(fsm.state() == peer_fsm_state::handshake_resolved);
             REQUIRE(r.action == fsm_action::send_response);
         }
-        SECTION("on_response -> none (unsolicited: connection not yet established)")
-        {
-            // The dial is in flight but no outbound connection exists yet, so no
-            // send_request was emitted. A response here is unsolicited and ignored
-            // (the corrected resolve_outbound state guard).
-            auto fsm = dialing();
-            auto r   = fsm.on_response(good_response(k_peer));
-            REQUIRE(fsm.state() == peer_fsm_state::dialing);
-            REQUIRE(r.action == fsm_action::none);
-        }
-        SECTION("on_timeout -> retry, state stays dialing")
-        {
-            auto fsm = dialing();
-            auto r   = fsm.on_timeout();
-            REQUIRE(fsm.state() == peer_fsm_state::dialing);
-            REQUIRE(r.action == fsm_action::retry);
-        }
-        SECTION("on_torn_down -> not_connected/none")
-        {
-            auto fsm = dialing();
-            auto r   = fsm.on_torn_down();
-            REQUIRE(fsm.state() == peer_fsm_state::not_connected);
-            REQUIRE(r.action == fsm_action::none);
-        }
+        dialing_row_tail();
     }
+}
 
+void handshaking_row_tail()
+{
+    SECTION("on_request -> simultaneous-connect complete/accept_inbound")
+    {
+        auto fsm = handshaking();
+        auto r   = fsm.on_request(good_request(k_peer), false);
+        REQUIRE(fsm.state() == peer_fsm_state::handshake_resolved);
+        REQUIRE(r.action == fsm_action::complete);
+        REQUIRE(r.outcome == handshake_outcome::accept_inbound);
+    }
+    SECTION("on_timeout -> abort, state back to not_connected")
+    {
+        auto fsm = handshaking();
+        auto r   = fsm.on_timeout();
+        REQUIRE(fsm.state() == peer_fsm_state::not_connected);
+        REQUIRE(r.action == fsm_action::abort);
+    }
+    SECTION("on_torn_down -> not_connected/none")
+    {
+        auto fsm = handshaking();
+        auto r   = fsm.on_torn_down();
+        REQUIRE(fsm.state() == peer_fsm_state::not_connected);
+        REQUIRE(r.action == fsm_action::none);
+    }
+}
+
+void handshaking_row()
+{
     SECTION("handshaking")
     {
-        auto handshaking = []
-        {
-            handshake_fsm fsm(config_for(k_self));
-            fsm.on_dial_started();
-            fsm.on_outbound_connected();
-            return fsm;
-        };
         SECTION("on_dial_started -> no-op, stays handshaking (no regression)")
         {
             // A stray dial once an outbound connection is established must NOT
@@ -258,40 +310,40 @@ TEST_CASE("A: state x event matrix is total and defined", "[handshake]")
             REQUIRE(r.action == fsm_action::complete);
             REQUIRE(r.outcome == handshake_outcome::accept_outbound);
         }
-        SECTION("on_request -> simultaneous-connect complete/accept_inbound")
-        {
-            auto fsm = handshaking();
-            auto r   = fsm.on_request(good_request(k_peer), false);
-            REQUIRE(fsm.state() == peer_fsm_state::handshake_resolved);
-            REQUIRE(r.action == fsm_action::complete);
-            REQUIRE(r.outcome == handshake_outcome::accept_inbound);
-        }
-        SECTION("on_timeout -> abort, state back to not_connected")
-        {
-            auto fsm = handshaking();
-            auto r   = fsm.on_timeout();
-            REQUIRE(fsm.state() == peer_fsm_state::not_connected);
-            REQUIRE(r.action == fsm_action::abort);
-        }
-        SECTION("on_torn_down -> not_connected/none")
-        {
-            auto fsm = handshaking();
-            auto r   = fsm.on_torn_down();
-            REQUIRE(fsm.state() == peer_fsm_state::not_connected);
-            REQUIRE(r.action == fsm_action::none);
-        }
+        handshaking_row_tail();
     }
+}
 
+void handshake_resolved_row_tail()
+{
+    SECTION("on_request again -> send_response, no second complete")
+    {
+        auto fsm = resolved();
+        auto r   = fsm.on_request(good_request(k_peer), false);
+        REQUIRE(fsm.state() == peer_fsm_state::handshake_resolved);
+        REQUIRE(r.action == fsm_action::send_response);
+        REQUIRE(r.outcome == handshake_outcome::accept_inbound);
+    }
+    SECTION("on_timeout -> none, stays resolved")
+    {
+        auto fsm = resolved();
+        auto r   = fsm.on_timeout();
+        REQUIRE(fsm.state() == peer_fsm_state::handshake_resolved);
+        REQUIRE(r.action == fsm_action::none);
+    }
+    SECTION("on_torn_down -> not_connected/none, latch cleared")
+    {
+        auto fsm = resolved();
+        auto r   = fsm.on_torn_down();
+        REQUIRE(fsm.state() == peer_fsm_state::not_connected);
+        REQUIRE(r.action == fsm_action::none);
+    }
+}
+
+void handshake_resolved_row()
+{
     SECTION("handshake_resolved")
     {
-        auto resolved = []
-        {
-            handshake_fsm fsm(config_for(k_self));
-            fsm.on_dial_started();
-            fsm.on_outbound_connected();
-            fsm.on_response(good_response(k_peer));
-            return fsm;
-        };
         SECTION("on_dial_started -> no-op, stays resolved (no regression)")
         {
             // A stray dial on a resolved session must NOT reset it back to dialing.
@@ -314,29 +366,22 @@ TEST_CASE("A: state x event matrix is total and defined", "[handshake]")
             REQUIRE(fsm.state() == peer_fsm_state::handshake_resolved);
             REQUIRE(r.action == fsm_action::none);
         }
-        SECTION("on_request again -> send_response, no second complete")
-        {
-            auto fsm = resolved();
-            auto r   = fsm.on_request(good_request(k_peer), false);
-            REQUIRE(fsm.state() == peer_fsm_state::handshake_resolved);
-            REQUIRE(r.action == fsm_action::send_response);
-            REQUIRE(r.outcome == handshake_outcome::accept_inbound);
-        }
-        SECTION("on_timeout -> none, stays resolved")
-        {
-            auto fsm = resolved();
-            auto r   = fsm.on_timeout();
-            REQUIRE(fsm.state() == peer_fsm_state::handshake_resolved);
-            REQUIRE(r.action == fsm_action::none);
-        }
-        SECTION("on_torn_down -> not_connected/none, latch cleared")
-        {
-            auto fsm = resolved();
-            auto r   = fsm.on_torn_down();
-            REQUIRE(fsm.state() == peer_fsm_state::not_connected);
-            REQUIRE(r.action == fsm_action::none);
-        }
+        handshake_resolved_row_tail();
     }
+}
+
+}
+
+// Group A — full state x event matrix. Every reachable peer_fsm_state (4) crossed
+// with every on_* event (6) = 24 cells, ALL present and asserted, including the
+// "nonsensical" re-entry cells, so no cell is ever undefined. Each cell builds a
+// fresh FSM driven to the target state, then fires the event under test once.
+TEST_CASE("A: state x event matrix is total and defined", "[handshake]")
+{
+    not_connected_row();
+    dialing_row();
+    handshaking_row();
+    handshake_resolved_row();
 }
 
 // Group B — the OUTBOUND path proven as one contiguous dialer happy-path sequence:
@@ -377,10 +422,8 @@ TEST_CASE("C: inbound path", "[handshake]")
     SECTION("C2: simultaneous connect (outbound in flight) -> complete/accept_inbound/dedup")
     {
         // self id 0x20 > peer id 0x10, so the local outbound is the survivor.
-        handshake_fsm fsm(config_for(id_with_tail(0x20)));
-        fsm.on_dial_started();
-        fsm.on_outbound_connected();
-        auto r = fsm.on_request(good_request(id_with_tail(0x10)), false);
+        auto fsm = handshaking(config_for(id_with_tail(0x20)));
+        auto r   = fsm.on_request(good_request(id_with_tail(0x10)), false);
         REQUIRE(r.action == fsm_action::complete);
         REQUIRE(r.outcome == handshake_outcome::accept_inbound);
         REQUIRE(r.dedup == dedup_decision::keep_outbound);
@@ -389,9 +432,7 @@ TEST_CASE("C: inbound path", "[handshake]")
 
     SECTION("C3: second inbound after latch -> bare send_response, NO second complete")
     {
-        handshake_fsm fsm(config_for(k_self));
-        fsm.on_dial_started();
-        fsm.on_outbound_connected();
+        auto fsm = handshaking();
         REQUIRE(fsm.on_response(good_response(k_peer)).action == fsm_action::complete);
         auto second = fsm.on_request(good_request(k_peer), false);
         REQUIRE(second.action == fsm_action::send_response);
@@ -416,26 +457,19 @@ TEST_CASE("D: inbound-only bootstrap completes accept_inbound, dedup none", "[ha
     REQUIRE(fsm.on_response(good_response(k_peer)).action == fsm_action::none);
 }
 
-// Group E — the version-compat matrix plus the exact-protocol gate ordering. The
-// compat sweep holds protocol_version == k_protocol_version and varies the peer
-// (major,minor) against the self compat floor (1,0); the gate sub-section proves
-// the protocol check runs BEFORE the compat/status checks.
-TEST_CASE("E: version-compat matrix and protocol-gate ordering", "[handshake]")
-{
-    // peer (major, minor) vs compat floor (1, 0); expected compatible? The
-    // equal-minor case is the >= EDGE and must be compatible.
-    struct compat_case
-    {
-        std::uint8_t major;
-        std::uint8_t minor;
-        bool compatible;
-    };
-    auto c = GENERATE(compat_case{2, 0, true},  // peer major newer
-                      compat_case{1, 1, true},  // equal major, peer minor newer
-                      compat_case{1, 0, true},  // equal major, equal minor (the >= edge)
-                      compat_case{0, 9, false}, // peer major older
-                      compat_case{1, 0, true}); // duplicate boundary, kept for clarity of the edge
+namespace {
 
+// peer (major, minor) vs compat floor (1, 0); expected compatible? The
+// equal-minor case is the >= EDGE and must be compatible.
+struct compat_case
+{
+    std::uint8_t major;
+    std::uint8_t minor;
+    bool compatible;
+};
+
+void version_compat_sections(const compat_case &c)
+{
     SECTION("E-compat on_request")
     {
         handshake_fsm fsm(config_for(k_self));
@@ -455,9 +489,7 @@ TEST_CASE("E: version-compat matrix and protocol-gate ordering", "[handshake]")
 
     SECTION("E-compat on_response")
     {
-        handshake_fsm fsm(config_for(k_self));
-        fsm.on_dial_started();
-        fsm.on_outbound_connected();
+        auto fsm           = handshaking();
         auto resp          = good_response(k_peer);
         resp.version_major = c.major;
         resp.version_minor = c.minor;
@@ -470,7 +502,10 @@ TEST_CASE("E: version-compat matrix and protocol-gate ordering", "[handshake]")
             REQUIRE(r.outcome == handshake_outcome::reject_version);
         }
     }
+}
 
+void protocol_gate_sections()
+{
     SECTION("E-gate: bad protocol on_request aborts, records the bad byte")
     {
         handshake_fsm fsm(config_for(k_self));
@@ -485,9 +520,7 @@ TEST_CASE("E: version-compat matrix and protocol-gate ordering", "[handshake]")
 
     SECTION("E-gate: bad protocol on_response aborts, records the bad byte")
     {
-        handshake_fsm fsm(config_for(k_self));
-        fsm.on_dial_started();
-        fsm.on_outbound_connected();
+        auto fsm              = handshaking();
         auto resp             = good_response(k_peer);
         resp.protocol_version = k_protocol_version + 9;
         auto r                = fsm.on_response(resp);
@@ -500,9 +533,7 @@ TEST_CASE("E: version-compat matrix and protocol-gate ordering", "[handshake]")
     {
         // A response that would pass status and compat — the only fault is the
         // protocol byte. It MUST still abort, proving the protocol gate runs first.
-        handshake_fsm fsm(config_for(k_self));
-        fsm.on_dial_started();
-        fsm.on_outbound_connected();
+        auto fsm              = handshaking();
         auto resp             = good_response(k_peer); // accepted, compatible
         resp.protocol_version = k_protocol_version + 1;
         auto r                = fsm.on_response(resp);
@@ -512,6 +543,68 @@ TEST_CASE("E: version-compat matrix and protocol-gate ordering", "[handshake]")
         static_assert(k_protocol_version == 9);
         REQUIRE(k_protocol_version == 9);
     }
+}
+
+}
+
+// Group E — the version-compat matrix plus the exact-protocol gate ordering. The
+// compat sweep holds protocol_version == k_protocol_version and varies the peer
+// (major,minor) against the self compat floor (1,0); the gate sub-section proves
+// the protocol check runs BEFORE the compat/status checks.
+TEST_CASE("E: version-compat matrix and protocol-gate ordering", "[handshake]")
+{
+    auto c = GENERATE(compat_case{2, 0, true},  // peer major newer
+                      compat_case{1, 1, true},  // equal major, peer minor newer
+                      compat_case{1, 0, true},  // equal major, equal minor (the >= edge)
+                      compat_case{0, 9, false}, // peer major older
+                      compat_case{1, 0, true}); // duplicate boundary, kept for clarity of the edge
+
+    version_compat_sections(c);
+    protocol_gate_sections();
+}
+
+namespace {
+
+// The peer-REPORTED rejection statuses: a response whose id and version pass the
+// local gates but whose status byte is a rejection. identity_conflict maps to the
+// exact reject_identity outcome (not the reject_version catch-all); the other
+// rejection bytes have no dedicated outcome and fall to reject_version.
+void peer_reported_rejection_sections()
+{
+    SECTION("on_response status == identity_conflict -> abort/reject_identity")
+    {
+        auto fsm    = handshaking();
+        auto resp   = good_response(k_peer);
+        resp.status = handshake_status::identity_conflict;
+        auto r      = fsm.on_response(resp);
+        REQUIRE(r.action == fsm_action::abort);
+        REQUIRE(r.outcome == handshake_outcome::reject_identity);
+        REQUIRE(fsm.state() == peer_fsm_state::not_connected);
+    }
+
+    SECTION("on_response status == version_incompatible -> abort/reject_version")
+    {
+        auto fsm    = handshaking();
+        auto resp   = good_response(k_peer);
+        resp.status = handshake_status::version_incompatible;
+        auto r      = fsm.on_response(resp);
+        REQUIRE(r.action == fsm_action::abort);
+        REQUIRE(r.outcome == handshake_outcome::reject_version);
+        REQUIRE(fsm.state() == peer_fsm_state::not_connected);
+    }
+
+    SECTION("on_response status == rejected_unknown -> abort/reject_version")
+    {
+        auto fsm    = handshaking();
+        auto resp   = good_response(k_peer);
+        resp.status = handshake_status::rejected_unknown;
+        auto r      = fsm.on_response(resp);
+        REQUIRE(r.action == fsm_action::abort);
+        REQUIRE(r.outcome == handshake_outcome::reject_version);
+        REQUIRE(fsm.state() == peer_fsm_state::not_connected);
+    }
+}
+
 }
 
 // Group F — identity collision: a peer whose id equals self is caught at validation
@@ -530,57 +623,14 @@ TEST_CASE("F: identity collision aborts reject_identity", "[handshake]")
 
     SECTION("on_response with peer id == self id")
     {
-        handshake_fsm fsm(config_for(k_self));
-        fsm.on_dial_started();
-        fsm.on_outbound_connected();
-        auto r = fsm.on_response(good_response(k_self));
+        auto fsm = handshaking();
+        auto r   = fsm.on_response(good_response(k_self));
         REQUIRE(r.action == fsm_action::abort);
         REQUIRE(r.outcome == handshake_outcome::reject_identity);
         REQUIRE(fsm.state() == peer_fsm_state::not_connected);
     }
 
-    // The peer-REPORTED rejection statuses: a response whose id and version pass the
-    // local gates but whose status byte is a rejection. identity_conflict maps to the
-    // exact reject_identity outcome (not the reject_version catch-all); the other
-    // rejection bytes have no dedicated outcome and fall to reject_version.
-    SECTION("on_response status == identity_conflict -> abort/reject_identity")
-    {
-        handshake_fsm fsm(config_for(k_self));
-        fsm.on_dial_started();
-        fsm.on_outbound_connected();
-        auto resp   = good_response(k_peer);
-        resp.status = handshake_status::identity_conflict;
-        auto r      = fsm.on_response(resp);
-        REQUIRE(r.action == fsm_action::abort);
-        REQUIRE(r.outcome == handshake_outcome::reject_identity);
-        REQUIRE(fsm.state() == peer_fsm_state::not_connected);
-    }
-
-    SECTION("on_response status == version_incompatible -> abort/reject_version")
-    {
-        handshake_fsm fsm(config_for(k_self));
-        fsm.on_dial_started();
-        fsm.on_outbound_connected();
-        auto resp   = good_response(k_peer);
-        resp.status = handshake_status::version_incompatible;
-        auto r      = fsm.on_response(resp);
-        REQUIRE(r.action == fsm_action::abort);
-        REQUIRE(r.outcome == handshake_outcome::reject_version);
-        REQUIRE(fsm.state() == peer_fsm_state::not_connected);
-    }
-
-    SECTION("on_response status == rejected_unknown -> abort/reject_version")
-    {
-        handshake_fsm fsm(config_for(k_self));
-        fsm.on_dial_started();
-        fsm.on_outbound_connected();
-        auto resp   = good_response(k_peer);
-        resp.status = handshake_status::rejected_unknown;
-        auto r      = fsm.on_response(resp);
-        REQUIRE(r.action == fsm_action::abort);
-        REQUIRE(r.outcome == handshake_outcome::reject_version);
-        REQUIRE(fsm.state() == peer_fsm_state::not_connected);
-    }
+    peer_reported_rejection_sections();
 }
 
 // Group G — dedup arbitration: greater node_id keeps outbound; the two sides of a
@@ -589,16 +639,6 @@ TEST_CASE("F: identity collision aborts reject_identity", "[handshake]")
 // unsigned high-bit edge (a leading 0xFF must outrank a leading 0x01).
 TEST_CASE("G: dedup arbitration is greater-wins, symmetric, and convergent", "[handshake]")
 {
-    // Drive one FSM whose self is `mine` through a simultaneous connect against a
-    // peer `theirs`, returning the dedup verdict on the completing inbound.
-    auto verdict_on_race = [](node_id mine, node_id theirs)
-    {
-        handshake_fsm fsm(config_for(mine));
-        fsm.on_dial_started();
-        fsm.on_outbound_connected();
-        return fsm.on_request(good_request(theirs), false).dedup;
-    };
-
     SECTION("G1: two FSMs converge to the same surviving connection")
     {
         constexpr node_id high = id_with_tail(0xAA);
@@ -641,9 +681,7 @@ TEST_CASE("H: install-once completion latch", "[handshake]")
 {
     SECTION("H1: first complete fires once (response after request-complete)")
     {
-        handshake_fsm fsm(config_for(k_self));
-        fsm.on_dial_started();
-        fsm.on_outbound_connected();
+        auto fsm   = handshaking();
         auto first = fsm.on_response(good_response(k_peer));
         REQUIRE(first.action == fsm_action::complete);
 
@@ -658,9 +696,7 @@ TEST_CASE("H: install-once completion latch", "[handshake]")
 
     SECTION("H1b: first complete via on_request, second on_response no-ops")
     {
-        handshake_fsm fsm(config_for(k_self));
-        fsm.on_dial_started();
-        fsm.on_outbound_connected();
+        auto fsm   = handshaking();
         auto first = fsm.on_request(good_request(k_peer), false);
         REQUIRE(first.action == fsm_action::complete);
         auto second = fsm.on_response(good_response(k_peer));
@@ -669,9 +705,7 @@ TEST_CASE("H: install-once completion latch", "[handshake]")
 
     SECTION("H3: on_torn_down re-arms the latch for a fresh complete")
     {
-        handshake_fsm fsm(config_for(k_self));
-        fsm.on_dial_started();
-        fsm.on_outbound_connected();
+        auto fsm = handshaking();
         REQUIRE(fsm.on_response(good_response(k_peer)).action == fsm_action::complete);
 
         fsm.on_torn_down();
@@ -688,10 +722,7 @@ TEST_CASE("I: on_torn_down resets to a clean reusable cycle", "[handshake]")
 {
     SECTION("reset then a fresh outbound cycle completes")
     {
-        handshake_fsm fsm(config_for(k_self));
-        fsm.on_dial_started();
-        fsm.on_outbound_connected();
-        fsm.on_response(good_response(k_peer));
+        auto fsm = resolved();
 
         auto reset = fsm.on_torn_down();
         REQUIRE(reset.action == fsm_action::none);
@@ -706,9 +737,7 @@ TEST_CASE("I: on_torn_down resets to a clean reusable cycle", "[handshake]")
     {
         // First a simultaneous connect sets inbound-pending; after torn-down a
         // fresh inbound-only bootstrap must arbitrate dedup=none, not keep_*.
-        handshake_fsm fsm(config_for(id_with_tail(0x20)));
-        fsm.on_dial_started();
-        fsm.on_outbound_connected();
+        auto fsm = handshaking(config_for(id_with_tail(0x20)));
         fsm.on_request(good_request(id_with_tail(0x10)), false);
 
         fsm.on_torn_down();
@@ -719,12 +748,9 @@ TEST_CASE("I: on_torn_down resets to a clean reusable cycle", "[handshake]")
     }
 }
 
-// Group J — compile-time pins and node_id ordering. static_asserts pin every
-// handshake_status value and the protocol constant; the node_id compare is proven
-// unsigned-lexicographic incl. the high-bit case; a field-layout construct via
-// designated initializers compiles; an optional steady-step zero-alloc gate proves
-// the FSM allocates nothing on a steady on_request/on_response.
-TEST_CASE("J: compile-time pins, node_id order, and zero-alloc steady step", "[handshake]")
+namespace {
+
+void pin_and_order_sections()
 {
     SECTION("J1: status and protocol value pins")
     {
@@ -755,12 +781,22 @@ TEST_CASE("J: compile-time pins, node_id order, and zero-alloc steady step", "[h
         REQUIRE(resp.status == handshake_status::accepted);
         REQUIRE(resp.id == k_peer);
     }
+}
+
+}
+
+// Group J — compile-time pins and node_id ordering. static_asserts pin every
+// handshake_status value and the protocol constant; the node_id compare is proven
+// unsigned-lexicographic incl. the high-bit case; a field-layout construct via
+// designated initializers compiles; an optional steady-step zero-alloc gate proves
+// the FSM allocates nothing on a steady on_request/on_response.
+TEST_CASE("J: compile-time pins, node_id order, and zero-alloc steady step", "[handshake]")
+{
+    pin_and_order_sections();
 
     SECTION("J4: a steady on_request/on_response step allocates nothing")
     {
-        handshake_fsm fsm(config_for(k_self));
-        fsm.on_dial_started();
-        fsm.on_outbound_connected();
+        auto fsm = handshaking();
 
         plexus::testing::reset_alloc_count();
         auto r     = fsm.on_response(good_response(k_peer));
@@ -771,23 +807,13 @@ TEST_CASE("J: compile-time pins, node_id order, and zero-alloc steady step", "[h
     }
 }
 
-// Group K — the bounded lost-handshake retransmit. With retry=0 (the default) the
-// first handshaking-state timeout aborts, byte-identical to the locked behavior; a
-// non-zero budget re-sends the request and STAYS handshaking for exactly that many
-// timeouts before the next one aborts; a dialing-state timeout is untouched.
-TEST_CASE("K: bounded handshake-request retransmit on the handshaking timeout", "[handshake]")
-{
-    auto handshaking = [](std::uint32_t retry)
-    {
-        handshake_fsm fsm(config_with_retry(k_self, retry));
-        fsm.on_dial_started();
-        fsm.on_outbound_connected();
-        return fsm;
-    };
+namespace {
 
+void handshaking_timeout_sections()
+{
     SECTION("K1: retry=0 first handshaking timeout aborts (locked default, unchanged)")
     {
-        auto fsm = handshaking(0);
+        auto fsm = handshaking(config_with_retry(k_self, 0));
         auto r   = fsm.on_timeout();
         REQUIRE(r.action == fsm_action::abort);
         REQUIRE(fsm.state() == peer_fsm_state::not_connected);
@@ -795,7 +821,7 @@ TEST_CASE("K: bounded handshake-request retransmit on the handshaking timeout", 
 
     SECTION("K2: retry=2 re-sends twice staying handshaking, the third timeout aborts")
     {
-        auto fsm = handshaking(2);
+        auto fsm = handshaking(config_with_retry(k_self, 2));
 
         auto first = fsm.on_timeout();
         REQUIRE(first.action == fsm_action::send_request);
@@ -809,19 +835,29 @@ TEST_CASE("K: bounded handshake-request retransmit on the handshaking timeout", 
         REQUIRE(third.action == fsm_action::abort);
         REQUIRE(fsm.state() == peer_fsm_state::not_connected);
     }
+}
+
+}
+
+// Group K — the bounded lost-handshake retransmit. With retry=0 (the default) the
+// first handshaking-state timeout aborts, byte-identical to the locked behavior; a
+// non-zero budget re-sends the request and STAYS handshaking for exactly that many
+// timeouts before the next one aborts; a dialing-state timeout is untouched.
+TEST_CASE("K: bounded handshake-request retransmit on the handshaking timeout", "[handshake]")
+{
+    handshaking_timeout_sections();
 
     SECTION("K3: a dialing-state timeout still returns retry regardless of the budget")
     {
-        handshake_fsm fsm(config_with_retry(k_self, 3));
-        fsm.on_dial_started();
-        auto r = fsm.on_timeout();
+        auto fsm = dialing(config_with_retry(k_self, 3));
+        auto r   = fsm.on_timeout();
         REQUIRE(r.action == fsm_action::retry);
         REQUIRE(fsm.state() == peer_fsm_state::dialing);
     }
 
     SECTION("K4: on_torn_down restores the full budget for a fresh cycle")
     {
-        auto fsm = handshaking(1);
+        auto fsm = handshaking(config_with_retry(k_self, 1));
         REQUIRE(fsm.on_timeout().action == fsm_action::send_request);
         REQUIRE(fsm.on_timeout().action == fsm_action::abort);
 
