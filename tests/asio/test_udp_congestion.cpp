@@ -14,46 +14,17 @@
 // invocation is re-run across >=3 process runs (a transport/timing claim is never made
 // from a single run).
 
-#include "plexus/asio/udp_server.h"
-#include "plexus/asio/udp_channel.h"
-#include "plexus/asio/udp_transport.h"
-
-#include "plexus/wire/udp_ack.h"
-#include "plexus/wire/udp_envelope.h"
+#include "test_udp_reliable_datagram_common.h"
 
 #include "plexus/io/congestion.h"
 
 #include "plexus/datagram/detail/udp_reliable_arq.h"
 
-#include "plexus/testing/pump.h"
-
-#include <catch2/catch_test_macros.hpp>
-
-#include <asio/buffer.hpp>
-#include <asio/io_context.hpp>
-
-#include <asio/ip/udp.hpp>
-
-#include <array>
-#include <deque>
-#include <chrono>
-#include <memory>
-#include <string>
-#include <vector>
-#include <cstddef>
-#include <cstdint>
-#include <optional>
 #include <algorithm>
 
-namespace pasio = plexus::asio;
-namespace wire  = plexus::wire;
-namespace pio   = plexus::io;
+using namespace udp_reliable_datagram_fixture;
 
 namespace {
-
-using ms = std::chrono::milliseconds;
-
-constexpr pasio::udp_transport::arq_type::schedule fast_hs{ms{20}, ms{40}, ms{80}};
 
 // A compressed ARQ config with a SMALL window so a modest publish burst overruns it and
 // exercises the congestion path quickly. Bound at construction (the same structural seam
@@ -62,28 +33,6 @@ inline plexus::datagram::detail::udp_arq_options small_window_arq(std::size_t wi
 {
     return plexus::datagram::detail::udp_arq_options{.window = window, .initial_rto = ms{20}, .min_rto = ms{10}, .max_rto = ms{120}, .max_retransmit = 12};
 }
-
-std::vector<std::byte> bytes_of(const std::string &s)
-{
-    std::vector<std::byte> out(s.size());
-    for(std::size_t i = 0; i < s.size(); ++i)
-        out[i] = static_cast<std::byte>(s[i]);
-    return out;
-}
-
-std::string str_of(std::span<const std::byte> b)
-{
-    std::string s(b.size(), '\0');
-    for(std::size_t i = 0; i < b.size(); ++i)
-        s[i] = static_cast<char>(std::to_integer<unsigned char>(b[i]));
-    return s;
-}
-
-enum class action
-{
-    pass,
-    drop
-};
 
 // A programmable relay between a dialing client and a real server: it forwards every
 // datagram both ways and scripts per-data-segment drops so the test controls the loss
@@ -225,6 +174,33 @@ struct fixture
     }
 };
 
+// An independent best_effort peer pair with its own transports on a shared io_context.
+struct best_effort_pair
+{
+    pasio::udp_transport server;
+    pasio::udp_transport client;
+    std::unique_ptr<pasio::udp_channel> accepted;
+    std::unique_ptr<pasio::udp_channel> dialed;
+    std::optional<std::string> got;
+
+    explicit best_effort_pair(::asio::io_context &io)
+            : server{io}
+            , client{io, pasio::udp_channel::default_max_payload, fast_hs}
+    {
+        server.on_accepted(
+                [this](std::unique_ptr<pasio::udp_channel> ch)
+                {
+                    accepted = std::move(ch);
+                    accepted->on_data([this](std::span<const std::byte> b) { got = str_of(b); });
+                });
+        server.listen({"udp", "127.0.0.1:0"});
+        plexus::testing::pump_until(io, [this] { return server.port() != 0; });
+        client.on_dialed([this](std::unique_ptr<pasio::udp_channel> ch, const pio::endpoint &) { dialed = std::move(ch); });
+        client.dial({"udp", "127.0.0.1:" + std::to_string(server.port())});
+        plexus::testing::pump_until(io, [this] { return dialed && accepted; });
+    }
+};
+
 }
 
 TEST_CASE("udp congestion block: a full window back-pressures and every frame arrives in order", "[udp][congestion]")
@@ -279,23 +255,8 @@ TEST_CASE("udp congestion block does NOT stall the io_context: a concurrent flow
         fixture f{pio::congestion::block, /*window=*/1};
         REQUIRE(f.dialed != nullptr);
 
-        // The concurrent best_effort pair (own transports on f.io).
-        pasio::udp_transport be_server{f.io};
-        pasio::udp_transport be_client{f.io, pasio::udp_channel::default_max_payload, fast_hs};
-        std::unique_ptr<pasio::udp_channel> be_acc, be_dialed;
-        std::optional<std::string> be_got;
-        be_server.on_accepted(
-                [&](std::unique_ptr<pasio::udp_channel> ch)
-                {
-                    be_acc = std::move(ch);
-                    be_acc->on_data([&](std::span<const std::byte> b) { be_got = str_of(b); });
-                });
-        be_server.listen({"udp", "127.0.0.1:0"});
-        plexus::testing::pump_until(f.io, [&] { return be_server.port() != 0; });
-        be_client.on_dialed([&](std::unique_ptr<pasio::udp_channel> ch, const pio::endpoint &) { be_dialed = std::move(ch); });
-        be_client.dial({"udp", "127.0.0.1:" + std::to_string(be_server.port())});
-        plexus::testing::pump_until(f.io, [&] { return be_dialed && be_acc; });
-        REQUIRE(be_dialed != nullptr);
+        best_effort_pair be{f.io};
+        REQUIRE(be.dialed != nullptr);
 
         // Saturate the reliable window: publish many frames into a window of 1, so all but
         // the first are back-pressured. publish() returns immediately (no block).
@@ -305,10 +266,10 @@ TEST_CASE("udp congestion block does NOT stall the io_context: a concurrent flow
 
         // WHILE the reliable channel is saturated, the best_effort flow must complete —
         // if congestion=block had blocked the io_context, this would never be serviced.
-        be_dialed->send(bytes_of("concurrent-alive"));
-        plexus::testing::pump_until(f.io, [&] { return be_got.has_value(); });
-        REQUIRE(be_got.has_value()); // the loop kept servicing other work
-        REQUIRE(*be_got == "concurrent-alive");
+        be.dialed->send(bytes_of("concurrent-alive"));
+        plexus::testing::pump_until(f.io, [&] { return be.got.has_value(); });
+        REQUIRE(be.got.has_value()); // the loop kept servicing other work
+        REQUIRE(*be.got == "concurrent-alive");
 
         // And the reliable flow still completes (back-pressure delivers, never deadlocks).
         plexus::testing::pump_until(f.io, [&] { return f.delivered.size() == 16; });
@@ -352,16 +313,16 @@ TEST_CASE("udp congestion drop: a window-full frame is shed at the publisher", "
     REQUIRE(proven == k_iterations);
 }
 
+// A standalone channel (no real peer, so NO acks slide the window) with a small window
+// AND a small backpressure BYTE budget: the window fills, then the queue fills to its
+// byte cap, then the next window-full publish has nowhere to go and surfaces would_block
+// (the stall edge — bounded by BYTES, never unbounded growth). publish() stays
+// non-blocking throughout. Each "q-N" frame is 3 bytes, so a 9-byte cap holds exactly 3.
+// The per-message ceiling is set to the byte cap so the back-pressure floor (which keeps a
+// single within-ceiling message always admissible) does not lift this deliberately small
+// cap — the stall edge being proven here is for BACKLOG beyond one within-ceiling message.
 TEST_CASE("udp congestion block: the bounded queue at its cap surfaces a would_block stall signal", "[udp][congestion]")
 {
-    // A standalone channel (no real peer, so NO acks slide the window) with a small window
-    // AND a small backpressure BYTE budget: the window fills, then the queue fills to its
-    // byte cap, then the next window-full publish has nowhere to go and surfaces would_block
-    // (the stall edge — bounded by BYTES, never unbounded growth). publish() stays
-    // non-blocking throughout. Each "q-N" frame is 3 bytes, so a 9-byte cap holds exactly 3.
-    // The per-message ceiling is set to the byte cap so the back-pressure floor (which keeps a
-    // single within-ceiling message always admissible) does not lift this deliberately small
-    // cap — the stall edge being proven here is for BACKLOG beyond one within-ceiling message.
     ::asio::io_context io;
     pasio::udp_server server{io}; // unbound: send_to is a no-op sink, the window never drains
     constexpr std::size_t window      = 2;
@@ -494,14 +455,14 @@ TEST_CASE("udp congestion block: a sustained reliable load completes within a bo
     REQUIRE(elapsed < std::chrono::seconds(8));                 // within the bounded budget (no freeze)
 }
 
+// The drain-on-ack behavioral proof: a reliable burst far exceeding the ARQ
+// window parks its overrun in the BYTE-bounded queue, the in-flight queue NEVER exceeds
+// the byte cap, and as each ack advances the window the queue DRAINS (re-submission on
+// window-advance), so the whole burst arrives in order — partial delivery never occurs
+// and the path does not block-and-shed. This is the mechanic the byte-bound provides
+// for the paced reliable splitter: in-flight bytes bounded, drained as budget frees.
 TEST_CASE("udp congestion block: a windowed reliable burst stays byte-bounded and DRAINS on ack", "[udp][congestion]")
 {
-    // The drain-on-ack behavioral proof: a reliable burst far exceeding the ARQ
-    // window parks its overrun in the BYTE-bounded queue, the in-flight queue NEVER exceeds
-    // the byte cap, and as each ack advances the window the queue DRAINS (re-submission on
-    // window-advance), so the whole burst arrives in order — partial delivery never occurs
-    // and the path does not block-and-shed. This is the mechanic the byte-bound provides
-    // for the paced reliable splitter: in-flight bytes bounded, drained as budget frees.
     fixture f{pio::congestion::block, /*window=*/4};
     REQUIRE(f.dialed != nullptr);
 

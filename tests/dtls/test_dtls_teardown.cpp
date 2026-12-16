@@ -156,6 +156,17 @@ struct close_notify_harness
         (void)SSL_shutdown(client_ssl);
         client_flush_to_server();
     }
+
+    void poll_until(const bool &flag, std::chrono::milliseconds window)
+    {
+        auto bound = std::chrono::steady_clock::now() + window;
+        while(!flag && std::chrono::steady_clock::now() < bound)
+        {
+            io.poll();
+            if(io.stopped())
+                io.restart();
+        }
+    }
 };
 
 // A real-transport dialed loopback: a server-side and a client-side dtls_transport
@@ -241,6 +252,11 @@ TEST_CASE("dtls.teardown: an inbound datagram after the engine retires a complet
     REQUIRE(survived == k_iterations);
 }
 
+// The close_notify branch must post on_closed off its own drain_inbound stack:
+// the on_closed handler RESETS the owning unique_ptr (the natural consumer
+// reaction to a peer close), which would free `this` mid-drain_inbound if the
+// notify fired synchronously — a UAF the loop / try_complete() then touches.
+// Under asan this case is the proof. Looped to shake out any nondeterminism.
 TEST_CASE("dtls.teardown: a consumer that destroys the channel in on_closed survives the "
           "close_notify, looped",
           "[dtls][teardown]")
@@ -248,11 +264,6 @@ TEST_CASE("dtls.teardown: a consumer that destroys the channel in on_closed surv
     pdt::identity_fixture server_id("cn_srv");
     pdt::identity_fixture client_id("cn_cli");
 
-    // The close_notify branch must post on_closed off its own drain_inbound stack:
-    // the on_closed handler RESETS the owning unique_ptr (the natural consumer
-    // reaction to a peer close), which would free `this` mid-drain_inbound if the
-    // notify fired synchronously — a UAF the loop / try_complete() then touches.
-    // Under asan this case is the proof. Looped to shake out any nondeterminism.
     constexpr int k_iterations = 50;
     int survived               = 0;
     for(int i = 0; i < k_iterations; ++i)
@@ -273,13 +284,7 @@ TEST_CASE("dtls.teardown: a consumer that destroys the channel in on_closed surv
                 });
 
         h->client_send_close_notify(); // drives drain_inbound -> ZERO_RETURN
-        auto bound = std::chrono::steady_clock::now() + std::chrono::milliseconds{1000};
-        while(!closed && std::chrono::steady_clock::now() < bound)
-        {
-            h->io.poll();
-            if(h->io.stopped())
-                h->io.restart();
-        }
+        h->poll_until(closed, std::chrono::milliseconds{1000});
         REQUIRE(closed);                  // the posted on_closed ran
         REQUIRE(h->server_ch == nullptr); // and freed the channel cleanly
         ++survived;

@@ -7,31 +7,40 @@ using namespace udp_handshake_arq_fixture;
 
 using arq_t = pasio::udp_transport::arq_type;
 
+namespace {
+
+void paired_frame_stops_the_ladder()
+{
+    ::asio::io_context io;
+    arq_t arq{io, fast_ladder};
+
+    int transmits    = 0;
+    bool established = false;
+    bool timed_out   = false;
+    arq.on_transmit([&] { ++transmits; });
+    arq.on_established([&] { established = true; });
+    arq.on_timeout([&] { timed_out = true; });
+
+    arq.start(); // transmit #1 fires immediately
+    REQUIRE(transmits == 1);
+    plexus::testing::pump_until(io, [&] { return transmits >= 2; }, k_pump_bound); // the 20ms timer fires transmit #2
+    REQUIRE(transmits >= 2);
+
+    arq.on_paired_frame(); // the response arrives
+    REQUIRE(established);
+    int at_pairing = transmits;
+    plexus::testing::pump_until(io, [&] { return false; }, ms{120}); // let the would-be ladder elapse
+    REQUIRE(transmits == at_pairing);                                // no further transmit after resolution
+    REQUIRE_FALSE(timed_out);
+}
+
+}
+
 TEST_CASE("udp handshake_arq component: the ladder retransmits and a paired frame cancels it", "[udp][handshake]")
 {
     SECTION("a paired frame mid-ladder establishes and stops further transmits")
     {
-        ::asio::io_context io;
-        arq_t arq{io, fast_ladder};
-
-        int transmits    = 0;
-        bool established = false;
-        bool timed_out   = false;
-        arq.on_transmit([&] { ++transmits; });
-        arq.on_established([&] { established = true; });
-        arq.on_timeout([&] { timed_out = true; });
-
-        arq.start(); // transmit #1 fires immediately
-        REQUIRE(transmits == 1);
-        plexus::testing::pump_until(io, [&] { return transmits >= 2; }, k_pump_bound); // the 20ms timer fires transmit #2
-        REQUIRE(transmits >= 2);
-
-        arq.on_paired_frame(); // the response arrives
-        REQUIRE(established);
-        int at_pairing = transmits;
-        plexus::testing::pump_until(io, [&] { return false; }, ms{120}); // let the would-be ladder elapse
-        REQUIRE(transmits == at_pairing);                                // no further transmit after resolution
-        REQUIRE_FALSE(timed_out);
+        paired_frame_stops_the_ladder();
     }
 
     SECTION("exhausting the ladder surfaces a timeout abort")

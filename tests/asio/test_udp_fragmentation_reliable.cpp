@@ -94,16 +94,16 @@ struct relay
 
 }
 
+// Each fragment of a large reliable payload rides ABOVE the ARQ as one independently-
+// retransmitted segment. A scripted single-fragment loss is selectively retransmitted
+// and the message completes byte-equal end-to-end. The payload is sized so the fragment
+// count stays inside the ARQ window + the bounded congestion=block queue (no synchronous
+// overrun of the unsized window — the throughput interaction above that bound is a
+// separate flow-control concern handled elsewhere).
 TEST_CASE("udp fragment reliable: a large payload reassembles byte-equal with a lost fragment "
           "retransmitted",
           "[udp][fragment][reliable]")
 {
-    // Each fragment of a large reliable payload rides ABOVE the ARQ as one independently-
-    // retransmitted segment. A scripted single-fragment loss is selectively retransmitted
-    // and the message completes byte-equal end-to-end. The payload is sized so the fragment
-    // count stays inside the ARQ window + the bounded congestion=block queue (no synchronous
-    // overrun of the unsized window — the throughput interaction above that bound is a
-    // separate flow-control concern handled elsewhere).
     constexpr std::size_t budget = 512;
     constexpr int k_iterations   = 10;
     int proven                   = 0;
@@ -115,19 +115,10 @@ TEST_CASE("udp fragment reliable: a large payload reassembles byte-equal with a 
 
         std::unique_ptr<pasio::udp_channel> accepted, dialed;
         std::vector<std::vector<std::byte>> got;
-        server.on_accepted(
-                [&](std::unique_ptr<pasio::udp_channel> ch)
-                {
-                    accepted = std::move(ch);
-                    accepted->on_data([&](std::span<const std::byte> b) { got.emplace_back(b.begin(), b.end()); });
-                });
-        server.listen({"udp", "127.0.0.1:0"});
-        plexus::testing::pump_until(io, [&] { return server.port() != 0; }, k_pump_bound);
+        plexus::testing::accept_on_loopback(io, server, accepted, [&](std::span<const std::byte> b) { got.emplace_back(b.begin(), b.end()); }, k_pump_bound);
 
         relay link{io, server.port()};
-        client.on_dialed([&](std::unique_ptr<pasio::udp_channel> ch, const pio::endpoint &) { dialed = std::move(ch); });
-        client.dial({"udpr", "127.0.0.1:" + std::to_string(link.port())});
-        plexus::testing::pump_until(io, [&] { return dialed && accepted; }, k_pump_bound);
+        plexus::testing::dial_loopback(io, client, "udpr", link.port(), dialed, accepted, k_pump_bound);
         REQUIRE(dialed != nullptr);
         REQUIRE(accepted != nullptr);
         REQUIRE(dialed->mode() == plexus::datagram::detail::udp_channel_mode::reliable_datagram);

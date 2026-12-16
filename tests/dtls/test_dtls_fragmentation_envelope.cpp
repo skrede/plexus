@@ -108,20 +108,20 @@ struct large_link
 
 }
 
+// The lifted size envelope on the secure-datagram path. The dtls_channel ctor now threads
+// the per-message ceiling (the send-side oversize-reject) + the aggregate reassembly
+// budget + the reclaim window, so a message ABOVE the old hardcoded 4 MiB cap is
+// FRAGMENTED rather than rejected with message_too_large. DTLS app data is best-effort
+// (no retransmit), so full 16 MB delivery over loopback is bounded by the host kernel
+// buffers (rmem_max ~4 MiB) — the same envelope the recorded 1/4 MB best-effort case
+// documents. This cell proves: (1) the send-cap is lifted (an 8 MiB send fragments, no
+// message_too_large), and (2) a 3 MiB best-effort message — comfortably above the old
+// 4 MiB-class fragmentation cap's per-record budget and under the kernel-buffer ceiling
+// — reassembles byte-equal over a live DTLS session. Looped in-body; re-run >=2.
 TEST_CASE("dtls.fragment: the lifted message ceiling fragments a message above the old 4 MiB cap "
           "(no reject), and a multi-MiB best-effort message reassembles byte-equal, looped",
           "[dtls][fragment][envelope16]")
 {
-    // The lifted size envelope on the secure-datagram path. The dtls_channel ctor now threads
-    // the per-message ceiling (the send-side oversize-reject) + the aggregate reassembly
-    // budget + the reclaim window, so a message ABOVE the old hardcoded 4 MiB cap is
-    // FRAGMENTED rather than rejected with message_too_large. DTLS app data is best-effort
-    // (no retransmit), so full 16 MB delivery over loopback is bounded by the host kernel
-    // buffers (rmem_max ~4 MiB) — the same envelope the recorded 1/4 MB best-effort case
-    // documents. This cell proves: (1) the send-cap is lifted (an 8 MiB send fragments, no
-    // message_too_large), and (2) a 3 MiB best-effort message — comfortably above the old
-    // 4 MiB-class fragmentation cap's per-record budget and under the kernel-buffer ceiling
-    // — reassembles byte-equal over a live DTLS session. Looped in-body; re-run >=2.
     pdt::identity_fixture srv("env_srv");
     pdt::identity_fixture cli("env_cli");
 

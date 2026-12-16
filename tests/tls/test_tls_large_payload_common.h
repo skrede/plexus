@@ -128,6 +128,76 @@ inline std::vector<std::byte> ramp_payload(std::size_t n)
     return out;
 }
 
+inline std::vector<std::byte> unidirectional_frame(const std::vector<std::byte> &body)
+{
+    wire::frame_header hdr{};
+    hdr.type        = wire::msg_type::unidirectional;
+    hdr.payload_len = body.size();
+    return wire::encode_frame(hdr, std::span<const std::byte>{body});
+}
+
+struct envelope_limits
+{
+    std::size_t ceiling;
+    std::size_t budget;
+    std::size_t outbox;
+};
+
+// Both ends raise the receive ceiling, aggregate budget and send outbox through the tls_transport constructor (the
+// node-options surface); the intermediate constructor parameters keep their defaults.
+struct tls_loopback_pair
+{
+    ::asio::io_context io;
+    ptls::tls_credential server_cred;
+    ptls::tls_credential client_cred;
+    ptls::tls_transport server;
+    ptls::tls_transport client;
+    std::unique_ptr<ptls::tls_channel> accepted;
+    std::unique_ptr<ptls::tls_channel> dialed;
+    std::vector<std::byte> got;
+    std::optional<wire::close_cause> closed;
+    bool dial_failed;
+
+    tls_loopback_pair(const identity_fixture &server_id, const identity_fixture &client_id, const envelope_limits &limits)
+            : server_cred(make_cred(server_id, client_id.digest))
+            , client_cred(make_cred(client_id, server_id.digest))
+            , server{io, server_cred, stream::stream_inbound_options{}, true, pio::congestion::block, pio::egress_capacity::of_bytes(limits.outbox), {}, limits.ceiling, limits.budget}
+            , client{io, client_cred, stream::stream_inbound_options{}, true, pio::congestion::block, pio::egress_capacity::of_bytes(limits.outbox), {}, limits.ceiling, limits.budget}
+            , dial_failed(false)
+    {
+        server.on_accepted(
+                [this](std::unique_ptr<ptls::tls_channel> ch)
+                {
+                    accepted = std::move(ch);
+                    accepted->on_data([this](std::span<const std::byte> d) { got.assign(d.begin(), d.end()); });
+                    accepted->on_protocol_close([this](wire::close_cause c) { closed = c; });
+                });
+        client.on_dialed([this](std::unique_ptr<ptls::tls_channel> ch, const pio::endpoint &) { dialed = std::move(ch); });
+        client.on_dial_failed([this](const pio::endpoint &, pio::io_error) { dial_failed = true; });
+
+        server.listen({"tls", "127.0.0.1:0"});
+        client.dial({"tls", "127.0.0.1:" + std::to_string(server.port())});
+    }
+
+    tls_loopback_pair(const tls_loopback_pair &)            = delete;
+    tls_loopback_pair &operator=(const tls_loopback_pair &) = delete;
+
+    void await_handshake(std::chrono::seconds window)
+    {
+        auto handshake_bound = std::chrono::steady_clock::now() + window;
+        while(!((accepted && dialed) || dial_failed) && std::chrono::steady_clock::now() < handshake_bound)
+            io.poll();
+    }
+
+    void send_and_await(const std::vector<std::byte> &frame, std::chrono::seconds window)
+    {
+        dialed->send(std::span<const std::byte>{frame});
+        auto bound = std::chrono::steady_clock::now() + window;
+        while(got.size() < frame.size() && !closed && std::chrono::steady_clock::now() < bound)
+            io.poll();
+    }
+};
+
 }
 
 #endif

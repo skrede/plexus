@@ -51,6 +51,25 @@ std::vector<std::byte> bytes_of(const std::string &s)
     return out;
 }
 
+void drain(::asio::io_context &io)
+{
+    for(std::int32_t i = 0; i < 256; ++i)
+    {
+        io.poll();
+        if(io.stopped())
+            io.restart();
+    }
+}
+
+// Dials the server from `dialer` and pumps until the dial and the server's first accept have both landed.
+void dial_first_accept(::asio::io_context &io, pasio::udp_transport &dialer, std::unique_ptr<pasio::udp_channel> &dialed, std::uint16_t port,
+                       const std::vector<std::unique_ptr<pasio::udp_channel>> &accepted)
+{
+    dialer.on_dialed([&dialed](std::unique_ptr<pasio::udp_channel> ch, const pio::endpoint &) { dialed = std::move(ch); });
+    dialer.dial({"udp", "127.0.0.1:" + std::to_string(port)});
+    plexus::testing::pump_until(io, [&] { return dialed != nullptr && accepted.size() == 1; }, std::chrono::seconds(5));
+}
+
 }
 
 TEST_CASE("udp.teardown: an inbound datagram after the engine retires a completed accepted "
@@ -99,29 +118,16 @@ TEST_CASE("udp.teardown: the transport stays healthy for a NEW peer after a comp
 
     pasio::udp_transport first{io};
     std::unique_ptr<pasio::udp_channel> first_dialed;
-    first.on_dialed([&](std::unique_ptr<pasio::udp_channel> ch, const pio::endpoint &) { first_dialed = std::move(ch); });
-    first.dial({"udp", "127.0.0.1:" + std::to_string(server.port())});
-    plexus::testing::pump_until(io, [&] { return first_dialed != nullptr && accepted.size() == 1; }, std::chrono::seconds(5));
+    dial_first_accept(io, first, first_dialed, server.port(), accepted);
     REQUIRE(accepted.size() == 1);
 
     // Retire the first accepted channel, then bring up a fresh dialer.
-    const auto drain = [&io]
-    {
-        for(std::int32_t i = 0; i < 256; ++i)
-        {
-            io.poll();
-            if(io.stopped())
-                io.restart();
-        }
-    };
-    REQUIRE(retire_and_drain(accepted.front(), drain).erased == 1);
+    REQUIRE(retire_and_drain(accepted.front(), [&io] { drain(io); }).erased == 1);
     accepted.clear();
 
     pasio::udp_transport second{io};
     std::unique_ptr<pasio::udp_channel> second_dialed;
-    second.on_dialed([&](std::unique_ptr<pasio::udp_channel> ch, const pio::endpoint &) { second_dialed = std::move(ch); });
-    second.dial({"udp", "127.0.0.1:" + std::to_string(server.port())});
-    plexus::testing::pump_until(io, [&] { return second_dialed != nullptr && accepted.size() == 1; }, std::chrono::seconds(5));
+    dial_first_accept(io, second, second_dialed, server.port(), accepted);
 
     REQUIRE(second_dialed != nullptr);
     REQUIRE(accepted.size() == 1); // the new peer accepted cleanly post-teardown

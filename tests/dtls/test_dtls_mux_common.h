@@ -116,6 +116,18 @@ struct mux_pair
     {
         plexus::testing::pump_until(io, pred);
     }
+
+    void send_and_capture(const std::vector<std::byte> &frame, std::vector<std::byte> &got, bool &received)
+    {
+        accepted->on_data(
+                [&got, &received](std::span<const std::byte> d)
+                {
+                    got.assign(d.begin(), d.end());
+                    received = true;
+                });
+        dialed->send(std::span<const std::byte>{frame});
+        pump_until([&received] { return received; });
+    }
 };
 
 constexpr int k_iterations = 100;

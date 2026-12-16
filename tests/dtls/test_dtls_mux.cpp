@@ -48,14 +48,7 @@ TEST_CASE("dtls.mux: a dtls dial routes to the secure-datagram member, completes
         // landed a live secure-datagram channel, not merely a completed handshake.
         std::vector<std::byte> got;
         bool received = false;
-        n.accepted->on_data(
-                [&](std::span<const std::byte> d)
-                {
-                    got.assign(d.begin(), d.end());
-                    received = true;
-                });
-        n.dialed->send(std::span<const std::byte>{frame});
-        n.pump_until([&] { return received; });
+        n.send_and_capture(frame, got, received);
         REQUIRE(received);
         REQUIRE(got == frame);
         ++completed;

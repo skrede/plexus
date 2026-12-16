@@ -1,7 +1,34 @@
 #include "dtls_relay_link.h"
 #include "test_dtls_handshake_common.h"
 
+#include <cstdint>
+#include <utility>
+
 using pdt::relay_link;
+
+namespace {
+
+using cred_pair = std::pair<ptls::tls_credential, ptls::tls_credential>;
+
+// Dials through a fresh relay link per iteration with the pins `creds` mints, and counts the
+// iterations that end with no channel on either side.
+template<typename Creds>
+std::int32_t fail_closed_runs(std::int32_t iterations, Creds creds)
+{
+    std::int32_t closed = 0;
+    for(std::int32_t i = 0; i < iterations; ++i)
+    {
+        auto [server_cred, client_cred] = creds();
+        relay_link l(std::move(server_cred), std::move(client_cred));
+        plexus::testing::pump_until(l.io, [&] { return l.dial_failed || (l.accepted && l.dialed); }, std::chrono::milliseconds{1500});
+        REQUIRE(l.accepted == nullptr);
+        REQUIRE(l.dialed == nullptr);
+        ++closed;
+    }
+    return closed;
+}
+
+}
 
 TEST_CASE("dtls.verify: a cross-pinned pair accepts; mis-pin / unpinned / empty fail closed, looped", "[dtls][verify]")
 {
@@ -27,43 +54,19 @@ TEST_CASE("dtls.verify: a cross-pinned pair accepts; mis-pin / unpinned / empty 
 
     SECTION("server pins the WRONG client digest: fail closed (no channel)")
     {
-        int closed = 0;
-        for(int i = 0; i < k_iterations; ++i)
-        {
-            relay_link l(pdt::pin_one(srv, other.digest), pdt::pin_one(cli, srv.digest));
-            plexus::testing::pump_until(l.io, [&] { return l.dial_failed || (l.accepted && l.dialed); }, std::chrono::milliseconds{1500});
-            REQUIRE(l.accepted == nullptr);
-            REQUIRE(l.dialed == nullptr);
-            ++closed;
-        }
+        const std::int32_t closed = fail_closed_runs(k_iterations, [&] { return cred_pair{pdt::pin_one(srv, other.digest), pdt::pin_one(cli, srv.digest)}; });
         REQUIRE(closed == k_iterations);
     }
 
     SECTION("client pins the WRONG server digest: fail closed (no channel)")
     {
-        int closed = 0;
-        for(int i = 0; i < k_iterations; ++i)
-        {
-            relay_link l(pdt::pin_one(srv, cli.digest), pdt::pin_one(cli, other.digest));
-            plexus::testing::pump_until(l.io, [&] { return l.dial_failed || (l.accepted && l.dialed); }, std::chrono::milliseconds{1500});
-            REQUIRE(l.dialed == nullptr);
-            REQUIRE(l.accepted == nullptr);
-            ++closed;
-        }
+        const std::int32_t closed = fail_closed_runs(k_iterations, [&] { return cred_pair{pdt::pin_one(srv, cli.digest), pdt::pin_one(cli, other.digest)}; });
         REQUIRE(closed == k_iterations);
     }
 
     SECTION("empty (no-pin) policy on the server: fail closed (accepts nothing)")
     {
-        int closed = 0;
-        for(int i = 0; i < k_iterations; ++i)
-        {
-            relay_link l(pdt::pin_none(srv), pdt::pin_one(cli, srv.digest));
-            plexus::testing::pump_until(l.io, [&] { return l.dial_failed || (l.accepted && l.dialed); }, std::chrono::milliseconds{1500});
-            REQUIRE(l.accepted == nullptr);
-            REQUIRE(l.dialed == nullptr);
-            ++closed;
-        }
+        const std::int32_t closed = fail_closed_runs(k_iterations, [&] { return cred_pair{pdt::pin_none(srv), pdt::pin_one(cli, srv.digest)}; });
         REQUIRE(closed == k_iterations);
     }
 }

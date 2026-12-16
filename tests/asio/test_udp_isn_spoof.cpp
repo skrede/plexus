@@ -10,25 +10,8 @@ TEST_CASE("udp isn: a spoofed seq=0 reliable-data segment is rejected on a non-z
     std::int32_t proven                 = 0;
     for(std::int32_t iter = 0; iter < k_iterations; ++iter)
     {
-        ::asio::io_context io;
-        pasio::udp_transport server{io, pasio::udp_channel::default_max_payload, pasio::udp_transport::arq_type::default_ladder, fast_arq()};
-        pasio::udp_transport client{io, pasio::udp_channel::default_max_payload, fast_hs, fast_arq()};
-
-        std::unique_ptr<pasio::udp_channel> accepted, dialed;
-        std::vector<std::string> delivered;
-        server.on_accepted(
-                [&](std::unique_ptr<pasio::udp_channel> ch)
-                {
-                    accepted = std::move(ch);
-                    accepted->on_data([&](std::span<const std::byte> b) { delivered.push_back(str_of(b)); });
-                });
-        server.listen({"udp", "127.0.0.1:0"});
-        plexus::testing::pump_until(io, [&] { return server.port() != 0; });
-
-        client.on_dialed([&](std::unique_ptr<pasio::udp_channel> ch, const pio::endpoint &) { dialed = std::move(ch); });
-        client.dial({"udpr", "127.0.0.1:" + std::to_string(server.port())});
-        plexus::testing::pump_until(io, [&] { return dialed && accepted; });
-        REQUIRE(accepted != nullptr);
+        udpr_session session;
+        REQUIRE(session.accepted != nullptr);
 
         // An off-path attacker forges a [kind=reliable-data][seq=0] data segment that
         // reaches the receiver as if from the trusted peer (the source endpoint is NOT
@@ -40,35 +23,23 @@ TEST_CASE("udp isn: a spoofed seq=0 reliable-data segment is rejected on a non-z
         wire::encode_udp_segment_into(inner, bytes_of("FORGED"));
         std::vector<std::byte> spoof;
         wire::wrap_udp_into(spoof, wire::udp_envelope_kind::reliable_arq, 0, inner);
-        accepted->deliver_inbound(spoof);
+        session.accepted->deliver_inbound(spoof);
 
         // Drain any posted work so a (mis)delivery would have surfaced, then assert none did.
-        for(std::int32_t i = 0; i < 64; ++i)
-        {
-            io.poll();
-            if(io.stopped())
-                io.restart();
-        }
-        REQUIRE(delivered.empty()); // the forged seq=0 was rejected (out of window)
+        session.poll_times(64);
+        REQUIRE(session.delivered.empty()); // the forged seq=0 was rejected (out of window)
         ++proven;
     }
     REQUIRE(proven == k_iterations);
 }
 
-TEST_CASE("udp isn: per-session ISNs drawn from OS entropy are high-entropy, not a reconstructible "
-          "stream",
-          "[udp][isn][entropy]")
+namespace {
+
+// Sniffs the request handshakes of `sessions` independent client transports (each draws
+// its own ISN) at a raw udp_server and returns the ISNs they advertised.
+std::vector<std::uint16_t> sniff_request_isns(std::int32_t sessions)
 {
-    // The dialer's per-session ISN is now drawn directly from std::random_device (the OS
-    // CSPRNG) instead of a single setup-time-seeded std::mt19937 whose stream was
-    // reconstructible from ISNs echoed in cleartext handshakes. Sniff the request handshakes
-    // from many INDEPENDENT client transports (each draws its own ISN) at a raw udp_server
-    // and assert the collected ISNs are well-distributed: never 0, overwhelmingly distinct,
-    // and no fixed sequential step (the signatures a low-entropy / reconstructible source
-    // would leave). This is a statistical property, so the bar is loose enough to never flake
-    // on a sound CSPRNG yet tight enough to catch a constant / counter / single-seed stream.
-    namespace iod                     = plexus::datagram::detail;
-    constexpr std::int32_t k_sessions = 64;
+    namespace iod = plexus::datagram::detail;
 
     ::asio::io_context io;
     pasio::udp_server sniffer{io};
@@ -83,14 +54,33 @@ TEST_CASE("udp isn: per-session ISNs drawn from OS entropy are high-entropy, not
     plexus::testing::pump_until(io, [&] { return sniffer.port() != 0; });
 
     std::vector<std::unique_ptr<pasio::udp_transport>> clients;
-    for(std::int32_t i = 0; i < k_sessions; ++i)
+    for(std::int32_t i = 0; i < sessions; ++i)
     {
         auto c = std::make_unique<pasio::udp_transport>(io, pasio::udp_channel::default_max_payload, fast_hs, fast_arq());
         c->dial({"udpr", "127.0.0.1:" + std::to_string(sniffer.port())});
         clients.push_back(std::move(c));
     }
-    plexus::testing::pump_until(io, [&] { return isns.size() >= static_cast<std::size_t>(k_sessions); });
+    plexus::testing::pump_until(io, [&] { return isns.size() >= static_cast<std::size_t>(sessions); });
+    return isns;
+}
 
+}
+
+// The dialer's per-session ISN is now drawn directly from std::random_device (the OS
+// CSPRNG) instead of a single setup-time-seeded std::mt19937 whose stream was
+// reconstructible from ISNs echoed in cleartext handshakes. Sniff the request handshakes
+// from many INDEPENDENT client transports (each draws its own ISN) at a raw udp_server
+// and assert the collected ISNs are well-distributed: never 0, overwhelmingly distinct,
+// and no fixed sequential step (the signatures a low-entropy / reconstructible source
+// would leave). This is a statistical property, so the bar is loose enough to never flake
+// on a sound CSPRNG yet tight enough to catch a constant / counter / single-seed stream.
+TEST_CASE("udp isn: per-session ISNs drawn from OS entropy are high-entropy, not a reconstructible "
+          "stream",
+          "[udp][isn][entropy]")
+{
+    constexpr std::int32_t k_sessions = 64;
+
+    std::vector<std::uint16_t> isns = sniff_request_isns(k_sessions);
     REQUIRE(isns.size() >= static_cast<std::size_t>(k_sessions));
     isns.resize(k_sessions);
 
@@ -115,36 +105,14 @@ TEST_CASE("udp isn: per-session ISNs drawn from OS entropy are high-entropy, not
 
 TEST_CASE("udp isn: a spoofed best-effort envelope is refused on a plaintext udpr session", "[udp][isn][spoof]")
 {
-    ::asio::io_context io;
-    pasio::udp_transport server{io, pasio::udp_channel::default_max_payload, pasio::udp_transport::arq_type::default_ladder, fast_arq()};
-    pasio::udp_transport client{io, pasio::udp_channel::default_max_payload, fast_hs, fast_arq()};
-
-    std::unique_ptr<pasio::udp_channel> accepted, dialed;
-    std::vector<std::string> delivered;
-    server.on_accepted(
-            [&](std::unique_ptr<pasio::udp_channel> ch)
-            {
-                accepted = std::move(ch);
-                accepted->on_data([&](std::span<const std::byte> b) { delivered.push_back(str_of(b)); });
-            });
-    server.listen({"udp", "127.0.0.1:0"});
-    plexus::testing::pump_until(io, [&] { return server.port() != 0; });
-
-    client.on_dialed([&](std::unique_ptr<pasio::udp_channel> ch, const pio::endpoint &) { dialed = std::move(ch); });
-    client.dial({"udpr", "127.0.0.1:" + std::to_string(server.port())});
-    plexus::testing::pump_until(io, [&] { return dialed && accepted; });
-    REQUIRE(accepted != nullptr);
+    udpr_session session;
+    REQUIRE(session.accepted != nullptr);
 
     // A best-effort envelope would bypass the ISN, the ARQ ordering and its dedup on a reliable session.
     std::vector<std::byte> spoof;
     wire::wrap_udp_into(spoof, wire::udp_envelope_kind::best_effort, 0, bytes_of("FORGED"));
-    accepted->deliver_inbound(spoof);
+    session.accepted->deliver_inbound(spoof);
 
-    for(std::int32_t i = 0; i < 64; ++i)
-    {
-        io.poll();
-        if(io.stopped())
-            io.restart();
-    }
-    REQUIRE(delivered.empty());
+    session.poll_times(64);
+    REQUIRE(session.delivered.empty());
 }

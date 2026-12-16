@@ -20,18 +20,8 @@ TEST_CASE("udp fragment best_effort: an oversize payload reassembles byte-equal 
 
         std::unique_ptr<pasio::udp_channel> accepted, dialed;
         std::vector<std::vector<std::byte>> got;
-        server.on_accepted(
-                [&](std::unique_ptr<pasio::udp_channel> ch)
-                {
-                    accepted = std::move(ch);
-                    accepted->on_data([&](std::span<const std::byte> b) { got.emplace_back(b.begin(), b.end()); });
-                });
-        server.listen({"udp", "127.0.0.1:0"});
-        plexus::testing::pump_until(io, [&] { return server.port() != 0; }, k_pump_bound);
-
-        client.on_dialed([&](std::unique_ptr<pasio::udp_channel> ch, const pio::endpoint &) { dialed = std::move(ch); });
-        client.dial({"udp", "127.0.0.1:" + std::to_string(server.port())});
-        plexus::testing::pump_until(io, [&] { return dialed && accepted; }, k_pump_bound);
+        plexus::testing::accept_on_loopback(io, server, accepted, [&](std::span<const std::byte> b) { got.emplace_back(b.begin(), b.end()); }, k_pump_bound);
+        plexus::testing::dial_loopback(io, client, "udp", server.port(), dialed, accepted, k_pump_bound);
         REQUIRE(dialed != nullptr);
         REQUIRE(accepted != nullptr);
 
@@ -57,18 +47,8 @@ TEST_CASE("udp fragment best_effort: a lost fragment drops the WHOLE message on 
 
     std::unique_ptr<pasio::udp_channel> accepted, dialed;
     std::int32_t deliveries = 0;
-    server.on_accepted(
-            [&](std::unique_ptr<pasio::udp_channel> ch)
-            {
-                accepted = std::move(ch);
-                accepted->on_data([&](std::span<const std::byte>) { ++deliveries; });
-            });
-    server.listen({"udp", "127.0.0.1:0"});
-    plexus::testing::pump_until(io, [&] { return server.port() != 0; }, k_pump_bound);
-
-    client.on_dialed([&](std::unique_ptr<pasio::udp_channel> ch, const pio::endpoint &) { dialed = std::move(ch); });
-    client.dial({"udp", "127.0.0.1:" + std::to_string(server.port())});
-    plexus::testing::pump_until(io, [&] { return dialed && accepted; }, k_pump_bound);
+    plexus::testing::accept_on_loopback(io, server, accepted, [&](std::span<const std::byte>) { ++deliveries; }, k_pump_bound);
+    plexus::testing::dial_loopback(io, client, "udp", server.port(), dialed, accepted, k_pump_bound);
     REQUIRE(accepted != nullptr);
 
     auto payload               = make_payload(1000, 0x5A);

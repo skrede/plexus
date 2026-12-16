@@ -7,6 +7,8 @@
 #ifndef HPP_GUARD_TESTS_ASIO_TEST_UDP_FRAGMENTATION_COMMON_H
 #define HPP_GUARD_TESTS_ASIO_TEST_UDP_FRAGMENTATION_COMMON_H
 
+#include "udp_loopback.h"
+
 #include "plexus/asio/udp_server.h"
 #include "plexus/asio/udp_channel.h"
 #include "plexus/asio/udp_transport.h"

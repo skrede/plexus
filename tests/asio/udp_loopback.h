@@ -30,6 +30,30 @@
 
 namespace plexus::testing {
 
+// Listens on an ephemeral loopback port and hands every datagram of the accepted channel to on_data.
+template<typename OnData>
+void accept_on_loopback(::asio::io_context &io, plexus::asio::udp_transport &server, std::unique_ptr<plexus::asio::udp_channel> &accepted, OnData on_data,
+                        std::chrono::milliseconds bound = k_default_pump_bound)
+{
+    server.on_accepted(
+            [&accepted, on_data](std::unique_ptr<plexus::asio::udp_channel> ch)
+            {
+                accepted = std::move(ch);
+                accepted->on_data(on_data);
+            });
+    server.listen({"udp", "127.0.0.1:0"});
+    plexus::testing::pump_until(io, [&server] { return server.port() != 0; }, bound);
+}
+
+// Dials `scheme` at a loopback port and pumps until the dial and the server's accept have both landed.
+inline void dial_loopback(::asio::io_context &io, plexus::asio::udp_transport &client, const std::string &scheme, std::uint16_t port, std::unique_ptr<plexus::asio::udp_channel> &dialed,
+                          const std::unique_ptr<plexus::asio::udp_channel> &accepted, std::chrono::milliseconds bound = k_default_pump_bound)
+{
+    client.on_dialed([&dialed](std::unique_ptr<plexus::asio::udp_channel> ch, const plexus::io::endpoint &) { dialed = std::move(ch); });
+    client.dial({scheme, "127.0.0.1:" + std::to_string(port)});
+    plexus::testing::pump_until(io, [&] { return dialed && accepted; }, bound);
+}
+
 // A real loopback pair on one io_context: a listening server transport and a dialing
 // client. The handshake ARQ establishes before any data flows; the harness captures
 // the accepted server channel (the engine-owned channel the demux keeps routing to).

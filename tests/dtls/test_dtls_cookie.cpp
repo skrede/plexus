@@ -1,3 +1,4 @@
+#include "dtls_relay_link.h"
 #include "test_dtls_cookie_common.h"
 
 namespace {
@@ -88,36 +89,21 @@ TEST_CASE("dtls.cookie: a no-cookie ClientHello gets a small HelloVerifyRequest,
     int proven                 = 0;
     for(int i = 0; i < k_iterations; ++i)
     {
-        ::asio::io_context io;
-        auto server_cred = pdt::pin_one(srv, cli.digest);
-        auto client_cred = pdt::pin_one(cli, srv.digest);
-        ptls::dtls_transport server(io, server_cred);
-        ptls::dtls_transport client(io, client_cred);
-
-        std::unique_ptr<ptls::dtls_channel> accepted, dialed;
-        bool dial_failed = false;
-        server.on_accepted([&](std::unique_ptr<ptls::dtls_channel> ch) { accepted = std::move(ch); });
-        client.on_dialed([&](std::unique_ptr<ptls::dtls_channel> ch, const pdt::pio::endpoint &) { dialed = std::move(ch); });
-        client.on_dial_failed([&](const pdt::pio::endpoint &, pdt::pio::io_error) { dial_failed = true; });
-
-        server.listen({"dtls", "127.0.0.1:0"});
-        cookie_relay link(io, server.port());
-        client.dial({"dtls", "127.0.0.1:" + std::to_string(link.port())});
-
-        plexus::testing::pump_until(io, [&] { return (accepted && dialed) || dial_failed; });
+        pdt::basic_relay_link<cookie_relay> l(pdt::pin_one(srv, cli.digest), pdt::pin_one(cli, srv.digest));
+        plexus::testing::pump_until(l.io, [&] { return (l.accepted && l.dialed) || l.dial_failed; });
 
         // The cookie gate completes the handshake (a valid cookie proceeds).
-        REQUIRE_FALSE(dial_failed);
-        REQUIRE(dialed != nullptr);
-        REQUIRE(accepted != nullptr);
+        REQUIRE_FALSE(l.dial_failed);
+        REQUIRE(l.dialed != nullptr);
+        REQUIRE(l.accepted != nullptr);
 
         // The server's FIRST response (to the no-cookie ClientHello) is the small
         // HelloVerifyRequest — no full handshake state (no Certificate flight) was
         // allocated until the source echoed a valid cookie. A full server flight is
         // hundreds of bytes; HelloVerifyRequest is well under 128.
-        REQUIRE(link.server_datagrams >= 2); // HelloVerifyRequest + the real flight
-        REQUIRE(link.first_server_response > 0);
-        REQUIRE(link.first_server_response < 128);
+        REQUIRE(l.link->server_datagrams >= 2); // HelloVerifyRequest + the real flight
+        REQUIRE(l.link->first_server_response > 0);
+        REQUIRE(l.link->first_server_response < 128);
         ++proven;
     }
     REQUIRE(proven == k_iterations);

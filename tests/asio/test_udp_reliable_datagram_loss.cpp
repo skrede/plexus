@@ -1,3 +1,4 @@
+#include "udp_loopback.h"
 #include "test_udp_reliable_datagram_common.h"
 
 using namespace udp_reliable_datagram_fixture;
@@ -104,19 +105,10 @@ TEST_CASE("udp reliable_datagram: a 'udpr' channel delivers in-order over inject
 
         std::unique_ptr<pasio::udp_channel> accepted, dialed;
         std::vector<std::string> delivered;
-        server.on_accepted(
-                [&](std::unique_ptr<pasio::udp_channel> ch)
-                {
-                    accepted = std::move(ch);
-                    accepted->on_data([&](std::span<const std::byte> b) { delivered.push_back(str_of(b)); });
-                });
-        server.listen({"udp", "127.0.0.1:0"});
-        plexus::testing::pump_until(io, [&] { return server.port() != 0; });
+        plexus::testing::accept_on_loopback(io, server, accepted, [&](std::span<const std::byte> b) { delivered.push_back(str_of(b)); });
 
         relay link{io, server.port()};
-        client.on_dialed([&](std::unique_ptr<pasio::udp_channel> ch, const pio::endpoint &) { dialed = std::move(ch); });
-        client.dial({"udpr", "127.0.0.1:" + std::to_string(link.port())});
-        plexus::testing::pump_until(io, [&] { return dialed && accepted; });
+        plexus::testing::dial_loopback(io, client, "udpr", link.port(), dialed, accepted);
         REQUIRE(dialed != nullptr);
         REQUIRE(accepted != nullptr);
 
