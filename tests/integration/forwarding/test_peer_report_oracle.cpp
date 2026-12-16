@@ -71,16 +71,16 @@ struct fired_set
 // through that function cannot reach here.
 void register_pre_peer_report_consumers(plexus::io::frame_router &router, fired_set &fired)
 {
-    router.on_subscribe(fired.record(wire::msg_type::subscribe));
-    router.on_fetch_latched(fired.record(wire::msg_type::fetch_latched));
-    router.on_unsubscribe(fired.record(wire::msg_type::unsubscribe));
-    router.on_subscribe_response(fired.record(wire::msg_type::subscribe_response));
+    router.control().on_subscribe(fired.record(wire::msg_type::subscribe));
+    router.control().on_fetch_latched(fired.record(wire::msg_type::fetch_latched));
+    router.control().on_unsubscribe(fired.record(wire::msg_type::unsubscribe));
+    router.control().on_subscribe_response(fired.record(wire::msg_type::subscribe_response));
     router.on_rpc_request(fired.record(wire::msg_type::rpc_request));
     router.on_rpc_response(fired.record(wire::msg_type::rpc_response));
     router.on_handshake_req(fired.record(wire::msg_type::handshake_req));
     router.on_handshake_resp(fired.record(wire::msg_type::handshake_resp));
     router.on_heartbeat(fired.record(wire::msg_type::heartbeat));
-    router.on_declare(fired.record(wire::msg_type::declare));
+    router.control().on_declare(fired.record(wire::msg_type::declare));
     router.on_unidirectional([&fired](const wire::frame_header &, std::span<const std::byte>) { fired.types.insert(wire::msg_type::unidirectional); });
 }
 

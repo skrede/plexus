@@ -8,7 +8,7 @@ TEST_CASE("frame_router warn-and-drops a short frame", "[forwarder][router]")
     frame_router router(log);
 
     bool fired = false;
-    router.on_subscribe([&](std::span<const std::byte>) { fired = true; });
+    router.control().on_subscribe([&](std::span<const std::byte>) { fired = true; });
 
     std::vector<std::byte> short_frame(wire::header_size - 1, std::byte{0x00});
     router.route(short_frame);
@@ -23,7 +23,7 @@ TEST_CASE("frame_router warn-and-drops a bad-magic frame", "[forwarder][router]"
     frame_router router(log);
 
     bool fired = false;
-    router.on_subscribe([&](std::span<const std::byte>) { fired = true; });
+    router.control().on_subscribe([&](std::span<const std::byte>) { fired = true; });
 
     // header_size bytes that fail the magic check (no 0x56 0x50 prefix).
     std::vector<std::byte> bad(wire::header_size + 4, std::byte{0xAB});

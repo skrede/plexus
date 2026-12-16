@@ -43,7 +43,7 @@ std::uint16_t listen_loopback(pasio::asio_listener &listener, std::unique_ptr<pa
 // stripped the frame_header).
 void route_subscribe(pio::frame_router &router, std::optional<wire::subscribe_request> &demuxed)
 {
-    router.on_subscribe(
+    router.control().on_subscribe(
             [&demuxed](std::span<const std::byte> inner)
             {
                 if(auto req = wire::decode_subscribe_request(inner))

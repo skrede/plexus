@@ -2,10 +2,10 @@
 #define HPP_GUARD_PLEXUS_IO_DETAIL_INBOUND_CONTROL_H
 
 #include "plexus/io/detail/session_events.h"
+#include "plexus/io/detail/control_consumers.h"
 #include "plexus/io/detail/inbound_forwarded.h"
 #include "plexus/io/detail/peer_report_consumers.h"
 
-#include "plexus/io/frame_router.h"
 #include "plexus/io/companion_event.h"
 #include "plexus/io/upgrade_channel.h"
 #include "plexus/io/message_forwarder.h"
@@ -68,14 +68,14 @@ public:
     inbound_control(const inbound_control &)            = delete;
     inbound_control &operator=(const inbound_control &) = delete;
 
-    void register_control_consumers(frame_router &router)
+    void register_control_consumers(control_consumers &consumers)
     {
-        router.on_subscribe([this](std::span<const std::byte> inner) { on_subscribe_received(inner); });
-        router.on_declare([this](std::span<const std::byte> inner) { on_declare_received(inner); });
-        router.on_peer_report([this](std::span<const std::byte> inner) { on_peer_report_received(inner); });
-        router.on_forwarded([this](std::span<const std::byte> inner) { on_forwarded_received(inner); });
-        router.on_fetch_latched([this](std::span<const std::byte> inner) { on_fetch_latched_received(inner); });
-        register_companion_consumers(router);
+        consumers.on_subscribe([this](std::span<const std::byte> inner) { on_subscribe_received(inner); });
+        consumers.on_declare([this](std::span<const std::byte> inner) { on_declare_received(inner); });
+        consumers.on_peer_report([this](std::span<const std::byte> inner) { on_peer_report_received(inner); });
+        consumers.on_forwarded([this](std::span<const std::byte> inner) { on_forwarded_received(inner); });
+        consumers.on_fetch_latched([this](std::span<const std::byte> inner) { on_fetch_latched_received(inner); });
+        register_companion_consumers(consumers);
     }
 
 private:
@@ -169,10 +169,10 @@ private:
             m_events.report_malformed();
     }
 
-    void register_companion_consumers(frame_router &router)
+    void register_companion_consumers(control_consumers &consumers)
     {
-        router.on_companion([this](wire::msg_type type, std::span<const std::byte> inner) { on_companion_received(type, inner); });
-        router.on_unsubscribe([this](std::span<const std::byte> inner) { on_unsubscribe_received(inner); });
+        consumers.on_companion([this](wire::msg_type type, std::span<const std::byte> inner) { on_companion_received(type, inner); });
+        consumers.on_unsubscribe([this](std::span<const std::byte> inner) { on_unsubscribe_received(inner); });
     }
 };
 

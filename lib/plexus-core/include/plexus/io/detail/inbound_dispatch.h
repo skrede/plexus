@@ -70,8 +70,8 @@ public:
     void register_session_consumers()
     {
         register_handshake_consumers();
-        m_control.register_control_consumers(m_router);
-        m_router.on_subscribe_response([this](std::span<const std::byte> inner) { m_subscribes.on_response(inner); });
+        m_control.register_control_consumers(m_router.control());
+        m_router.control().on_subscribe_response([this](std::span<const std::byte> inner) { m_subscribes.on_response(inner); });
         register_data_consumers();
         // A heartbeat stamps this pinned peer's last-seen only — presence, never a topic deadline.
         m_router.on_heartbeat([this](std::span<const std::byte> inner) { on_heartbeat(inner); });

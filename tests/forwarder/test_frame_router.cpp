@@ -39,9 +39,9 @@ TEST_CASE("frame_router dispatches each type to its registered consumer with the
     std::string last_inner;
 
     router.on_unidirectional(inner_recorder{uni, last_inner});
-    router.on_subscribe(inner_recorder{sub, last_inner});
-    router.on_unsubscribe(inner_recorder{unsub, last_inner});
-    router.on_subscribe_response(inner_recorder{sub_resp, last_inner});
+    router.control().on_subscribe(inner_recorder{sub, last_inner});
+    router.control().on_unsubscribe(inner_recorder{unsub, last_inner});
+    router.control().on_subscribe_response(inner_recorder{sub_resp, last_inner});
     router.on_rpc_request(inner_recorder{rpc_req, last_inner});
     router.on_rpc_response(inner_recorder{rpc_resp, last_inner});
 
