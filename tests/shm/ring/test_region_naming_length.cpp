@@ -46,7 +46,7 @@ std::string name_of(std::string_view fqn, std::uint8_t pub = 1, std::uint32_t un
 
 }
 
-TEST_CASE("region_naming: fixed-width names fit the macOS budget and stay distinct", "[shm][naming]")
+TEST_CASE("region_naming: fixed-width names fit the macOS budget", "[shm][naming]")
 {
     SECTION("the name is a fixed 16 hex chars for any fqn, publisher, universe, direction and namespace")
     {
@@ -77,7 +77,10 @@ TEST_CASE("region_naming: fixed-width names fit the macOS budget and stay distin
             REQUIRE(doorbell_len <= 30);
         }
     }
+}
 
+TEST_CASE("region_naming: fixed-width names stay distinct", "[shm][naming]")
+{
     SECTION("distinct fqns, directions and namespaces yield distinct names")
     {
         REQUIRE(name_of("robot/telemetry/imu") != name_of("robot/telemetry/gps"));

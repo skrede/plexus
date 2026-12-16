@@ -1,11 +1,11 @@
+#include "named_ring.h"
+#include "forked_child.h"
 #include "region_names.h"
 
 #include "plexus/native/region_handle.h"
 #include "plexus/native/machine_fingerprint.h"
 #include "plexus/native/posix_shm_region_broker.h"
 
-#include "plexus/shm/ring_layout.h"
-#include "plexus/shm/ring_geometry.h"
 #include "plexus/shm/broadcast_ring.h"
 
 #include "plexus/testing/platform.h"
@@ -46,12 +46,6 @@ struct coord
     std::atomic<std::uint32_t> consumer_done{0};  // consumer: finished reading
     std::atomic<std::uint32_t> value_seen{0};
 };
-
-coord *map_coord()
-{
-    void *p = ::mmap(nullptr, sizeof(coord), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
-    return p == MAP_FAILED ? nullptr : ::new(p) coord{};
-}
 
 // The two region names a (fqn) ring maps over: the control+cells region and the
 // payload slab. BOTH ends compute these identically from the fqn alone (the
@@ -117,15 +111,17 @@ bool run_consumer(coord &c, const std::string &fqn)
 
 }
 
+// The consumer registers its cursor at the tail before the producer publishes, so the message lands at a position it is
+// already watching (the reclamation gate also sees the registered cursor): no publish-before-arm race leaves the value
+// unread. The producer holds the regions live until the consumer has read.
 TEST_CASE("shm.same_host_roundtrip two processes round-trip a value over a named ring", "[shm][same_host_roundtrip]")
 {
     // The fqn unique to this process so concurrent ctest shards never collide.
-    const std::string fqn         = "topic.roundtrip." + std::to_string(plexus::testing::process_id());
-    const pio::ring_geometry geom = pio::ring_geometry_for(std::nullopt);
+    const std::string fqn = "topic.roundtrip." + std::to_string(plexus::testing::process_id());
 
     for(int iter = 0; iter < 100; ++iter)
     {
-        coord *c = map_coord();
+        coord *c = plexus::testing::map_shared_block<coord>();
         REQUIRE(c != nullptr);
 
         const pid_t pid = ::fork();
@@ -134,34 +130,15 @@ TEST_CASE("shm.same_host_roundtrip two processes round-trip a value over a named
         if(pid == 0)
             ::_exit(run_consumer(*c, fqn) ? 0 : 1);
 
-        posix_shm_region_broker broker;
-        region_handle ctrl, slab;
-        const plexus::testing::unlink_on_exit names{ctrl, slab};
-        REQUIRE(broker.create(control_name(fqn), pio::control_region_bytes(geom.cell_count), pio::create_options{}, ctrl) == pio::region_status::ok);
-        REQUIRE(broker.create(slab_name(fqn), pio::slab_region_bytes(geom.cell_count, geom.slot_capacity), pio::create_options{}, slab) == pio::region_status::ok);
-
-        pio::broadcast_ring ring;
-        REQUIRE(pio::broadcast_ring::create(ctrl.bytes(), slab.bytes(), geom.cell_count, geom.slot_capacity, plexus::testing::test_publisher(), ring) == pio::loan_status::ok);
+        plexus::testing::named_ring regions{control_name(fqn)};
         c->regions_ready.store(1, std::memory_order_release);
-
-        // Wait for the consumer to register its cursor at the tail BEFORE publishing,
-        // so the message lands at a position the consumer is already watching (the
-        // reclamation gate also sees the registered cursor). This closes the
-        // publish-before-arm race that would otherwise leave the value unread.
         while(c->consumer_armed.load(std::memory_order_acquire) == 0)
             ;
-
-        pio::broadcast_ring::claim_result claim;
-        REQUIRE(ring.claim_with_policy(sizeof(std::uint32_t), plexus::io::reliability::reliable, plexus::io::congestion::block, claim) == pio::loan_status::ok);
-        std::memcpy(claim.slab.data(), &k_payload, sizeof(k_payload));
-        REQUIRE(ring.commit(claim.position, sizeof(k_payload)) == pio::loan_status::ok);
-
+        regions.publish(k_payload);
         while(c->consumer_done.load(std::memory_order_acquire) == 0)
-            ; // hold the regions live until the consumer has read
-
-        int status = 0;
-        while(::waitpid(pid, &status, 0) < 0)
             ;
+
+        const int status = plexus::testing::wait_child(pid);
         REQUIRE(WIFEXITED(status));
         REQUIRE(WEXITSTATUS(status) == 0);
         REQUIRE(c->value_seen.load(std::memory_order_acquire) == 1u);

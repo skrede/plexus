@@ -2,16 +2,12 @@
 #include "plexus/io/dispatch_hint.h"
 #include "plexus/io/companion_event.h"
 #include "plexus/io/demand_transition.h"
-#include "plexus/io/message_forwarder.h"
 #include "plexus/io/same_host_geometry.h"
 #include "plexus/io/upgrade_coordinator.h"
 
 #include "plexus/shm/shm_selection.h"
 
-#include "plexus/inproc/inproc_bus.h"
 #include "plexus/inproc/inproc_policy.h"
-#include "plexus/inproc/inproc_channel.h"
-#include "plexus/inproc/inproc_executor.h"
 
 #include "plexus/policy.h"
 
@@ -449,62 +445,6 @@ TEST_CASE("shm.coordinator the hint map is bounded: the last demand for a topic 
     c.on_local_publisher("alpha", true);
     c.on_edge("node-a", "alpha", demand_transition::up, demand_role::publisher);
     REQUIRE(c.offer_for("node-a", "alpha") == companion_event::not_offered);
-}
-
-TEST_CASE("shm.coordinator the forwarder emits the demand 0->1/1->0 exactly once per boundary; "
-          "absent = no-op",
-          "[shm][coordinator][forwarder]")
-{
-    using forwarder = plexus::io::message_forwarder<plexus::inproc::inproc_policy>;
-    using plexus::inproc::inproc_bus;
-    using plexus::inproc::inproc_executor;
-    using plexus::inproc::inproc_channel;
-
-    // The forwarder's REAL emit seam: drive attach/detach edges and record the transitions.
-    inproc_bus<> bus;
-    inproc_executor<> ex(bus);
-    inproc_channel<> ch(ex);
-    inproc_channel<> sink(ex);
-    ch.connect_to(sink.local_endpoint());
-    forwarder::peer peer{ch, "node-a"};
-
-    struct edge
-    {
-        std::string fqn;
-        demand_transition dir;
-        demand_role role;
-    };
-    std::vector<edge> edges;
-
-    SECTION("with a hook installed, only the boundary crossings fire, carrying the subscriber role")
-    {
-        plexus::log::null_logger log_sink;
-        forwarder fwd{log_sink};
-        fwd.events().on_demand_transition([&edges](std::string_view, std::string_view fqn, demand_transition d, demand_role r) { edges.push_back({std::string{fqn}, d, r}); });
-
-        REQUIRE(fwd.attach(peer, "alpha"));                // 0->1: up
-        REQUIRE_FALSE(fwd.attach(peer, "alpha"));          // already held: no emit
-        REQUIRE(fwd.demand().detach(peer, "alpha"));       // 1->0: down
-        REQUIRE_FALSE(fwd.demand().detach(peer, "alpha")); // nothing held: no emit
-        ex.drain();
-
-        REQUIRE(edges.size() == 2);
-        REQUIRE(edges[0].dir == demand_transition::up);
-        REQUIRE(edges[1].dir == demand_transition::down);
-        // attach/detach are the SUBSCRIBER side of the pair (the local node subscribed).
-        REQUIRE(edges[0].role == demand_role::subscriber);
-        REQUIRE(edges[1].role == demand_role::subscriber);
-    }
-
-    SECTION("with NO hook installed, both edges are a no-op (no crash, no emit)")
-    {
-        plexus::log::null_logger log_sink;
-        forwarder fwd{log_sink};
-        REQUIRE(fwd.attach(peer, "alpha"));
-        REQUIRE(fwd.demand().detach(peer, "alpha"));
-        ex.drain();
-        REQUIRE(edges.empty());
-    }
 }
 
 TEST_CASE("shm.coordinator peer_session::same_host reads the recorded verdict (a pure fail-closed "

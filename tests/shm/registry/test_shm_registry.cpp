@@ -227,6 +227,11 @@ TEST_CASE("shm.registry demand-drives the ring lifecycle by refcount", "[shm][re
     REQUIRE(store.unlinks == 0);
 }
 
+// The creator sizes the ring with an explicit max_payload. A second registry over the same store attaches to the peer's
+// live regions as a consumer, which never sizes a ring: it re-reads the creator's geometry off the control header (the
+// max_payload it passes is ignored), so the two ends agree. A send over the creator's channel then drains back over the
+// attacher's, the round-trip proof that both share one ring through the deterministic name. Teardown in either order
+// removes no name.
 TEST_CASE("shm.registry a peer collision attaches and a consumer reads the creator's geometry", "[shm][registry]")
 {
     region_store store;
@@ -237,18 +242,10 @@ TEST_CASE("shm.registry a peer collision attaches and a consumer reads the creat
 
     const std::string fqn = "topic.shared";
 
-    // The creator mints with an explicit max_payload (it sizes the ring).
     REQUIRE(creator.acquire(fqn, ring_direction::request, plexus::node_id{}, ring_role::producer, /*max_payload=*/256) == acquire_result::created);
 
-    // A second registry over the same store ATTACHES to the peer's live regions as a
-    // consumer, which never sizes a ring: it re-reads the creator's geometry off the
-    // control header (the max_payload it passes is ignored), so the two ends agree
-    // whatever the consumer would have asked for.
     REQUIRE(attacher.acquire(fqn, ring_direction::request, plexus::node_id{}, ring_role::consumer, /*max_payload=*/0) == acquire_result::attached);
 
-    // A send over the creator's channel drains back over the attacher's channel: the
-    // two registries share ONE ring through the deterministic name (round-trip proof
-    // the geometry agreed).
     auto *send_ch = creator.channel_for(fqn, ring_direction::request, plexus::node_id{});
     auto *recv_ch = attacher.channel_for(fqn, ring_direction::request, plexus::node_id{});
     REQUIRE(send_ch != nullptr);
@@ -270,7 +267,6 @@ TEST_CASE("shm.registry a peer collision attaches and a consumer reads the creat
     REQUIRE(count == 1);
     REQUIRE(got == value);
 
-    // Tear down in either order: no release removes a name.
     attacher.release(fqn, ring_direction::request, plexus::node_id{}, ring_role::consumer);
     REQUIRE(store.unlinks == 0);
     creator.release(fqn, ring_direction::request, plexus::node_id{}, ring_role::producer);

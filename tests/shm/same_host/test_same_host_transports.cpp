@@ -1,3 +1,5 @@
+#include "named_ring.h"
+#include "forked_child.h"
 #include "region_names.h"
 
 #include "plexus/asio/same_host_transports.h"
@@ -5,8 +7,6 @@
 #include "plexus/native/region_handle.h"
 #include "plexus/native/posix_shm_region_broker.h"
 
-#include "plexus/shm/ring_layout.h"
-#include "plexus/shm/ring_geometry.h"
 #include "plexus/shm/broadcast_ring.h"
 
 #include "plexus/node_options.h"
@@ -54,12 +54,6 @@ struct coord
     std::atomic<std::uint32_t> consumer_done{0};
     std::atomic<std::uint32_t> value_seen{0};
 };
-
-coord *map_coord()
-{
-    void *p = ::mmap(nullptr, sizeof(coord), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
-    return p == MAP_FAILED ? nullptr : ::new(p) coord{};
-}
 
 std::string control_name(const std::string &fqn)
 {
@@ -136,12 +130,11 @@ TEST_CASE("shm.same_host_transports the portable composition stands up a live no
 
 TEST_CASE("shm.same_host_transports two independent brokers share an shm ring by name", "[shm][same_host_transports][roundtrip]")
 {
-    const std::string fqn         = "topic.same_host_transports." + std::to_string(plexus::testing::process_id());
-    const pio::ring_geometry geom = pio::ring_geometry_for(std::nullopt);
+    const std::string fqn = "topic.same_host_transports." + std::to_string(plexus::testing::process_id());
 
     for(int iter = 0; iter < 100; ++iter)
     {
-        coord *c = map_coord();
+        coord *c = plexus::testing::map_shared_block<coord>();
         REQUIRE(c != nullptr);
 
         const pid_t pid = ::fork();
@@ -150,30 +143,15 @@ TEST_CASE("shm.same_host_transports two independent brokers share an shm ring by
         if(pid == 0)
             ::_exit(run_consumer(*c, fqn) ? 0 : 1);
 
-        posix_shm_region_broker broker;
-        region_handle ctrl, slab;
-        const plexus::testing::unlink_on_exit names{ctrl, slab};
-        REQUIRE(broker.create(control_name(fqn), pio::control_region_bytes(geom.cell_count), pio::create_options{}, ctrl) == pio::region_status::ok);
-        REQUIRE(broker.create(slab_name(fqn), pio::slab_region_bytes(geom.cell_count, geom.slot_capacity), pio::create_options{}, slab) == pio::region_status::ok);
-
-        pio::broadcast_ring ring;
-        REQUIRE(pio::broadcast_ring::create(ctrl.bytes(), slab.bytes(), geom.cell_count, geom.slot_capacity, plexus::testing::test_publisher(), ring) == pio::loan_status::ok);
+        plexus::testing::named_ring regions{control_name(fqn)};
         c->regions_ready.store(1, std::memory_order_release);
-
         while(c->consumer_armed.load(std::memory_order_acquire) == 0)
             ;
-
-        pio::broadcast_ring::claim_result claim;
-        REQUIRE(ring.claim_with_policy(sizeof(k_payload), plexus::io::reliability::reliable, plexus::io::congestion::block, claim) == pio::loan_status::ok);
-        std::memcpy(claim.slab.data(), &k_payload, sizeof(k_payload));
-        REQUIRE(ring.commit(claim.position, sizeof(k_payload)) == pio::loan_status::ok);
-
+        regions.publish(k_payload);
         while(c->consumer_done.load(std::memory_order_acquire) == 0)
             ;
 
-        int status = 0;
-        while(::waitpid(pid, &status, 0) < 0)
-            ;
+        const int status = plexus::testing::wait_child(pid);
         REQUIRE(WIFEXITED(status));
         REQUIRE(WEXITSTATUS(status) == 0);
         REQUIRE(c->value_seen.load(std::memory_order_acquire) == 1u);

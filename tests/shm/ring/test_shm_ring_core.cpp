@@ -77,6 +77,8 @@ TEST_CASE("ring_layout: the cross-process structs are lock-free standard-layout"
     REQUIRE(k_cache_line == 64);
 }
 
+// The loop runs well past one lap (200 > 64 cells): the reliable claim gates on the single registered cursor, which
+// advances each iteration, so reclamation keeps pace and the round-trip never congests.
 TEST_CASE("ring_core: claim/commit/consume round-trips a payload single-process", "[shm][ring_core]")
 {
     constexpr std::uint64_t k_cells = 64;
@@ -94,10 +96,6 @@ TEST_CASE("ring_core: claim/commit/consume round-trips a payload single-process"
     std::uint64_t cursor = ring.tail_position();
     ring.publish_cursor(cursor_index, cursor);
 
-    // Loop well past one lap (200 > 64 cells): the reliable claim gates on this
-    // single registered cursor, which advances each iteration, so reclamation
-    // keeps pace and the round-trip never congests. Each consumed value must read
-    // back exactly the bytes the producer wrote.
     for(int i = 0; i < k_iterations; ++i)
     {
         const std::uint32_t value = 0xC0DE0000u | static_cast<std::uint32_t>(i);

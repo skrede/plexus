@@ -1,23 +1,16 @@
+#include "named_ring.h"
+#include "forked_child.h"
 #include "region_names.h"
-
-#include "plexus/asio/shm/linux/ring_notifier.h"
+#include "test_shm_notifier_bridge_common.h"
 
 #include "plexus/native/region_handle.h"
 #include "plexus/native/posix_shm_region_broker.h"
 #include "plexus/native/futex_notifier_primitive.h"
 
-#include "plexus/shm/ring_layout.h"
-#include "plexus/shm/shm_channel.h"
-#include "plexus/shm/ring_geometry.h"
 #include "plexus/shm/broadcast_ring.h"
-#include "plexus/shm/shm_slot_owner.h"
 
 #include "plexus/io/congestion.h"
 #include "plexus/io/reliability.h"
-
-#include "plexus/wire_bytes.h"
-
-#include "plexus/asio/io_context_verbs.h"
 
 #include "plexus/testing/platform.h"
 
@@ -51,25 +44,12 @@ using plexus::native::region_handle;
 
 namespace {
 
-// A minimal Policy bundle for the bridge: it needs ONLY the io_context executor verbs.
-// The bridge posts the drain via Policy::post -- the on_data-posted model, no
-// serialized executor wrapper.
-struct test_policy : plexus::asio::io_context_verbs
-{
-};
-
 struct coord
 {
     std::atomic<std::uint32_t> regions_ready{0}; // consumer: regions mapped + ring stamped + armed
     std::atomic<std::uint32_t> published{0};     // producer: value committed + signaled
     std::atomic<std::uint32_t> value_seen{0};    // consumer: drain delivered the value
 };
-
-coord *map_coord()
-{
-    void *p = ::mmap(nullptr, sizeof(coord), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
-    return p == MAP_FAILED ? nullptr : ::new(p) coord{};
-}
 
 std::string control_name(const std::string &fqn)
 {
@@ -103,7 +83,7 @@ bool produce(const std::string &fqn)
         return false;
 
     ::asio::io_context io;
-    plexus::asio::shm::ring_notifier<test_policy> notifier(io, ring.header(), "");
+    plexus::testing::ring_bridge notifier(io, ring.header(), "");
     notifier.signal();
     return true;
 }
@@ -131,156 +111,65 @@ bool produce_gated(const std::string &fqn)
     return true;
 }
 
+// One cross-process round: the producer child waits for the consumer to stamp the regions and arm, publishes through
+// produce, and records whether it did. The channel's subscriber registers its cursor at the producer's tail at
+// construction, so it is built BEFORE the consumer announces ready (no publish-before-arm race); the bridge is disarmed
+// before the ring and regions unwind.
+template<typename Produce>
+void bridge_round(const std::string &fqn, Produce produce)
+{
+    coord *c = plexus::testing::map_shared_block<coord>();
+    REQUIRE(c != nullptr);
+
+    const pid_t pid = ::fork();
+    REQUIRE(pid >= 0);
+    if(pid == 0)
+    {
+        while(c->regions_ready.load(std::memory_order_acquire) == 0)
+            ;
+        const bool ok = produce(fqn);
+        c->published.store(ok ? 1u : 2u, std::memory_order_release);
+        ::_exit(ok ? 0 : 1);
+    }
+
+    plexus::testing::named_ring regions{control_name(fqn)};
+    ::asio::io_context io;
+    plexus::testing::ring_bridge bridge(io, regions.ring().header(), "");
+    plexus::testing::bridge_channel channel(regions.ring(), bridge, plexus::io::reliability::reliable, plexus::io::congestion::block);
+    std::uint32_t got = 0;
+    plexus::testing::arm_value_drain(bridge, channel, got, c->value_seen);
+    c->regions_ready.store(1, std::memory_order_release);
+    plexus::testing::run_until_seen(io, c->value_seen);
+    bridge.disarm();
+
+    const int status = plexus::testing::wait_child(pid);
+    REQUIRE(WIFEXITED(status));
+    REQUIRE(WEXITSTATUS(status) == 0);
+    REQUIRE(c->value_seen.load(std::memory_order_acquire) == 1u);
+    REQUIRE(got == k_payload);
+
+    ::munmap(c, sizeof(coord));
+}
+
 }
 
 TEST_CASE("shm.notifier_bridge a producer wake reaches the user's asio reactor and drains", "[shm][notifier_bridge]")
 {
-    const std::string fqn         = "topic.bridge." + std::to_string(plexus::testing::process_id());
-    const pio::ring_geometry geom = pio::ring_geometry_for(std::nullopt);
+    const std::string fqn = "topic.bridge." + std::to_string(plexus::testing::process_id());
 
     for(int iter = 0; iter < 100; ++iter)
-    {
-        coord *c = map_coord();
-        REQUIRE(c != nullptr);
-
-        const pid_t pid = ::fork();
-        REQUIRE(pid >= 0);
-
-        if(pid == 0)
-        {
-            while(c->regions_ready.load(std::memory_order_acquire) == 0)
-                ; // wait for the consumer to stamp the regions + arm
-            const bool ok = produce(fqn);
-            c->published.store(ok ? 1u : 2u, std::memory_order_release);
-            ::_exit(ok ? 0 : 1);
-        }
-
-        // CONSUMER parent: arm the bridge on a user-owned io_context bound to the
-        // ring's notify word, then drive ONLY that reactor.
-        posix_shm_region_broker broker;
-        region_handle ctrl, slab;
-        const plexus::testing::unlink_on_exit names{ctrl, slab};
-        REQUIRE(broker.create(control_name(fqn), pio::control_region_bytes(geom.cell_count), pio::create_options{}, ctrl) == pio::region_status::ok);
-        REQUIRE(broker.create(slab_name(fqn), pio::slab_region_bytes(geom.cell_count, geom.slot_capacity), pio::create_options{}, slab) == pio::region_status::ok);
-
-        pio::broadcast_ring ring;
-        REQUIRE(pio::broadcast_ring::create(ctrl.bytes(), slab.bytes(), geom.cell_count, geom.slot_capacity, plexus::testing::test_publisher(), ring) == pio::loan_status::ok);
-
-        ::asio::io_context io;
-        plexus::asio::shm::ring_notifier<test_policy> bridge(io, ring.header(), "");
-
-        // The channel's subscriber registers its cursor at the producer's tail at
-        // construction; build it BEFORE announcing ready so the cursor is fixed
-        // before the producer publishes (no publish-before-arm race).
-        pio::shm_channel<plexus::asio::shm::ring_notifier<test_policy>> channel(ring, bridge, plexus::io::reliability::reliable, plexus::io::congestion::block);
-
-        std::uint32_t got = 0;
-        // The arm()'d drain runs on a posted reactor turn, the registry's
-        // drain-this-channel callback shape.
-        bridge.arm(*channel.engage_subscriber(),
-                   [&]
-                   {
-                       pio::shm_channel<plexus::asio::shm::ring_notifier<test_policy>>::deliver_fn deliver = [&](plexus::wire_bytes<pio::shm_slot_owner> wb)
-                       {
-                           std::memcpy(&got, wb.data(), sizeof(got));
-                           c->value_seen.store(1u, std::memory_order_release);
-                       };
-                       channel.drain(deliver);
-                   });
-
-        c->regions_ready.store(1, std::memory_order_release);
-
-        // Drive the user's reactor until the wake lands the drain (or a bounded
-        // timeout so a missed wake surfaces as a failure, never a hang).
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
-        while(c->value_seen.load(std::memory_order_acquire) == 0 && std::chrono::steady_clock::now() < deadline)
-            io.run_for(std::chrono::milliseconds(20));
-
-        bridge.disarm(); // stop the watch before the ring/regions unwind
-
-        int status = 0;
-        while(::waitpid(pid, &status, 0) < 0)
-            ;
-        REQUIRE(WIFEXITED(status));
-        REQUIRE(WEXITSTATUS(status) == 0);
-        REQUIRE(c->value_seen.load(std::memory_order_acquire) == 1u);
-        REQUIRE(got == k_payload);
-
-        ::munmap(c, sizeof(coord));
-    }
+        bridge_round(fqn, produce);
 }
 
+// The consumer's arm stores PARKED in its park slot before io_uring_submit registers the futex wait on that word, and
+// the producer is released only after it, so the producer's gate issues the FUTEX_WAKE only because it observes PARKED.
+// A skipped wake leaves the consumer undrained, surfacing as the deadline timeout, never a silent hang.
 TEST_CASE("shm.notifier_bridge a gated signal wakes a parked io_uring waiter (submit-time "
           "registration)",
           "[shm][notifier_bridge][wake_gating][submit_futex]")
 {
-    // The consumer's arm stores PARKED in its park slot before io_uring_submit registers
-    // the futex wait on that word; the producer's gate issues the FUTEX_WAKE only because
-    // it observes PARKED. A skipped wake leaves the consumer undrained, surfacing as the
-    // deadline timeout below, never a silent hang. Looped N>=100.
-    const std::string fqn         = "topic.bridgegate." + std::to_string(plexus::testing::process_id());
-    const pio::ring_geometry geom = pio::ring_geometry_for(std::nullopt);
+    const std::string fqn = "topic.bridgegate." + std::to_string(plexus::testing::process_id());
 
     for(int iter = 0; iter < 100; ++iter)
-    {
-        coord *c = map_coord();
-        REQUIRE(c != nullptr);
-
-        const pid_t pid = ::fork();
-        REQUIRE(pid >= 0);
-        if(pid == 0)
-        {
-            while(c->regions_ready.load(std::memory_order_acquire) == 0)
-                ; // wait for the consumer to arm (PARKED stored before its io_uring submit)
-            const bool ok = produce_gated(fqn);
-            c->published.store(ok ? 1u : 2u, std::memory_order_release);
-            ::_exit(ok ? 0 : 1);
-        }
-
-        posix_shm_region_broker broker;
-        region_handle ctrl, slab;
-        const plexus::testing::unlink_on_exit names{ctrl, slab};
-        REQUIRE(broker.create(control_name(fqn), pio::control_region_bytes(geom.cell_count), pio::create_options{}, ctrl) == pio::region_status::ok);
-        REQUIRE(broker.create(slab_name(fqn), pio::slab_region_bytes(geom.cell_count, geom.slot_capacity), pio::create_options{}, slab) == pio::region_status::ok);
-
-        pio::broadcast_ring ring;
-        REQUIRE(pio::broadcast_ring::create(ctrl.bytes(), slab.bytes(), geom.cell_count, geom.slot_capacity, plexus::testing::test_publisher(), ring) == pio::loan_status::ok);
-
-        ::asio::io_context io;
-        plexus::asio::shm::ring_notifier<test_policy> bridge(io, ring.header(), "");
-
-        pio::shm_channel<plexus::asio::shm::ring_notifier<test_policy>> channel(ring, bridge, plexus::io::reliability::reliable, plexus::io::congestion::block);
-
-        std::uint32_t got = 0;
-        bridge.arm(*channel.engage_subscriber(),
-                   [&]
-                   {
-                       pio::shm_channel<plexus::asio::shm::ring_notifier<test_policy>>::deliver_fn deliver = [&](plexus::wire_bytes<pio::shm_slot_owner> wb)
-                       {
-                           std::memcpy(&got, wb.data(), sizeof(got));
-                           c->value_seen.store(1u, std::memory_order_release);
-                       };
-                       channel.drain(deliver);
-                   });
-
-        // arm() parked the consumer in its park slot; release the producer only now so
-        // its gate must observe PARKED to land the wake.
-        c->regions_ready.store(1, std::memory_order_release);
-
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
-        while(c->value_seen.load(std::memory_order_acquire) == 0 && std::chrono::steady_clock::now() < deadline)
-            io.run_for(std::chrono::milliseconds(20));
-
-        bridge.disarm();
-
-        int status = 0;
-        while(::waitpid(pid, &status, 0) < 0)
-            ;
-        REQUIRE(WIFEXITED(status));
-        REQUIRE(WEXITSTATUS(status) == 0);
-        REQUIRE(c->value_seen.load(std::memory_order_acquire) == 1u); // the gated wake landed
-        REQUIRE(got == k_payload);
-
-        ::munmap(c, sizeof(coord));
-    }
+        bridge_round(fqn, produce_gated);
 }

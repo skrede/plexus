@@ -51,6 +51,12 @@ void resume_releasing(marker_lane &lane)
             });
 }
 
+void await_ring_reader(co_host_node &publisher, co_host_node &subscriber, const std::string &fqn)
+{
+    REQUIRE(step_both(publisher, subscriber, [&] { return subscriber.reads_ring_of(publisher, fqn); }, 5s));
+    subscriber.run_for(20ms);
+}
+
 void publish_queued(marker_lane &lane)
 {
     for(std::uint32_t index = 0; index < k_queued; ++index)
@@ -81,8 +87,7 @@ TEST_CASE("drain_reentry a subscriber that drops its own handle inside its callb
 
     publisher.node.listen({"tcp", "127.0.0.1:0"});
     subscriber.node.dial({"tcp", "127.0.0.1:" + std::to_string(publisher.remote.port())});
-    REQUIRE(step_both(publisher, subscriber, [&] { return subscriber.reads_ring_of(publisher, fqn); }, 5s));
-    subscriber.run_for(20ms);
+    await_ring_reader(publisher, subscriber, fqn);
     publish_range(pub, 0, k_queued);
     settle(publisher, subscriber);
     REQUIRE(calls == k_queued);
@@ -95,8 +100,7 @@ TEST_CASE("drain_reentry a subscriber that drops its own handle inside its callb
 
     std::vector<std::uint32_t> seen;
     plexus::subscriber<> fresh{subscriber.node, fqn, hinted_subscriber(), [&seen](std::span<const std::byte> bytes) { seen.push_back(index_of(bytes)); }};
-    REQUIRE(step_both(publisher, subscriber, [&] { return subscriber.reads_ring_of(publisher, fqn); }, 5s));
-    subscriber.run_for(20ms);
+    await_ring_reader(publisher, subscriber, fqn);
     publish_range(pub, 2 * k_queued, 1);
     settle(publisher, subscriber);
     CHECK(seen == std::vector<std::uint32_t>{2 * k_queued});

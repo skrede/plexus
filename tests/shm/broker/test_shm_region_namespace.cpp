@@ -1,10 +1,10 @@
+#include "named_ring.h"
+#include "forked_child.h"
 #include "region_names.h"
 
 #include "plexus/native/region_handle.h"
 #include "plexus/native/posix_shm_region_broker.h"
 
-#include "plexus/shm/ring_layout.h"
-#include "plexus/shm/ring_geometry.h"
 #include "plexus/shm/broadcast_ring.h"
 
 #include "plexus/testing/platform.h"
@@ -54,12 +54,6 @@ struct coord
     std::atomic<std::uint32_t> attach_ok{0};
 };
 
-coord *map_coord()
-{
-    void *p = ::mmap(nullptr, sizeof(coord), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
-    return p == MAP_FAILED ? nullptr : ::new(p) coord{};
-}
-
 constexpr std::uint32_t k_payload = 0x7E57DA7Au;
 
 bool read_value(region_handle &ctrl, region_handle &slab, coord &c)
@@ -108,81 +102,65 @@ void run_consumer(coord *c, const std::string &fqn, std::string_view ns)
     c->consumer_done.store(1, std::memory_order_release);
 }
 
+void check_outcome(const coord &c, bool expect_share)
+{
+    if(expect_share)
+    {
+        REQUIRE(c.attach_ok.load(std::memory_order_acquire) == 1u);
+        REQUIRE(c.value_seen.load(std::memory_order_acquire) == 1u);
+    }
+    else
+    {
+        // The consumer's distinct namespace names a different region, so it never attaches the producer's and no
+        // value ever crosses the namespace boundary.
+        REQUIRE(c.attach_ok.load(std::memory_order_acquire) == 0u);
+        REQUIRE(c.value_seen.load(std::memory_order_acquire) == 0u);
+    }
+}
+
+// One producer/consumer dance: the consumer attaches under consumer_ns, the producer publishes only when the namespaces
+// match (convergence: the value arrives) and otherwise only waits the consumer out (isolation: it cannot even attach).
+void run_round(const std::string &fqn, std::string_view producer_ns, std::string_view consumer_ns, bool expect_share)
+{
+    coord *c = plexus::testing::map_shared_block<coord>();
+    REQUIRE(c != nullptr);
+
+    const pid_t pid = ::fork();
+    REQUIRE(pid >= 0);
+    if(pid == 0)
+    {
+        run_consumer(c, fqn, consumer_ns);
+        ::_exit(0);
+    }
+
+    plexus::testing::named_ring regions{control_name(fqn, producer_ns)};
+    c->regions_ready.store(1, std::memory_order_release);
+    while(c->consumer_armed.load(std::memory_order_acquire) == 0)
+        ;
+    if(expect_share)
+        regions.publish(k_payload);
+    while(c->consumer_done.load(std::memory_order_acquire) == 0)
+        ;
+
+    const int status = plexus::testing::wait_child(pid);
+    REQUIRE(WIFEXITED(status));
+    check_outcome(*c, expect_share);
+    ::munmap(c, sizeof(coord));
+}
+
 }
 
 TEST_CASE("shm.region_namespace same namespace converges and a different one is isolated", "[shm][same_host][namespace][roundtrip]")
 {
     const std::string fqn         = "topic.region_namespace." + std::to_string(plexus::testing::process_id());
     const std::string producer_ns = "alpha";
-    const pio::ring_geometry geom = pio::ring_geometry_for(std::nullopt);
-
-    // consumer_ns_matches drives the same producer/consumer dance twice: with the SAME namespace
-    // (convergence -> the value arrives) and a DIFFERENT one (isolation -> the region cannot even
-    // be attached, so no value crosses the namespace boundary).
-    auto round = [&](std::string_view consumer_ns, bool expect_share)
-    {
-        coord *c = map_coord();
-        REQUIRE(c != nullptr);
-
-        const pid_t pid = ::fork();
-        REQUIRE(pid >= 0);
-        if(pid == 0)
-        {
-            run_consumer(c, fqn, consumer_ns);
-            ::_exit(0);
-        }
-
-        posix_shm_region_broker broker;
-        region_handle ctrl, slab;
-        const plexus::testing::unlink_on_exit names{ctrl, slab};
-        REQUIRE(broker.create(control_name(fqn, producer_ns), pio::control_region_bytes(geom.cell_count), pio::create_options{}, ctrl) == pio::region_status::ok);
-        REQUIRE(broker.create(slab_name(fqn, producer_ns), pio::slab_region_bytes(geom.cell_count, geom.slot_capacity), pio::create_options{}, slab) == pio::region_status::ok);
-
-        pio::broadcast_ring ring;
-        REQUIRE(pio::broadcast_ring::create(ctrl.bytes(), slab.bytes(), geom.cell_count, geom.slot_capacity, plexus::testing::test_publisher(), ring) == pio::loan_status::ok);
-        c->regions_ready.store(1, std::memory_order_release);
-
-        while(c->consumer_armed.load(std::memory_order_acquire) == 0)
-            ;
-
-        if(expect_share)
-        {
-            pio::broadcast_ring::claim_result claim;
-            REQUIRE(ring.claim_with_policy(sizeof(k_payload), plexus::io::reliability::reliable, plexus::io::congestion::block, claim) == pio::loan_status::ok);
-            std::memcpy(claim.slab.data(), &k_payload, sizeof(k_payload));
-            REQUIRE(ring.commit(claim.position, sizeof(k_payload)) == pio::loan_status::ok);
-        }
-
-        while(c->consumer_done.load(std::memory_order_acquire) == 0)
-            ;
-
-        int status = 0;
-        while(::waitpid(pid, &status, 0) < 0)
-            ;
-        REQUIRE(WIFEXITED(status));
-
-        if(expect_share)
-        {
-            REQUIRE(c->attach_ok.load(std::memory_order_acquire) == 1u);
-            REQUIRE(c->value_seen.load(std::memory_order_acquire) == 1u);
-        }
-        else
-        {
-            // ISOLATION: the consumer's distinct namespace names a different region, so it never
-            // attaches the producer's and no value ever crosses the namespace boundary.
-            REQUIRE(c->attach_ok.load(std::memory_order_acquire) == 0u);
-            REQUIRE(c->value_seen.load(std::memory_order_acquire) == 0u);
-        }
-
-        ::munmap(c, sizeof(coord));
-    };
 
     SECTION("convergence: same namespace shares the ring")
     {
-        round(producer_ns, true);
+        run_round(fqn, producer_ns, producer_ns, true);
     }
     SECTION("isolation: a different namespace does not share the ring")
     {
-        round("beta", false);
+        run_round(fqn, producer_ns, "beta", false);
     }
 }

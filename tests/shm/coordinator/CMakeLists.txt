@@ -27,7 +27,7 @@ if(LIBURING_FOUND)
 endif()
 
 plexus_add_catch_test(test_medium_coordinator
-    SOURCES test_medium_coordinator.cpp
+    SOURCES test_medium_coordinator.cpp test_medium_coordinator_forwarder.cpp
     LINKS plexus::shm plexus::core plexus::wire plexus::inproc)
 
 plexus_add_catch_test(test_coordinator_medium_lost

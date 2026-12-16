@@ -38,26 +38,20 @@ TEST_CASE("shm.congested a fully-pinned best_effort ring surfaces congested off 
     f.ring.unregister_cursor(idx);
 }
 
+// The producer blocks (reliable + block) on the slowest registered cursor, the channel's own co-located subscriber, so it
+// cannot lap an unconsumed value and back-pressures until the reader thread drains. The reader records a strict
+// 0..k_total-1 sequence with no value skipped (the lossless proof); it allocates only through the reserved vector.
 TEST_CASE("shm.backpressure a reliable producer blocks losslessly on a lagging consumer", "[shm][backpressure]")
 {
     constexpr std::uint64_t k_cells = 16;
     constexpr int k_total           = 4000; // many laps so the producer must block repeatedly
     ring_fixture<k_cells, 64> f;
 
-    // The producer blocks (reliable + block) on the slowest registered cursor: it
-    // cannot lap an unconsumed value, so it back-pressures until the consumer drains.
-    // The channel's OWN subscriber is the sole registered cursor (the co-located
-    // loopback) -- the reader thread drains it, advancing that cursor so the
-    // back-pressured producer resumes.
     shm_channel<null_notifier> channel(f.ring, f.notify, plexus::io::reliability::reliable, plexus::io::congestion::block);
     REQUIRE(channel.engage_subscriber());
 
     std::atomic<bool> producer_done{false};
 
-    // Consumer thread: drain the channel in order, recording a strict 0..k_total-1
-    // sequence with NO value skipped (the lossless proof). It keeps up just enough to
-    // unblock the back-pressured producer. The reader allocates only via the reserved
-    // vector below (a test bookkeeping concern, not the channel path).
     std::vector<std::uint32_t> seen;
     seen.reserve(k_total);
     std::thread reader(
@@ -72,9 +66,6 @@ TEST_CASE("shm.backpressure a reliable producer blocks losslessly on a lagging c
                 }
             });
 
-    // Producer thread (this thread): N blocking reliable sends. Each blocks on the
-    // lagging reader and resumes once a slot frees -- proving the gate holds without
-    // dropping.
     for(int i = 0; i < k_total; ++i)
     {
         const std::uint32_t v = static_cast<std::uint32_t>(i);
@@ -85,7 +76,6 @@ TEST_CASE("shm.backpressure a reliable producer blocks losslessly on a lagging c
     producer_done.store(true);
     reader.join();
 
-    // Lossless + in-order: every value 0..k_total-1 arrived exactly once, in order.
     REQUIRE(seen.size() == static_cast<std::size_t>(k_total));
     for(int i = 0; i < k_total; ++i)
         REQUIRE(seen[static_cast<std::size_t>(i)] == static_cast<std::uint32_t>(i));

@@ -1,14 +1,12 @@
+#include "named_ring.h"
+#include "forked_child.h"
 #include "region_names.h"
-
-#include "plexus/asio/shm/linux/ring_notifier.h"
+#include "test_shm_notifier_bridge_common.h"
 
 #include "plexus/native/region_handle.h"
 #include "plexus/native/posix_shm_region_broker.h"
 #include "plexus/native/futex_notifier_primitive.h"
 
-#include "plexus/shm/ring_layout.h"
-#include "plexus/shm/shm_channel.h"
-#include "plexus/shm/ring_geometry.h"
 #include "plexus/shm/broadcast_ring.h"
 #include "plexus/shm/shm_slot_owner.h"
 
@@ -16,8 +14,6 @@
 #include "plexus/io/reliability.h"
 
 #include "plexus/wire_bytes.h"
-
-#include "plexus/asio/io_context_verbs.h"
 
 #include "plexus/testing/platform.h"
 
@@ -53,22 +49,12 @@ using plexus::native::region_handle;
 
 namespace {
 
-struct test_policy : plexus::asio::io_context_verbs
-{
-};
-
 struct coord
 {
     std::atomic<std::uint32_t> regions_ready{0}; // consumer: regions mapped + armed
     std::atomic<std::uint32_t> tearing_down{0};  // consumer: about to tear down
     std::atomic<std::uint32_t> producer_done{0}; // producer: flood finished
 };
-
-coord *map_coord()
-{
-    void *p = ::mmap(nullptr, sizeof(coord), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
-    return p == MAP_FAILED ? nullptr : ::new(p) coord{};
-}
 
 std::string control_name(const std::string &fqn)
 {
@@ -117,16 +103,39 @@ bool flood(const std::string &fqn, coord *c)
     return true;
 }
 
+// The channel and bridge live in this scope so their destruction order (the channel destructs while the bridge is still
+// alive but disarmed) is the teardown the proof exercises; the explicit disarm() before scope exit is the stop-first
+// edge. The reactor is pumped briefly so wakes are actively being posted and drained, then torn down mid-flood: a drain
+// posted but not yet run, or a CQE in flight, must not touch the destroyed subscriber.
+void tear_down_mid_flood(::asio::io_context &io, pio::broadcast_ring &ring, coord &c)
+{
+    plexus::testing::ring_bridge bridge(io, ring.header(), "");
+    plexus::testing::bridge_channel channel(ring, bridge, plexus::io::reliability::best_effort, plexus::io::congestion::drop_newest);
+
+    bridge.arm(*channel.engage_subscriber(),
+               [&]
+               {
+                   plexus::testing::bridge_channel::deliver_fn deliver = [](plexus::wire_bytes<pio::shm_slot_owner>) {};
+                   channel.drain(deliver); // touches the subscriber -- must be alive here
+               });
+
+    c.regions_ready.store(1, std::memory_order_release);
+
+    io.run_for(std::chrono::milliseconds(2));
+    c.tearing_down.store(1, std::memory_order_release);
+    bridge.disarm(); // stop -> (io_uring exit drops the SQE) -> close fd
+    io.poll();       // run any drain already posted BEFORE the channel dies
+}
+
 }
 
 TEST_CASE("shm.teardown_race a wake racing teardown never touches freed state", "[shm][teardown_race]")
 {
-    const std::string fqn         = "topic.teardown." + std::to_string(plexus::testing::process_id());
-    const pio::ring_geometry geom = pio::ring_geometry_for(std::nullopt);
+    const std::string fqn = "topic.teardown." + std::to_string(plexus::testing::process_id());
 
     for(int iter = 0; iter < 100; ++iter)
     {
-        coord *c = map_coord();
+        coord *c = plexus::testing::map_shared_block<coord>();
         REQUIRE(c != nullptr);
 
         const pid_t pid = ::fork();
@@ -140,50 +149,15 @@ TEST_CASE("shm.teardown_race a wake racing teardown never touches freed state", 
             ::_exit(ok ? 0 : 1);
         }
 
-        posix_shm_region_broker broker;
-        region_handle ctrl, slab;
-        const plexus::testing::unlink_on_exit names{ctrl, slab};
-        REQUIRE(broker.create(control_name(fqn), pio::control_region_bytes(geom.cell_count), pio::create_options{}, ctrl) == pio::region_status::ok);
-        REQUIRE(broker.create(slab_name(fqn), pio::slab_region_bytes(geom.cell_count, geom.slot_capacity), pio::create_options{}, slab) == pio::region_status::ok);
-
-        pio::broadcast_ring ring;
-        REQUIRE(pio::broadcast_ring::create(ctrl.bytes(), slab.bytes(), geom.cell_count, geom.slot_capacity, plexus::testing::test_publisher(), ring) == pio::loan_status::ok);
-
+        plexus::testing::named_ring regions{control_name(fqn)};
         ::asio::io_context io;
-        // The channel + bridge live in a nested scope so their destruction order
-        // (channel destructs while the bridge is still alive but DISARMED) is the
-        // teardown the proof exercises; the explicit disarm() before scope exit is
-        // the stop-first edge.
-        {
-            plexus::asio::shm::ring_notifier<test_policy> bridge(io, ring.header(), "");
-            pio::shm_channel<plexus::asio::shm::ring_notifier<test_policy>> channel(ring, bridge, plexus::io::reliability::best_effort, plexus::io::congestion::drop_newest);
-
-            bridge.arm(*channel.engage_subscriber(),
-                       [&]
-                       {
-                           pio::shm_channel<plexus::asio::shm::ring_notifier<test_policy>>::deliver_fn deliver = [](plexus::wire_bytes<pio::shm_slot_owner>) {};
-                           channel.drain(deliver); // touches the subscriber -- must be alive here
-                       });
-
-            c->regions_ready.store(1, std::memory_order_release);
-
-            // Pump the reactor briefly so wakes are actively being posted/drained,
-            // THEN tear down mid-flood: disarm (stop the watch) while the producer is
-            // still signaling, then let the channel destruct. A drain posted but not
-            // yet run, or a CQE in flight, must not touch the destroyed subscriber.
-            io.run_for(std::chrono::milliseconds(2));
-            c->tearing_down.store(1, std::memory_order_release);
-            bridge.disarm(); // stop -> (io_uring exit drops the SQE) -> close fd
-            io.poll();       // run any drain already posted BEFORE the channel dies
-        } // channel + bridge destruct here (bridge dtor disarm is a no-op)
+        tear_down_mid_flood(io, regions.ring(), *c);
 
         // Drain any residual posted handlers on a now-disarmed reactor (none should
         // touch freed state; this flushes the queue so asan sees a clean teardown).
         io.poll();
 
-        int status = 0;
-        while(::waitpid(pid, &status, 0) < 0)
-            ;
+        const int status = plexus::testing::wait_child(pid);
         REQUIRE(WIFEXITED(status));
         REQUIRE(WEXITSTATUS(status) == 0);
 

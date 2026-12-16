@@ -18,8 +18,6 @@
 
 #include <asio/ip/tcp.hpp>
 
-#include <sys/mman.h>
-
 #include <atomic>
 #include <string>
 #include <cstdint>
@@ -36,12 +34,6 @@ struct coord
     std::atomic<std::uint32_t> regions_ready{0};
     std::atomic<std::uint32_t> shm_value_seen{0};
 };
-
-inline coord *map_coord()
-{
-    void *p = ::mmap(nullptr, sizeof(coord), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
-    return p == MAP_FAILED ? nullptr : ::new(p) coord{};
-}
 
 inline std::string control_name(const std::string &fqn)
 {

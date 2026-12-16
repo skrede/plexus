@@ -31,6 +31,31 @@ using plexus::testing::order_channel;
 using plexus::testing::scripted_route;
 using plexus::testing::order_forwarder;
 
+namespace {
+
+using order_lanes = plexus::io::upgrade_coordinator<plexus::testing::co_host_registry, order_channel>;
+
+// Each mint hands the coordinator a fresh lane over the shared log and keeps a view of it in minted_ring.
+void mint_order_lanes(order_lanes &lanes, arrival_log &log, std::size_t &ring_occupancy, order_channel *&minted_ring)
+{
+    lanes.on_gate(
+            [&](std::string_view)
+            {
+                auto minted = std::make_unique<order_channel>(log, ring_occupancy, 2);
+                minted_ring = minted.get();
+                return plexus::io::upgrade_mint<order_channel>{std::move(minted), [](std::size_t) { return true; }};
+            });
+}
+
+void route_through(order_forwarder &fwd, order_lanes &lanes)
+{
+    fwd.events().on_demand_transition([&](std::string_view node, std::string_view fqn, plexus::io::demand_transition dir, plexus::io::demand_role role)
+                                      { lanes.on_edge(node, fqn, dir, role); });
+    fwd.egress().on_companion_route([&](std::string_view node, std::string_view fqn, std::size_t bytes) { return lanes.companion_for(node, fqn, bytes); });
+}
+
+}
+
 TEST_CASE("switch_order a late companion route never overtakes frames queued on the wire", "[shm][switch_order]")
 {
     constexpr std::uint32_t k_switch_at  = 4;
@@ -72,21 +97,13 @@ TEST_CASE("switch_order a lane that turns ready behind a wire backlog delivers e
     order_channel wire{log, wire_occupancy, 1};
     order_channel *ring = nullptr;
     plexus::testing::co_host_registry registry;
-    plexus::io::upgrade_coordinator<plexus::testing::co_host_registry, order_channel> lanes{registry};
-    lanes.on_gate(
-            [&](std::string_view)
-            {
-                auto minted = std::make_unique<order_channel>(log, ring_occupancy, 2);
-                ring        = minted.get();
-                return plexus::io::upgrade_mint<order_channel>{std::move(minted), [](std::size_t) { return true; }};
-            });
+    order_lanes lanes{registry};
+    mint_order_lanes(lanes, log, ring_occupancy, ring);
     lanes.set_topic_hint("t", plexus::io::dispatch_hint::frequent);
     lanes.on_local_publisher("t", true);
     plexus::log::null_logger sink;
     order_forwarder fwd{sink};
-    fwd.events().on_demand_transition([&](std::string_view node, std::string_view fqn, plexus::io::demand_transition dir, plexus::io::demand_role role)
-                                      { lanes.on_edge(node, fqn, dir, role); });
-    fwd.egress().on_companion_route([&](std::string_view node, std::string_view fqn, std::size_t bytes) { return lanes.companion_for(node, fqn, bytes); });
+    route_through(fwd, lanes);
     fwd.declare("t", plexus::topic_qos{});
     REQUIRE(fwd.admission().attach_for_fanout(order_forwarder::peer{wire, "node-a"}, "t"));
     REQUIRE(ring != nullptr);

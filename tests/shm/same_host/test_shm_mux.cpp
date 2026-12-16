@@ -210,13 +210,12 @@ TEST_CASE("shm.mux the SAME dial falls back to the stream member when the ring a
     REQUIRE(fell_back == k_iterations);
 }
 
+// The same-host SHM tier is not a dark drop tier: a send into a full ring (the reliable gate finds no recyclable slot with
+// no consumer draining) surfaces the verdict off send() AND posts a drop_event{blocked, locality::local} through the
+// channel's on_drop, the edge the engine binds to its posted drop_sink at dial/accept. The loop keeps a single-run fluke
+// from passing.
 TEST_CASE("shm.mux a congestion-blocked send drives on_drop with cause=blocked transport=local", "[shm][mux][drop]")
 {
-    // The same-host SHM tier is not a dark drop tier: a send into a full ring (the reliable
-    // gate finds no recyclable slot with no consumer draining) surfaces the verdict off
-    // send() AND posts a drop_event{blocked, locality::local} through the channel's on_drop —
-    // the edge the engine binds to its posted drop_sink at dial/accept. Loop so a single-run
-    // fluke cannot pass.
     constexpr int k_iterations = 4;
     int saw_blocked            = 0;
     for(int iter = 0; iter < k_iterations; ++iter)

@@ -414,14 +414,13 @@ TEST_CASE("shm.wire_fallback a ring-less subscriber receives BOTH messages over 
     REQUIRE(wire_tap.count(medium::shm) == 0);
 }
 
+// Regression: the per-message gate must see the FRAMED size, not the bare payload. A bare payload equal to the slot
+// (4096) frames to slot+prefix > slot; a bare-size gate routed it to the companion ring only, where the oversize send
+// was rejected and dropped while the wire was bypassed, a both-lanes loss. The framed-size gate keeps it on the wire.
 TEST_CASE("shm.wire_fallback a payload whose FRAME overflows the slot rides the wire, not a "
           "dropped ring",
           "[shm][wire_fallback]")
 {
-    // Regression: the per-message gate must see the FRAMED size, not the bare payload. A bare
-    // payload equal to the slot (4096) frames to slot+prefix > slot. A bare-size gate routed it
-    // to the companion ring only, where the oversize send was rejected and dropped while the
-    // wire was bypassed — a both-lanes loss. The framed-size gate keeps it on the wire.
     const std::string fqn = "topic.wfb.frameover." + std::to_string(plexus::testing::process_id());
 
     posix_shm_region_broker broker;
