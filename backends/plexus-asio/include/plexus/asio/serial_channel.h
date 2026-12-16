@@ -57,6 +57,7 @@ struct serial_traits
     {
         return p;
     }
+
     static const ::asio::serial_port &lowest_layer(const ::asio::serial_port &p) noexcept
     {
         return p;

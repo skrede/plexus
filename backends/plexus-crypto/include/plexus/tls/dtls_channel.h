@@ -117,15 +117,18 @@ public:
     {
         m_on_data_cb = std::move(cb);
     }
+
     void on_closed(plexus::detail::move_only_function<void()> cb)
     {
         m_closed.install(std::move(cb));
         notify_closed();
     }
+
     void on_error(plexus::detail::move_only_function<void(io::io_error)> cb)
     {
         m_on_error_cb = std::move(cb);
     }
+
     void on_protocol_close(plexus::detail::move_only_function<void(wire::close_cause)> cb)
     {
         m_on_protocol_close_cb = std::move(cb);
@@ -173,10 +176,12 @@ public:
     {
         return m_dest;
     }
+
     bool is_open() const noexcept
     {
         return m_open;
     }
+
     bool complete() const noexcept
     {
         return m_complete_fired;
@@ -187,6 +192,7 @@ public:
     {
         return m_node_id;
     }
+
     const std::string &peer_node_name() const noexcept
     {
         return m_node_name;

@@ -57,6 +57,7 @@ struct tls_traits
     {
         return s.lowest_layer();
     }
+
     static const lowest_layer_type &lowest_layer(const stream_type &s) noexcept
     {
         return s.lowest_layer();

@@ -22,28 +22,35 @@ struct null_stream_socket
     {
         return {};
     }
+
     std::size_t send(std::span<const std::byte>)
     {
         return 0;
     }
+
     std::size_t recv(std::span<std::byte>)
     {
         return 0;
     }
+
     bool closed() const
     {
         return false;
     }
+
     void close()
     {
     }
+
     std::optional<std::error_code> connect_outcome()
     {
         return std::error_code{};
     }
+
     void set_blocking(bool)
     {
     }
+
     bool set_receive_timeout(std::chrono::milliseconds)
     {
         return true;

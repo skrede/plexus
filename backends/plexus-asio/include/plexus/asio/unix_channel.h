@@ -40,6 +40,7 @@ struct unix_traits
     {
         return s;
     }
+
     static const ::asio::local::stream_protocol::socket &lowest_layer(const ::asio::local::stream_protocol::socket &s) noexcept
     {
         return s;

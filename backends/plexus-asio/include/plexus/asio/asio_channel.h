@@ -52,6 +52,7 @@ struct tcp_traits
     {
         return s;
     }
+
     static const ::asio::ip::tcp::socket &lowest_layer(const ::asio::ip::tcp::socket &s) noexcept
     {
         return s;

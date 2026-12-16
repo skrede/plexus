@@ -18,10 +18,12 @@ struct null_acceptor
     {
         return {};
     }
+
     std::optional<Socket> accept_one()
     {
         return std::nullopt;
     }
+
     void close()
     {
     }
