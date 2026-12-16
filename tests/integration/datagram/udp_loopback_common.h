@@ -1,13 +1,10 @@
 #ifndef HPP_GUARD_TESTS_INTEGRATION_DATAGRAM_UDP_LOOPBACK_COMMON_H
 #define HPP_GUARD_TESTS_INTEGRATION_DATAGRAM_UDP_LOOPBACK_COMMON_H
 
-#include "plexus/asio/udp_channel.h"
-#include "plexus/asio/udp_transport.h"
+#include "support/udp_loopback_accept.h"
 
 #include "plexus/wire/udp_ack.h"
 #include "plexus/wire/udp_envelope.h"
-
-#include "plexus/testing/pump.h"
 
 #include <asio/buffer.hpp>
 #include <asio/io_context.hpp>
@@ -17,29 +14,12 @@
 #include <span>
 #include <array>
 #include <deque>
-#include <chrono>
-#include <memory>
 #include <vector>
 #include <cstddef>
 #include <cstdint>
 #include <system_error>
 
 namespace udp_loopback {
-
-// Listens on an ephemeral loopback port and hands every accepted channel's datagrams to on_data.
-template<typename OnData>
-void accept_on_loopback(::asio::io_context &io, plexus::asio::udp_transport &server, std::unique_ptr<plexus::asio::udp_channel> &accepted, OnData on_data,
-                        std::chrono::milliseconds bound = plexus::testing::k_default_pump_bound)
-{
-    server.on_accepted(
-            [&accepted, on_data](std::unique_ptr<plexus::asio::udp_channel> ch)
-            {
-                accepted = std::move(ch);
-                accepted->on_data(on_data);
-            });
-    server.listen({"udp", "127.0.0.1:0"});
-    plexus::testing::pump_until(io, [&] { return server.port() != 0; }, bound);
-}
 
 enum class action
 {

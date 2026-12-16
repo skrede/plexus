@@ -20,7 +20,7 @@ int roundtrip_clean(const char *scheme, std::size_t budget, std::size_t payload_
 
         std::unique_ptr<pasio::udp_channel> accepted, dialed;
         std::vector<std::vector<std::byte>> got;
-        udp_loopback::accept_on_loopback(io, server, accepted, [&](std::span<const std::byte> b) { got.emplace_back(b.begin(), b.end()); }, k_pump_bound);
+        plexus::testing::accept_on_loopback(io, server, accepted, [&](std::span<const std::byte> b) { got.emplace_back(b.begin(), b.end()); }, k_pump_bound);
 
         client.on_dialed([&](std::unique_ptr<pasio::udp_channel> ch, const pio::endpoint &) { dialed = std::move(ch); });
         client.dial({scheme, "127.0.0.1:" + std::to_string(server.port())});
@@ -70,7 +70,7 @@ loss_leg run_loss_leg(const char *scheme)
     std::unique_ptr<pasio::udp_channel> accepted, dialed;
     std::int32_t deliveries = 0;
     std::vector<std::byte> last;
-    udp_loopback::accept_on_loopback(
+    plexus::testing::accept_on_loopback(
             io, server, accepted,
             [&](std::span<const std::byte> b)
             {

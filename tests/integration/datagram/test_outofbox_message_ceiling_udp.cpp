@@ -67,7 +67,7 @@ TEST_CASE("outofbox: an 8 MiB message round-trips over udpr at shipped defaults,
 
         std::unique_ptr<pasio::udp_channel> accepted, dialed;
         std::vector<std::vector<std::byte>> got;
-        udp_loopback::accept_on_loopback(io, server, accepted, [&](std::span<const std::byte> b) { got.emplace_back(b.begin(), b.end()); }, k_pump_bound);
+        plexus::testing::accept_on_loopback(io, server, accepted, [&](std::span<const std::byte> b) { got.emplace_back(b.begin(), b.end()); }, k_pump_bound);
 
         client.on_dialed([&](std::unique_ptr<pasio::udp_channel> ch, const pio::endpoint &) { dialed = std::move(ch); });
         client.dial({"udpr", "127.0.0.1:" + std::to_string(server.port())});

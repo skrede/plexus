@@ -20,7 +20,7 @@ TEST_CASE("udp burst: a reliable retransmit interleaved with fresh sends deliver
 
         std::unique_ptr<pasio::udp_channel> accepted, dialed;
         std::vector<std::string> delivered;
-        udp_loopback::accept_on_loopback(io, server, accepted, [&](std::span<const std::byte> b) { delivered.push_back(str_of(b)); });
+        plexus::testing::accept_on_loopback(io, server, accepted, [&](std::span<const std::byte> b) { delivered.push_back(str_of(b)); });
 
         relay link{io, server.port()};
         client.on_dialed([&](std::unique_ptr<pasio::udp_channel> ch, const pio::endpoint &) { dialed = std::move(ch); });

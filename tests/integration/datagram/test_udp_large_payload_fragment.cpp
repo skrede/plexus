@@ -129,7 +129,7 @@ TEST_CASE("udp_large_payload: a 16 MB datagram message spans many uint32 fragmen
     pasio::udp_transport client = wide_udp(io, budget, fast_hs, ceiling, reassembly);
 
     std::unique_ptr<pasio::udp_channel> accepted, dialed;
-    udp_loopback::accept_on_loopback(io, server, accepted, [](std::span<const std::byte>) {}, k_pump_bound);
+    plexus::testing::accept_on_loopback(io, server, accepted, [](std::span<const std::byte>) {}, k_pump_bound);
 
     fragment_observer obs{io, server.port()};
     client.on_dialed([&](std::unique_ptr<pasio::udp_channel> ch, const pio::endpoint &) { dialed = std::move(ch); });

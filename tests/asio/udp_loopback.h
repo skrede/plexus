@@ -1,6 +1,8 @@
 #ifndef HPP_GUARD_TESTS_ASIO_UDP_LOOPBACK_H
 #define HPP_GUARD_TESTS_ASIO_UDP_LOOPBACK_H
 
+#include "support/udp_loopback_accept.h"
+
 #include "plexus/asio/udp_server.h"
 #include "plexus/asio/udp_channel.h"
 #include "plexus/asio/udp_transport.h"
@@ -29,21 +31,6 @@
 #include <system_error>
 
 namespace plexus::testing {
-
-// Listens on an ephemeral loopback port and hands every datagram of the accepted channel to on_data.
-template<typename OnData>
-void accept_on_loopback(::asio::io_context &io, plexus::asio::udp_transport &server, std::unique_ptr<plexus::asio::udp_channel> &accepted, OnData on_data,
-                        std::chrono::milliseconds bound = k_default_pump_bound)
-{
-    server.on_accepted(
-            [&accepted, on_data](std::unique_ptr<plexus::asio::udp_channel> ch)
-            {
-                accepted = std::move(ch);
-                accepted->on_data(on_data);
-            });
-    server.listen({"udp", "127.0.0.1:0"});
-    plexus::testing::pump_until(io, [&server] { return server.port() != 0; }, bound);
-}
 
 // Dials `scheme` at a loopback port and pumps until the dial and the server's accept have both landed.
 inline void dial_loopback(::asio::io_context &io, plexus::asio::udp_transport &client, const std::string &scheme, std::uint16_t port, std::unique_ptr<plexus::asio::udp_channel> &dialed,
