@@ -56,7 +56,9 @@ function(function_size_gate_tidy name rc_out)
     if(FUNC_GATE_TIDY_BINARY)
         set(_binary -clang-tidy-binary "${FUNC_GATE_TIDY_BINARY}")
     endif()
-    string(CONCAT _tidy_config "{CheckOptions: {"
+    # SystemHeaders keeps in view a body a dependency's macro declares in a gated file whether or not the dependency's
+    # headers are system headers, so every host sees the same functions whatever its include layout.
+    string(CONCAT _tidy_config "{SystemHeaders: true, CheckOptions: {"
         "readability-function-size.LineThreshold: 0, readability-function-size.StatementThreshold: -1, "
         "readability-function-cognitive-complexity.Threshold: 25, readability-function-cognitive-complexity.IgnoreMacros: true}}")
     execute_process(

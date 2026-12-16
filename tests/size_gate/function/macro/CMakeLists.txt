@@ -16,3 +16,20 @@ foreach(_case _log _verdict IN ZIP_LISTS _macro_cases _macro_logs _macro_verdict
     set_tests_properties(function_size_gate.${_case} PROPERTIES PASS_REGULAR_EXPRESSION "${_verdict}")
 endforeach()
 set_tests_properties(function_size_gate.shared_location_lengths_kept PROPERTIES FAIL_REGULAR_EXPRESSION "fixture_registrar")
+
+# A body a dependency's macro declares in a gated file is held even when the dependency's headers are system headers;
+# the dependency's own functions stay out of view.
+find_program(RUN_CLANG_TIDY NAMES run-clang-tidy run-clang-tidy.py)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND RUN_CLANG_TIDY)
+    set(_live ${CMAKE_CURRENT_SOURCE_DIR}/live)
+    set(_live_run ${CMAKE_CURRENT_BINARY_DIR}/live)
+    set(_live_case ${_live}/tests/system_macro_case.cpp)
+    file(WRITE ${_live_run}/compile_commands.json
+        "[{\"directory\": \"${_live_run}\", \"command\": \"c++ -std=c++20 -isystem ${_live}/system -c ${_live_case}\", \"file\": \"${_live_case}\"}]\n")
+    add_test(NAME function_size_gate.system_macro_body_rejected
+        COMMAND ${CMAKE_COMMAND} -DFUNC_GATE_SCAN=ON -DFUNC_GATE_FATAL=ON -DFUNC_GATE_BUILD_DIR=${_live_run} -DFUNC_GATE_ROOT=${_live}
+                -P ${PROJECT_SOURCE_DIR}/cmake/function_size_gate.cmake)
+    set_tests_properties(function_size_gate.system_macro_body_rejected PROPERTIES
+        PASS_REGULAR_EXPRESSION "1 unsuppressed function overage\\(s\\):[^/]*- [^ ]*/live/tests/system_macro_case\\.cpp:14:1: warning: function 'fixture_case_[0-9]+' exceeds [^\n]* -- 44 lines on screen"
+        FAIL_REGULAR_EXPRESSION "fixture_dependency_long")
+endif()

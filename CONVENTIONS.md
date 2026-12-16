@@ -75,9 +75,10 @@ on screen) fails it on a function over its function ceiling or the cognitive-com
 C++ the Linux host's compile database holds: `lib/`, `backends/`, `tools/`, `examples/`,
 `benchmarks/` (in a build with benchmarks enabled) and `tests/`, whose functions it holds to 40
 lines. A function a macro declares is counted as it sits on screen when its body is written at the
-call site, and by the length of the macro's body when the macro holds it. The C++ sources only the
-ESP-IDF projects compile hold by review, and so do all CMake, shell, Python and Lua functions. A
-change is not done until it is within budget or its overage is a registered exception.
+call site, and by the length of the macro's body when the macro holds it, and the gate holds such
+bodies whether the macro is the project's or a dependency's. The C++ sources only the ESP-IDF
+projects compile hold by review, and so do all CMake, shell, Python and Lua functions. A change is
+not done until it is within budget or its overage is a registered exception.
 
 ### Out-of-class member bodies
 
