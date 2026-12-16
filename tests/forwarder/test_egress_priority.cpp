@@ -114,11 +114,13 @@ struct capped_channel
             , m_key(plexus::testing::next_stall_key())
     {
     }
+
     capped_channel(stall_executor &)
             : m_st(nullptr)
             , m_key(plexus::testing::next_stall_key())
     {
     }
+
     capped_channel(stall_executor &, std::error_code &)
             : m_st(nullptr)
             , m_key(plexus::testing::next_stall_key())
@@ -140,33 +142,42 @@ struct capped_channel
         m_st->queued += d.size();
         m_st->sends.emplace_back(d.begin(), d.end());
     }
+
     void close()
     {
     }
+
     io::endpoint remote_endpoint() const
     {
         return {"tcp", "127.0.0.1:0"};
     }
+
     void on_data(detail::move_only_function<void(std::span<const std::byte>)>)
     {
     }
+
     void on_closed(detail::move_only_function<void()>)
     {
     }
+
     void on_error(detail::move_only_function<void(io::io_error)>)
     {
     }
+
     void on_protocol_close(detail::move_only_function<void(wire::close_cause)>)
     {
     }
+
     std::size_t backpressured() const noexcept
     {
         return m_st->queued;
     }
+
     std::size_t write_queue_capacity() const noexcept
     {
         return m_st->cap;
     }
+
     std::uint64_t scheduler_key() const noexcept
     {
         return m_key;

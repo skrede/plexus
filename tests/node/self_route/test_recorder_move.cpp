@@ -128,13 +128,16 @@ struct value_engine
     {
         return m_capture;
     }
+
     stub_messages &messages() noexcept
     {
         return m_messages;
     }
+
     void add(plexus::io::observer &) noexcept
     {
     }
+
     void remove(plexus::io::observer &) noexcept
     {
     }

@@ -16,6 +16,7 @@ struct other_codec
 {
     using value_type                          = other;
     std::shared_ptr<std::atomic<int>> encodes = std::make_shared<std::atomic<int>>(0);
+
     plexus::wire_bytes<> encode(const other &) const
     {
         ++*encodes;
@@ -23,10 +24,12 @@ struct other_codec
         const std::span<const std::byte> view{owner->data(), owner->size()};
         return plexus::wire_bytes<>{view, std::move(owner)};
     }
+
     plexus::expected<void, std::error_code> decode(std::span<const std::byte>, other &) const
     {
         return {};
     }
+
     // The SAME tag the sample codec declares — a deliberate misconfiguration.
     plexus::type_identity type_info() const
     {
