@@ -9,13 +9,8 @@ TEST_CASE("liveliness monitor: a data gap beyond the deadline period fires exact
     for(int iter = 0; iter < k_loops; ++iter)
     {
         test_clock::reset();
-        inproc_bus<test_clock> bus;
-        inproc_executor<test_clock> ex{bus};
-
-        monitor m{ex};
-        event_sink sink;
-        sink.attach(m);
-        m.start();
+        started_monitor rig;
+        auto &[bus, ex, m, sink] = rig;
 
         const node_id id               = make_id(0x11);
         const std::uint64_t topic_hash = 0xABCDull;
@@ -24,25 +19,21 @@ TEST_CASE("liveliness monitor: a data gap beyond the deadline period fires exact
         m.stamp_data(id, topic_hash);
 
         // A short gap (under the period) fires nothing.
-        test_clock::advance(k_tick_granularity);
-        ex.drain();
+        advance_and_drain(ex, k_tick_granularity);
         REQUIRE(sink.missed_deadline == 0);
 
         // Resume, then lapse past the period: exactly ONE missed-deadline.
         m.stamp_data(id, topic_hash);
-        test_clock::advance(k_period + k_tick_granularity);
-        ex.drain();
+        advance_and_drain(ex, k_period + k_tick_granularity);
         REQUIRE(sink.missed_deadline == 1);
 
         // A further tick while still lapsed fires NO second event (edge-latched).
-        test_clock::advance(k_tick_granularity);
-        ex.drain();
+        advance_and_drain(ex, k_tick_granularity);
         REQUIRE(sink.missed_deadline == 1);
 
         // Resume clears the latch, a second lapse re-fires.
         m.stamp_data(id, topic_hash);
-        test_clock::advance(k_period + k_tick_granularity);
-        ex.drain();
+        advance_and_drain(ex, k_period + k_tick_granularity);
         REQUIRE(sink.missed_deadline == 2);
 
         ++proven;
@@ -57,13 +48,8 @@ TEST_CASE("liveliness monitor: a presence gap beyond the lease fires exactly one
     for(int iter = 0; iter < k_loops; ++iter)
     {
         test_clock::reset();
-        inproc_bus<test_clock> bus;
-        inproc_executor<test_clock> ex{bus};
-
-        monitor m{ex};
-        event_sink sink;
-        sink.attach(m);
-        m.start();
+        started_monitor rig;
+        auto &[bus, ex, m, sink] = rig;
 
         const node_id id = make_id(0x22);
         m.register_endpoint(id, 0xABCDull, 0, static_cast<std::uint64_t>(std::chrono::nanoseconds(k_lease).count()));
@@ -71,28 +57,23 @@ TEST_CASE("liveliness monitor: a presence gap beyond the lease fires exactly one
         m.stamp_seen(id);
 
         // Half the lease, then a heartbeat refreshes presence: no expiry.
-        test_clock::advance(k_lease / 2 + k_tick_granularity);
-        ex.drain();
+        advance_and_drain(ex, k_lease / 2 + k_tick_granularity);
         REQUIRE(sink.lease_expired == 0);
         m.stamp_seen(id);
-        test_clock::advance(k_lease / 2 + k_tick_granularity);
-        ex.drain();
+        advance_and_drain(ex, k_lease / 2 + k_tick_granularity);
         REQUIRE(sink.lease_expired == 0);
 
         // Now silence past the lease: exactly one expiry.
-        test_clock::advance(k_lease + k_tick_granularity);
-        ex.drain();
+        advance_and_drain(ex, k_lease + k_tick_granularity);
         REQUIRE(sink.lease_expired == 1);
 
         // Still silent: no second fire (edge-latched).
-        test_clock::advance(k_tick_granularity);
-        ex.drain();
+        advance_and_drain(ex, k_tick_granularity);
         REQUIRE(sink.lease_expired == 1);
 
         // A resumed heartbeat clears the latch, a later lapse re-fires.
         m.stamp_seen(id);
-        test_clock::advance(k_lease + k_tick_granularity);
-        ex.drain();
+        advance_and_drain(ex, k_lease + k_tick_granularity);
         REQUIRE(sink.lease_expired == 2);
 
         ++proven;
@@ -107,13 +88,8 @@ TEST_CASE("liveliness monitor: the two stamps are distinct - a heartbeat refresh
     for(int iter = 0; iter < k_loops; ++iter)
     {
         test_clock::reset();
-        inproc_bus<test_clock> bus;
-        inproc_executor<test_clock> ex{bus};
-
-        monitor m{ex};
-        event_sink sink;
-        sink.attach(m);
-        m.start();
+        started_monitor rig;
+        auto &[bus, ex, m, sink] = rig;
 
         const node_id id               = make_id(0x33);
         const std::uint64_t topic_hash = 0xBEEFull;

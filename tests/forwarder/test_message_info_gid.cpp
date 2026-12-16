@@ -2,29 +2,28 @@
 
 using namespace message_info_fixture;
 
-TEST_CASE("message_info: declare(emit_source_identity) mints a stable, distinct per-endpoint gid "
-          "counter",
-          "[forwarder][message_info][gid]")
-{
-    // Producer side: the endpoint counter is minted ONCE at the first source-identity
-    // declare, is STABLE across a re-declare (so an endpoint's gid does not drift),
-    // and is DISTINCT per declared topic. Captured off the wire via a
-    // subscribed channel so it exercises the real publish framing.
-    inproc_bus<> bus;
-    inproc_executor<> ex(bus);
-    inproc_channel<> sub(ex);
-    inproc_channel<> capture(ex);
-    sub.connect_to(capture.local_endpoint());
-    std::vector<std::byte> framed;
-    capture.on_data([&](std::span<const std::byte> f) { framed.assign(f.begin(), f.end()); });
-    auto peer = make_peer(sub, "node-rx");
+namespace {
 
-    plexus::log::null_logger sink;
-    forwarder fwd{sink};
+// Captured off the wire via a subscribed channel so it exercises the real publish framing.
+struct captured_wire
+{
+    captured_wire()
+            : bus{}
+            , ex(bus)
+            , sub(ex)
+            , capture(ex)
+            , framed{}
+            , peer(make_peer(sub, "node-rx"))
+            , sink{}
+            , fwd{sink}
+    {
+        sub.connect_to(capture.local_endpoint());
+        capture.on_data([this](std::span<const std::byte> f) { framed.assign(f.begin(), f.end()); });
+    }
 
     // The decoded endpoint counter of the LAST frame captured on the wire (nullopt when
     // the frame's gid flag was clear).
-    auto published_counter = [&](std::string_view fqn) -> std::optional<std::uint64_t>
+    std::optional<std::uint64_t> published_counter(std::string_view fqn)
     {
         framed.clear();
         fwd.publisher().publish(fqn, as_bytes(std::string{"x"}));
@@ -36,8 +35,28 @@ TEST_CASE("message_info: declare(emit_source_identity) mints a stable, distinct 
         auto decoded    = plexus::wire::decode_unidirectional(inner, flag);
         REQUIRE(decoded.has_value());
         return decoded->endpoint_counter;
-    };
+    }
 
+    inproc_bus<> bus;
+    inproc_executor<> ex;
+    inproc_channel<> sub;
+    inproc_channel<> capture;
+    std::vector<std::byte> framed;
+    forwarder::peer peer;
+    plexus::log::null_logger sink;
+    forwarder fwd;
+};
+
+}
+
+TEST_CASE_METHOD(captured_wire,
+                 "message_info: declare(emit_source_identity) mints a stable, distinct per-endpoint gid "
+                 "counter",
+                 "[forwarder][message_info][gid]")
+{
+    // Producer side: the endpoint counter is minted ONCE at the first source-identity
+    // declare, is STABLE across a re-declare (so an endpoint's gid does not drift),
+    // and is DISTINCT per declared topic.
     fwd.declare("alpha", plexus::topic_qos{}, std::nullopt, /*emit_source_identity=*/true);
     REQUIRE(fwd.admission().attach_for_fanout(peer, "alpha"));
     ex.drain();

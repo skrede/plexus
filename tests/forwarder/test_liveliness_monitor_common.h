@@ -75,6 +75,31 @@ struct event_sink
     }
 };
 
+// Construct one after test_clock::reset(), so the executor and the monitor start from a zeroed clock.
+struct started_monitor
+{
+    started_monitor()
+            : bus{}
+            , ex{bus}
+            , m{ex}
+            , sink{}
+    {
+        sink.attach(m);
+        m.start();
+    }
+
+    inproc_bus<test_clock> bus;
+    inproc_executor<test_clock> ex;
+    monitor m;
+    event_sink sink;
+};
+
+inline void advance_and_drain(inproc_executor<test_clock> &ex, test_clock::duration by)
+{
+    test_clock::advance(by);
+    ex.drain();
+}
+
 }
 
 #endif

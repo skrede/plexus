@@ -114,6 +114,19 @@ inline procedure_forwarder::peer make_peer(inproc_channel<> &tx, capture &cap, s
     return procedure_forwarder::peer{tx, std::move(node_name)};
 }
 
+inline std::vector<std::byte> make_request_inner(std::string_view fqn, std::uint64_t corr_id, std::string_view param)
+{
+    plexus::wire::bidirectional_header hdr{.source         = plexus::wire::endpoint_source_type::caller,
+                                           .sequence       = 0,
+                                           .topic_hash     = plexus::wire::fqn_topic_hash(fqn),
+                                           .type_hash_1    = 0,
+                                           .type_hash_2    = 0,
+                                           .correlation_id = corr_id};
+    std::vector<std::byte> out;
+    plexus::wire::encode_rpc_request_into(out, hdr, as_bytes(std::string{param}));
+    return out;
+}
+
 // Synthesize a header-off rpc_response inner payload for an arbitrary corr_id (the
 // orphan probe feeds this straight to deliver_response, bypassing the link).
 inline std::vector<std::byte> make_response_inner(std::uint64_t corr_id, rpc_status status, std::span<const std::byte> ret)

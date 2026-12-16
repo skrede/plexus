@@ -6,26 +6,16 @@ TEST_CASE("durability=all with replay_depth caps to the most-recent replay_depth
 {
     for(int iter = 0; iter < 50; ++iter)
     {
-        inproc_bus<> bus;
-        inproc_executor<> ex(bus);
-        inproc_channel<> ch(ex);
-        capture cap(ex);
-        auto peer = make_peer(ch, cap, "node-a");
-
-        plexus::log::null_logger sink;
-        forwarder fwd{sink};
-        fwd.declare("topic", topic_qos{.latch = true, .depth = 5});
-        for(int i = 0; i < 5; ++i)
-            fwd.publisher().publish("topic", as_bytes("v" + std::to_string(i)));
-        ex.drain();
+        ring_rig rig;
+        rig.latch_five();
 
         subscriber_qos q;
         q.durability_mode = durability::all;
         q.replay_depth    = 2;
-        REQUIRE(fwd.admission().attach_for_fanout(peer, "topic", std::nullopt, q));
-        ex.drain();
+        REQUIRE(rig.fwd.admission().attach_for_fanout(rig.peer, "topic", std::nullopt, q));
+        rig.ex.drain();
 
-        auto bodies = data_bodies(cap);
+        auto bodies = data_bodies(rig.cap);
         REQUIRE(bodies.size() == 2);                             // min(count=5, replay_depth=2)
         REQUIRE(bodies == std::vector<std::string>{"v3", "v4"}); // the newest 2, oldest->newest
     }
@@ -35,24 +25,17 @@ TEST_CASE("a depth-1 ring stays byte-identical to last-writer-wins (all/latest/n
 {
     auto replay = [](durability mode)
     {
-        inproc_bus<> bus;
-        inproc_executor<> ex(bus);
-        inproc_channel<> ch(ex);
-        capture cap(ex);
-        auto peer = make_peer(ch, cap, "node-a");
-
-        plexus::log::null_logger sink;
-        forwarder fwd{sink};
-        fwd.latch("topic"); // depth-1 convenience
-        fwd.publisher().publish("topic", as_bytes(std::string{"v1"}));
-        fwd.publisher().publish("topic", as_bytes(std::string{"v2"}));
-        ex.drain();
+        ring_rig rig;
+        rig.fwd.latch("topic"); // depth-1 convenience
+        rig.fwd.publisher().publish("topic", as_bytes(std::string{"v1"}));
+        rig.fwd.publisher().publish("topic", as_bytes(std::string{"v2"}));
+        rig.ex.drain();
 
         subscriber_qos q;
         q.durability_mode = mode;
-        REQUIRE(fwd.admission().attach_for_fanout(peer, "topic", std::nullopt, q));
-        ex.drain();
-        return data_bodies(cap);
+        REQUIRE(rig.fwd.admission().attach_for_fanout(rig.peer, "topic", std::nullopt, q));
+        rig.ex.drain();
+        return data_bodies(rig.cap);
     };
 
     SECTION("all -> exactly the single newest (last-writer-wins)")

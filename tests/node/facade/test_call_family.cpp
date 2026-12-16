@@ -2,18 +2,24 @@
 
 using namespace call_family_fixture;
 
+namespace {
+
+// The provider echoes "reply:<param>".
+void echo_reply(std::span<const std::byte> param, inproc_procedure::reply_fn &reply)
+{
+    const std::string out = "reply:" + to_string(param);
+    reply(plexus::wire::rpc_status::success, as_bytes(out));
+}
+
+}
+
 TEST_CASE("call family: round-trip is byte-identical, looped", "[node][call]")
 {
     constexpr int k_iterations = 5;
     net n;
     n.connect();
 
-    // The provider echoes "reply:<param>".
-    inproc_procedure proc{n.b, "rpc", [](std::span<const std::byte> param, inproc_procedure::reply_fn &reply)
-                          {
-                              const std::string out = "reply:" + to_string(param);
-                              reply(plexus::wire::rpc_status::success, as_bytes(out));
-                          }};
+    inproc_procedure proc{n.b, "rpc", echo_reply};
     inproc_caller call{n.a, "rpc"};
     n.drive();
 

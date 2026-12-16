@@ -4,6 +4,39 @@
 
 using namespace typed_pubsub_fixture;
 
+namespace {
+
+void decode_failure_escapes_on_opt_in()
+{
+    net n;
+    n.connect();
+
+    std::vector<sample> got;
+    std::vector<std::size_t> escaped_sizes;
+    std::vector<std::error_code> escaped_errcs;
+    plexus::typed_subscriber_options opts;
+    opts.on_decode_failure = [&](std::span<const std::byte> raw, std::error_code ec)
+    {
+        escaped_sizes.push_back(raw.size());
+        escaped_errcs.push_back(ec);
+    };
+    typed_subscriber s{n.a, "topic", opts, [&](const sample &v) { got.push_back(v); }};
+    bytes_publisher p{n.b, "topic"};
+    n.drive();
+
+    const std::vector<std::byte> garbage(7, std::byte{0xFF});
+    p.publish(as_bytes(garbage));
+    n.drive();
+
+    REQUIRE(got.empty());
+    REQUIRE(s.decode_failed() == 1);
+    REQUIRE(escaped_sizes.size() == 1);
+    REQUIRE(escaped_sizes.front() == 7);
+    REQUIRE(escaped_errcs.front() == std::make_error_code(std::errc::invalid_argument));
+}
+
+}
+
 TEST_CASE("typed pub/sub: a decode failure is dropped and counted by default, escaped on opt-in", "[node][typed][pubsub]")
 {
     SECTION("default: drop + count, node stays connected")
@@ -27,31 +60,7 @@ TEST_CASE("typed pub/sub: a decode failure is dropped and counted by default, es
 
     SECTION("opt-in escape callback receives the raw bytes + errc")
     {
-        net n;
-        n.connect();
-
-        std::vector<sample> got;
-        std::vector<std::size_t> escaped_sizes;
-        std::vector<std::error_code> escaped_errcs;
-        plexus::typed_subscriber_options opts;
-        opts.on_decode_failure = [&](std::span<const std::byte> raw, std::error_code ec)
-        {
-            escaped_sizes.push_back(raw.size());
-            escaped_errcs.push_back(ec);
-        };
-        typed_subscriber s{n.a, "topic", opts, [&](const sample &v) { got.push_back(v); }};
-        bytes_publisher p{n.b, "topic"};
-        n.drive();
-
-        const std::vector<std::byte> garbage(7, std::byte{0xFF});
-        p.publish(as_bytes(garbage));
-        n.drive();
-
-        REQUIRE(got.empty());
-        REQUIRE(s.decode_failed() == 1);
-        REQUIRE(escaped_sizes.size() == 1);
-        REQUIRE(escaped_sizes.front() == 7);
-        REQUIRE(escaped_errcs.front() == std::make_error_code(std::errc::invalid_argument));
+        decode_failure_escapes_on_opt_in();
     }
 }
 

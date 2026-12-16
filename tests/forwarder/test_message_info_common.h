@@ -25,6 +25,8 @@
 #include "plexus/inproc/inproc_channel.h"
 #include "plexus/inproc/inproc_executor.h"
 
+#include "plexus/log/logger.h"
+
 #include "plexus/wire/frame.h"
 #include "plexus/wire/data_frame.h"
 #include "plexus/wire/topic_hash.h"
@@ -70,6 +72,28 @@ inline forwarder::peer make_peer(inproc_channel<> &ch, std::string node_name)
 {
     return forwarder::peer{ch, std::move(node_name)};
 }
+
+struct attached_forwarder
+{
+    attached_forwarder()
+            : bus{}
+            , ex(bus)
+            , ch(ex)
+            , peer(make_peer(ch, "node-a"))
+            , sink{}
+            , fwd{sink}
+    {
+        REQUIRE(fwd.attach(peer, "alpha"));
+        ex.drain();
+    }
+
+    inproc_bus<> bus;
+    inproc_executor<> ex;
+    inproc_channel<> ch;
+    forwarder::peer peer;
+    plexus::log::null_logger sink;
+    forwarder fwd;
+};
 
 }
 

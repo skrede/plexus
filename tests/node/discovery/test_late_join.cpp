@@ -73,35 +73,21 @@ std::string to_string(std::span<const std::byte> b)
 // The inproc executor here is deterministic (no pending timer), so the bound is a step count rather than wall time.
 constexpr std::int32_t k_step_budget = 100000;
 
-}
-
-// The subscriber demand originates from the SUBSCRIBER and must reach the publisher over
-// a connection the subscriber dialed — the engine's demand verbs and session_for read the
-// dialed slot. So the subscriber is the eager single-dialer in BOTH orders, and what the
-// late-join gate varies is the JOIN ORDER: which node is present first vs constructed and
-// discovered later. The publisher is the lazy accepter (single connection per peer).
-
-// Order 1 — a late-joining PUBLISHER reaches a subscriber whose standing demand was
-// installed first. The subscriber (eager) listens and subscribes with NO peer known; the
-// publisher node is then constructed and listens, the subscriber discovers it, re-dials,
-// and the standing demand re-fans to the new peer — its publishes reach the callback.
-TEST_CASE("late join: a publisher that joins after the subscriber's standing demand is delivered "
-          "seamlessly, looped",
-          "[node][late-join]")
+struct join_rig
 {
-    constexpr int k_iterations = 8;
-    int proven                 = 0;
-    for(int iter = 0; iter < k_iterations; ++iter)
+    join_rig()
+            : bus{}
+            , ex{bus}
+            , ta{ex, bus}
+            , tb{ex, bus}
+            , disc{{}}
+            , id_a(make_id(0x0A))
+            , id_b(make_id(0x0B))
     {
-        inproc_bus<> bus;
-        inproc_executor<> ex{bus};
-        inproc_transport<> ta{ex, bus};
-        inproc_transport<> tb{ex, bus};
-        static_discovery disc{{}};
+    }
 
-        const auto id_a = make_id(0x0A);
-        const auto id_b = make_id(0x0B);
-
+    void publisher_joins_late(std::int32_t iter)
+    {
         // A: the subscriber, present first, eager (it dials the late publisher on discovery).
         inproc_node a{ex, disc, id_a, ta, make_opts(/*eager=*/true)};
 
@@ -128,32 +114,10 @@ TEST_CASE("late join: a publisher that joins after the subscriber's standing dem
 
         REQUIRE(got.size() == 1);
         REQUIRE(got.front() == payload);
-        ++proven;
     }
-    REQUIRE(proven == k_iterations);
-}
 
-// Order 2 — a late-joining SUBSCRIBER reaches a publisher already present. The publisher
-// node listens and declares first; the subscriber (eager) then joins, discovers the live
-// publisher record, dials it, installs its standing demand, and the publisher's subsequent
-// publishes reach it — the reverse join order, with the subscriber still the dialer.
-TEST_CASE("late join: a subscriber that joins after the publisher is already present is delivered "
-          "seamlessly, looped",
-          "[node][late-join]")
-{
-    constexpr int k_iterations = 8;
-    int proven                 = 0;
-    for(int iter = 0; iter < k_iterations; ++iter)
+    void subscriber_joins_late(std::int32_t iter)
     {
-        inproc_bus<> bus;
-        inproc_executor<> ex{bus};
-        inproc_transport<> ta{ex, bus};
-        inproc_transport<> tb{ex, bus};
-        static_discovery disc{{}};
-
-        const auto id_a = make_id(0x0A);
-        const auto id_b = make_id(0x0B);
-
         // B: the publisher, present first, lazy (it accepts the late subscriber's dial).
         inproc_node b{ex, disc, id_b, tb, make_opts(/*eager=*/false)};
         inproc_publisher p{b, "topic"};
@@ -177,6 +141,58 @@ TEST_CASE("late join: a subscriber that joins after the publisher is already pre
 
         REQUIRE(got.size() == 1);
         REQUIRE(got.front() == payload);
+    }
+
+    inproc_bus<> bus;
+    inproc_executor<> ex;
+    inproc_transport<> ta;
+    inproc_transport<> tb;
+    static_discovery disc;
+    const plexus::node_id id_a;
+    const plexus::node_id id_b;
+};
+
+}
+
+// The subscriber demand originates from the SUBSCRIBER and must reach the publisher over
+// a connection the subscriber dialed — the engine's demand verbs and session_for read the
+// dialed slot. So the subscriber is the eager single-dialer in BOTH orders, and what the
+// late-join gate varies is the JOIN ORDER: which node is present first vs constructed and
+// discovered later. The publisher is the lazy accepter (single connection per peer).
+
+// Order 1 — a late-joining PUBLISHER reaches a subscriber whose standing demand was
+// installed first. The subscriber (eager) listens and subscribes with NO peer known; the
+// publisher node is then constructed and listens, the subscriber discovers it, re-dials,
+// and the standing demand re-fans to the new peer — its publishes reach the callback.
+TEST_CASE("late join: a publisher that joins after the subscriber's standing demand is delivered "
+          "seamlessly, looped",
+          "[node][late-join]")
+{
+    constexpr int k_iterations = 8;
+    int proven                 = 0;
+    for(int iter = 0; iter < k_iterations; ++iter)
+    {
+        join_rig rig;
+        rig.publisher_joins_late(iter);
+        ++proven;
+    }
+    REQUIRE(proven == k_iterations);
+}
+
+// Order 2 — a late-joining SUBSCRIBER reaches a publisher already present. The publisher
+// node listens and declares first; the subscriber (eager) then joins, discovers the live
+// publisher record, dials it, installs its standing demand, and the publisher's subsequent
+// publishes reach it — the reverse join order, with the subscriber still the dialer.
+TEST_CASE("late join: a subscriber that joins after the publisher is already present is delivered "
+          "seamlessly, looped",
+          "[node][late-join]")
+{
+    constexpr int k_iterations = 8;
+    int proven                 = 0;
+    for(int iter = 0; iter < k_iterations; ++iter)
+    {
+        join_rig rig;
+        rig.subscriber_joins_late(iter);
         ++proven;
     }
     REQUIRE(proven == k_iterations);

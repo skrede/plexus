@@ -180,6 +180,88 @@ using capped_policy = plexus::testing::basic_stall_policy<capped_channel>;
 
 static_assert(plexus::Policy<capped_policy>);
 
+// One backpressured destination: the stalled channel the case stalls and releases through
+// st.reported, and the forwarder fanning every topic to it.
+struct stalled_destination
+{
+    stalled_destination()
+            : st{}
+            , ch{st}
+            , sink{}
+            , fwd{sink}
+    {
+    }
+
+    stall_state st;
+    stall_channel ch;
+    plexus::log::null_logger sink;
+    stall_forwarder fwd;
+};
+
+// The realtime body must appear in the send order before ANY background body.
+void require_realtime_before_background(const std::vector<std::vector<std::byte>> &sends)
+{
+    std::size_t rt_index       = sends.size();
+    std::size_t first_bg_index = sends.size();
+    for(std::size_t i = 0; i < sends.size(); ++i)
+    {
+        const std::string body = data_body(sends[i]);
+        if(body == "REALTIME" && rt_index == sends.size())
+            rt_index = i;
+        if(body.rfind("bg", 0) == 0 && first_bg_index == sends.size())
+            first_bg_index = i;
+    }
+    REQUIRE(rt_index < sends.size());       // the realtime frame did leave
+    REQUIRE(first_bg_index < sends.size()); // background frames left too
+    REQUIRE(rt_index < first_bg_index);     // realtime strictly before any background
+}
+
+std::string first_data_body(const std::vector<std::vector<std::byte>> &sends)
+{
+    for(const auto &f : sends)
+    {
+        const std::string body = data_body(f);
+        if(!body.empty())
+            return body;
+    }
+    return {};
+}
+
+// The expected order: realtime run (rt0..rt5, then rt-kick), then high, normal,
+// background — each band FIFO, the band boundary never crossed by a coalesced run.
+std::vector<std::string> band_descending_order(int k_per_band)
+{
+    std::vector<std::string> expected;
+    for(int i = 0; i < k_per_band; ++i)
+        expected.emplace_back("rt" + std::to_string(i));
+    expected.emplace_back("rt-kick");
+    for(int i = 0; i < k_per_band; ++i)
+        expected.emplace_back("hi" + std::to_string(i));
+    for(int i = 0; i < k_per_band; ++i)
+        expected.emplace_back("nm" + std::to_string(i));
+    for(int i = 0; i < k_per_band; ++i)
+        expected.emplace_back("bg" + std::to_string(i));
+    return expected;
+}
+
+// A Policy whose byte_channel is the type-erased polymorphic_byte_channel, mirroring
+// the production mux config; the erased member is a stall_channel exposing the
+// controllable backpressured() the test drives.
+struct erased_policy : plexus::testing::inline_verbs<stall_executor &>
+{
+    using byte_channel_type = io::polymorphic_byte_channel;
+    using timer_type        = stall_timer;
+    using byte_owner        = std::shared_ptr<const void>;
+};
+
+static_assert(plexus::Policy<erased_policy>);
+
+using erased_forwarder = io::message_forwarder<erased_policy>;
+
+// Sanity: the erasure exposes backpressured(), so the scheduler's capability gate is
+// true and the erased path bands rather than always-accepting.
+static_assert(requires(io::polymorphic_byte_channel &c) { c.backpressured(); }, "polymorphic_byte_channel must expose backpressured() so the mux path bands");
+
 }
 
 TEST_CASE("egress_priority: a realtime frame leaves a stalled destination before a background "
@@ -190,10 +272,8 @@ TEST_CASE("egress_priority: a realtime frame leaves a stalled destination before
     constexpr int k_flood      = 50;
     for(int iter = 0; iter < k_iterations; ++iter)
     {
-        stall_state st;
-        stall_channel ch{st};
-        plexus::log::null_logger sink;
-        stall_forwarder fwd{sink};
+        stalled_destination d;
+        auto &[st, ch, sink, fwd] = d;
 
         // Two topics over the SAME destination, one background and one realtime.
         fwd.declare("bg", topic_qos{.priority = io::priority::background});
@@ -213,21 +293,7 @@ TEST_CASE("egress_priority: a realtime frame leaves a stalled destination before
         // backlog drains highest-first, so REALTIME must surface before any bg frame.
         st.reported = 0;
         fwd.publisher().publish("bg", as_bytes(std::string{"bg-trigger"}));
-
-        // The realtime body must appear in the send order before ANY background body.
-        std::size_t rt_index       = st.sends.size();
-        std::size_t first_bg_index = st.sends.size();
-        for(std::size_t i = 0; i < st.sends.size(); ++i)
-        {
-            const std::string body = data_body(st.sends[i]);
-            if(body == "REALTIME" && rt_index == st.sends.size())
-                rt_index = i;
-            if(body.rfind("bg", 0) == 0 && first_bg_index == st.sends.size())
-                first_bg_index = i;
-        }
-        REQUIRE(rt_index < st.sends.size());       // the realtime frame did leave
-        REQUIRE(first_bg_index < st.sends.size()); // background frames left too
-        REQUIRE(rt_index < first_bg_index);        // realtime strictly before any background
+        require_realtime_before_background(st.sends);
     }
 }
 
@@ -239,10 +305,8 @@ TEST_CASE("egress_priority: a flooded background band never delays a high frame 
     constexpr int k_flood      = 40;
     for(int iter = 0; iter < k_iterations; ++iter)
     {
-        stall_state st;
-        stall_channel ch{st};
-        plexus::log::null_logger sink;
-        stall_forwarder fwd{sink};
+        stalled_destination d;
+        auto &[st, ch, sink, fwd] = d;
 
         fwd.declare("bg", topic_qos{.priority = io::priority::background});
         fwd.declare("hi", topic_qos{.priority = io::priority::high});
@@ -266,39 +330,28 @@ TEST_CASE("egress_priority: a flooded background band never delays a high frame 
         fwd.publisher().publish("bg", as_bytes(std::string{"bg-trigger"}));
 
         // The first data frame out must be HIGH (it never queued behind the background flood).
-        std::string first_body;
-        for(const auto &f : st.sends)
-        {
-            const std::string body = data_body(f);
-            if(!body.empty())
-            {
-                first_body = body;
-                break;
-            }
-        }
+        const std::string first_body = first_data_body(st.sends);
         REQUIRE(first_body == "HIGH");
     }
 }
 
+// The no-cross-band-coalesce invariant: the channel-level gather-write coalesces a drain
+// turn's frames into one writev, but the SCHEDULER feeds it strictly highest-band-first
+// one band at a time, so the send order stays band-descending and frames from different
+// bands never share a coalesced run. Build a backlog spanning ALL four bands under a
+// stall, release, and assert the send order is realtime -> high -> normal -> background
+// with each band's own FIFO run intact (the within-band gather is order-preserving; the
+// across-band boundary is never crossed).
 TEST_CASE("egress_priority: a multi-band backlog drains in strict band-descending order - the "
           "gather never coalesces across bands, looped",
           "[egress_priority][forwarder]")
 {
-    // The no-cross-band-coalesce invariant: the channel-level gather-write coalesces a drain
-    // turn's frames into one writev, but the SCHEDULER feeds it strictly highest-band-first
-    // one band at a time, so the send order stays band-descending and frames from different
-    // bands never share a coalesced run. Build a backlog spanning ALL four bands under a
-    // stall, release, and assert the send order is realtime -> high -> normal -> background
-    // with each band's own FIFO run intact (the within-band gather is order-preserving; the
-    // across-band boundary is never crossed).
     constexpr int k_iterations = 100;
     constexpr int k_per_band   = 6;
     for(int iter = 0; iter < k_iterations; ++iter)
     {
-        stall_state st;
-        stall_channel ch{st};
-        plexus::log::null_logger sink;
-        stall_forwarder fwd{sink};
+        stalled_destination d;
+        auto &[st, ch, sink, fwd] = d;
 
         fwd.declare("bg", topic_qos{.priority = io::priority::background});
         fwd.declare("nm", topic_qos{.priority = io::priority::normal});
@@ -323,20 +376,8 @@ TEST_CASE("egress_priority: a multi-band backlog drains in strict band-descendin
         st.reported = 0;
         fwd.publisher().publish("rt", as_bytes(std::string{"rt-kick"})); // releases the stall and drains all bands
 
-        // The expected order: realtime run (rt0..rt5, then rt-kick), then high, normal,
-        // background — each band FIFO, the band boundary never crossed by a coalesced run.
-        std::vector<std::string> expected;
-        for(int i = 0; i < k_per_band; ++i)
-            expected.emplace_back("rt" + std::to_string(i));
-        expected.emplace_back("rt-kick");
-        for(int i = 0; i < k_per_band; ++i)
-            expected.emplace_back("hi" + std::to_string(i));
-        for(int i = 0; i < k_per_band; ++i)
-            expected.emplace_back("nm" + std::to_string(i));
-        for(int i = 0; i < k_per_band; ++i)
-            expected.emplace_back("bg" + std::to_string(i));
-
-        const auto bodies = data_bodies(st.sends);
+        const std::vector<std::string> expected = band_descending_order(k_per_band);
+        const auto bodies                       = data_bodies(st.sends);
         REQUIRE(bodies == expected); // strict band-descending; no cross-band coalesce
     }
 }
@@ -374,13 +415,7 @@ TEST_CASE("egress_priority: inproc is unaffected - mixed priorities deliver in p
         fwd.publisher().publish("rt", as_bytes(std::string{"second-rt"}));
         ex.drain();
 
-        std::vector<std::string> bodies;
-        for(const auto &f : frames)
-        {
-            const std::string b = data_body(f);
-            if(!b.empty())
-                bodies.emplace_back(b);
-        }
+        const std::vector<std::string> bodies = data_bodies(frames);
         REQUIRE(bodies == std::vector<std::string>{"first-bg", "second-rt"}); // publish order, no reorder
     }
 }
@@ -393,24 +428,7 @@ TEST_CASE("egress_priority: the MUX/ERASED path bands - realtime leaves before a
     // egress scheduler reads backpressured() THROUGH the erasure (channel_adapter ->
     // concrete), so a polymorphic_byte_channel wrapping a stalled concrete channel bands
     // exactly like the bare concrete one — not the always-accept short-circuit.
-    namespace pio = plexus::io;
-
-    // A Policy whose byte_channel is the type-erased polymorphic_byte_channel, mirroring
-    // the production mux config; the erased member is a stall_channel exposing the
-    // controllable backpressured() the test drives.
-    struct erased_policy : plexus::testing::inline_verbs<stall_executor &>
-    {
-        using byte_channel_type = pio::polymorphic_byte_channel;
-        using timer_type        = stall_timer;
-        using byte_owner        = std::shared_ptr<const void>;
-    };
-    static_assert(plexus::Policy<erased_policy>);
-    using erased_forwarder = io::message_forwarder<erased_policy>;
-
-    // Sanity: the erasure exposes backpressured(), so the scheduler's capability gate is
-    // true and the erased path bands rather than always-accepting.
-    static_assert(requires(pio::polymorphic_byte_channel &c) { c.backpressured(); }, "polymorphic_byte_channel must expose backpressured() so the mux path bands");
-
+    namespace pio              = plexus::io;
     constexpr int k_iterations = 100;
     constexpr int k_flood      = 50;
     for(int iter = 0; iter < k_iterations; ++iter)
@@ -435,20 +453,7 @@ TEST_CASE("egress_priority: the MUX/ERASED path bands - realtime leaves before a
 
         st.reported = 0;
         fwd.publisher().publish("bg", as_bytes(std::string{"bg-trigger"}));
-
-        std::size_t rt_index       = st.sends.size();
-        std::size_t first_bg_index = st.sends.size();
-        for(std::size_t i = 0; i < st.sends.size(); ++i)
-        {
-            const std::string body = data_body(st.sends[i]);
-            if(body == "REALTIME" && rt_index == st.sends.size())
-                rt_index = i;
-            if(body.rfind("bg", 0) == 0 && first_bg_index == st.sends.size())
-                first_bg_index = i;
-        }
-        REQUIRE(rt_index < st.sends.size());
-        REQUIRE(first_bg_index < st.sends.size());
-        REQUIRE(rt_index < first_bg_index); // realtime strictly before background, over the erasure
+        require_realtime_before_background(st.sends); // over the erasure
     }
 }
 
@@ -465,6 +470,46 @@ std::size_t saturate_scheduler(io::detail::egress_scheduler<stall_channel, stall
         sched.enqueue(ch, band, mode, owned("f" + std::to_string(i)));
     sched.enqueue(ch, band, mode, owned(std::string{"OVERFLOW"}));
     return band;
+}
+
+// The directly-driven scheduler, saturated under one congestion mode, proves the per-band counter.
+struct saturated_scheduler
+{
+    explicit saturated_scheduler(io::congestion mode)
+            : st{}
+            , ch{st}
+            , sched{}
+            , band(saturate_scheduler(sched, ch, st, mode))
+    {
+    }
+
+    stall_state st;
+    stall_channel ch;
+    io::detail::egress_scheduler<stall_channel, stall_policy> sched;
+    const std::size_t band;
+};
+
+// Saturates topic "t" on the normal band under a stall, offers `overflow` past the band
+// depth, then releases the stall and kicks the drain. The drain trigger rides a separate
+// realtime topic on an EMPTY higher band, so the trigger never re-saturates the normal
+// band — it only releases the stall and kicks the inline drain.
+void saturate_then_kick(stalled_destination &d, io::congestion mode, const std::string &overflow)
+{
+    auto &[st, ch, sink, fwd] = d;
+    fwd.declare("t", topic_qos{.congestion = mode, .priority = io::priority::normal});
+    fwd.declare("kick", topic_qos{.priority = io::priority::realtime});
+    REQUIRE(fwd.admission().attach_for_fanout(stall_forwarder::peer{ch, "node-a"}, "t"));
+    REQUIRE(fwd.admission().attach_for_fanout(stall_forwarder::peer{ch, "node-a"}, "kick"));
+    st.sends.clear();
+
+    st.reported = io::detail::k_low_water + 1; // stall: every publish bands, nothing drains
+    for(std::size_t i = 0; i < io::detail::k_band_depth; ++i)
+        fwd.publisher().publish("t", as_bytes("f" + std::to_string(i)));
+    fwd.publisher().publish("t", as_bytes(overflow));
+    REQUIRE(st.sends.empty());
+
+    st.reported = 0;
+    fwd.publisher().publish("kick", as_bytes(std::string{"KICK"})); // releases the stall and drains
 }
 
 }
@@ -518,35 +563,13 @@ TEST_CASE("egress_priority: drop_oldest evicts the oldest resident frame; surviv
     for(int iter = 0; iter < k_iterations; ++iter)
     {
         // The directly-driven scheduler proves the per-band counter (the observability gate).
-        stall_state counter_st;
-        stall_channel counter_ch{counter_st};
-        io::detail::egress_scheduler<stall_channel, stall_policy> sched{};
-        const std::size_t band = saturate_scheduler(sched, counter_ch, counter_st, io::congestion::drop_oldest);
-        REQUIRE(sched.dropped_oldest(counter_ch, band) == 1);
+        saturated_scheduler counter{io::congestion::drop_oldest};
+        REQUIRE(counter.sched.dropped_oldest(counter.ch, counter.band) == 1);
 
         // The forwarder path proves the runtime wire EFFECT: the evicted oldest body is
         // absent, the new body present, the survivors in FIFO order.
-        stall_state st;
-        stall_channel ch{st};
-        plexus::log::null_logger sink;
-        stall_forwarder fwd{sink};
-        // The saturated topic is on the normal band; the drain trigger rides a separate
-        // realtime topic on an EMPTY higher band, so the trigger never re-saturates the
-        // normal band — it only releases the stall and kicks the inline drain.
-        fwd.declare("t", topic_qos{.congestion = io::congestion::drop_oldest, .priority = io::priority::normal});
-        fwd.declare("kick", topic_qos{.priority = io::priority::realtime});
-        REQUIRE(fwd.admission().attach_for_fanout(stall_forwarder::peer{ch, "node-a"}, "t"));
-        REQUIRE(fwd.admission().attach_for_fanout(stall_forwarder::peer{ch, "node-a"}, "kick"));
-        st.sends.clear();
-
-        st.reported = io::detail::k_low_water + 1; // stall: every publish bands, nothing drains
-        for(std::size_t i = 0; i < io::detail::k_band_depth; ++i)
-            fwd.publisher().publish("t", as_bytes("f" + std::to_string(i)));
-        fwd.publisher().publish("t", as_bytes(std::string{"OVERFLOW"})); // evicts f0
-        REQUIRE(st.sends.empty());
-
-        st.reported = 0;
-        fwd.publisher().publish("kick", as_bytes(std::string{"KICK"})); // releases the stall and drains
+        stalled_destination d;
+        saturate_then_kick(d, io::congestion::drop_oldest, "OVERFLOW"); // OVERFLOW evicts f0
 
         // Drain order is highest band first: the realtime KICK leaves before the normal
         // band survivors, then f1..f{N-1}, OVERFLOW in FIFO order (f0 evicted, absent).
@@ -555,7 +578,7 @@ TEST_CASE("egress_priority: drop_oldest evicts the oldest resident frame; surviv
             expected.emplace_back("f" + std::to_string(i));
         expected.emplace_back("OVERFLOW");
 
-        const auto bodies = data_bodies(st.sends);
+        const auto bodies = data_bodies(d.st.sends);
         REQUIRE(bodies == expected); // f0 evicted (absent), OVERFLOW present, FIFO order
     }
 }
@@ -567,36 +590,17 @@ TEST_CASE("egress_priority: block refuses the new frame at a saturated band; it 
     constexpr int k_iterations = 100;
     for(int iter = 0; iter < k_iterations; ++iter)
     {
-        stall_state counter_st;
-        stall_channel counter_ch{counter_st};
-        io::detail::egress_scheduler<stall_channel, stall_policy> sched{};
-        const std::size_t band = saturate_scheduler(sched, counter_ch, counter_st, io::congestion::block);
-        REQUIRE(sched.blocked(counter_ch, band) == 1);
+        saturated_scheduler counter{io::congestion::block};
+        REQUIRE(counter.sched.blocked(counter.ch, counter.band) == 1);
 
-        stall_state st;
-        stall_channel ch{st};
-        plexus::log::null_logger sink;
-        stall_forwarder fwd{sink};
-        fwd.declare("t", topic_qos{.congestion = io::congestion::block, .priority = io::priority::normal});
-        fwd.declare("kick", topic_qos{.priority = io::priority::realtime});
-        REQUIRE(fwd.admission().attach_for_fanout(stall_forwarder::peer{ch, "node-a"}, "t"));
-        REQUIRE(fwd.admission().attach_for_fanout(stall_forwarder::peer{ch, "node-a"}, "kick"));
-        st.sends.clear();
-
-        st.reported = io::detail::k_low_water + 1;
-        for(std::size_t i = 0; i < io::detail::k_band_depth; ++i)
-            fwd.publisher().publish("t", as_bytes("f" + std::to_string(i)));
-        fwd.publisher().publish("t", as_bytes(std::string{"REFUSED"})); // refused, never admitted
-        REQUIRE(st.sends.empty());
-
-        st.reported = 0;
-        fwd.publisher().publish("kick", as_bytes(std::string{"KICK"})); // releases the stall and drains
+        stalled_destination d;
+        saturate_then_kick(d, io::congestion::block, "REFUSED"); // REFUSED is refused, never admitted
 
         std::vector<std::string> expected{"KICK"};
         for(std::size_t i = 0; i < io::detail::k_band_depth; ++i)
             expected.emplace_back("f" + std::to_string(i));
 
-        const auto bodies = data_bodies(st.sends);
+        const auto bodies = data_bodies(d.st.sends);
         REQUIRE(bodies == expected); // the original window survives, REFUSED never sent
     }
 }
@@ -646,36 +650,17 @@ TEST_CASE("egress_priority: drop_newest refuses the new frame at a saturated ban
     constexpr int k_iterations = 100;
     for(int iter = 0; iter < k_iterations; ++iter)
     {
-        stall_state counter_st;
-        stall_channel counter_ch{counter_st};
-        io::detail::egress_scheduler<stall_channel, stall_policy> sched{};
-        const std::size_t band = saturate_scheduler(sched, counter_ch, counter_st, io::congestion::drop_newest);
-        REQUIRE(sched.dropped_newest(counter_ch, band) == 1);
+        saturated_scheduler counter{io::congestion::drop_newest};
+        REQUIRE(counter.sched.dropped_newest(counter.ch, counter.band) == 1);
 
-        stall_state st;
-        stall_channel ch{st};
-        plexus::log::null_logger sink;
-        stall_forwarder fwd{sink};
-        fwd.declare("t", topic_qos{.congestion = io::congestion::drop_newest, .priority = io::priority::normal});
-        fwd.declare("kick", topic_qos{.priority = io::priority::realtime});
-        REQUIRE(fwd.admission().attach_for_fanout(stall_forwarder::peer{ch, "node-a"}, "t"));
-        REQUIRE(fwd.admission().attach_for_fanout(stall_forwarder::peer{ch, "node-a"}, "kick"));
-        st.sends.clear();
-
-        st.reported = io::detail::k_low_water + 1;
-        for(std::size_t i = 0; i < io::detail::k_band_depth; ++i)
-            fwd.publisher().publish("t", as_bytes("f" + std::to_string(i)));
-        fwd.publisher().publish("t", as_bytes(std::string{"REFUSED"})); // refused, never admitted
-        REQUIRE(st.sends.empty());
-
-        st.reported = 0;
-        fwd.publisher().publish("kick", as_bytes(std::string{"KICK"})); // releases the stall and drains
+        stalled_destination d;
+        saturate_then_kick(d, io::congestion::drop_newest, "REFUSED"); // REFUSED is refused, never admitted
 
         std::vector<std::string> expected{"KICK"};
         for(std::size_t i = 0; i < io::detail::k_band_depth; ++i)
             expected.emplace_back("f" + std::to_string(i));
 
-        const auto bodies = data_bodies(st.sends);
+        const auto bodies = data_bodies(d.st.sends);
         REQUIRE(bodies == expected); // the original window survives, REFUSED never sent
     }
 }

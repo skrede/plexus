@@ -9,6 +9,8 @@
 #include "plexus/inproc/inproc_channel.h"
 #include "plexus/inproc/inproc_executor.h"
 
+#include "plexus/log/logger.h"
+
 #include "plexus/wire/frame.h"
 #include "plexus/wire/data_frame.h"
 #include "plexus/wire/topic_hash.h"
@@ -75,6 +77,36 @@ inline std::vector<std::string> data_bodies(const capture &cap)
     }
     return bodies;
 }
+
+struct ring_rig
+{
+    ring_rig()
+            : bus{}
+            , ex(bus)
+            , ch(ex)
+            , cap(ex)
+            , peer(make_peer(ch, cap, "node-a"))
+            , sink{}
+            , fwd{sink}
+    {
+    }
+
+    void latch_five()
+    {
+        fwd.declare("topic", topic_qos{.latch = true, .depth = 5});
+        for(int i = 0; i < 5; ++i)
+            fwd.publisher().publish("topic", as_bytes("v" + std::to_string(i)));
+        ex.drain();
+    }
+
+    inproc_bus<> bus;
+    inproc_executor<> ex;
+    inproc_channel<> ch;
+    capture cap;
+    forwarder::peer peer;
+    plexus::log::null_logger sink;
+    forwarder fwd;
+};
 
 }
 

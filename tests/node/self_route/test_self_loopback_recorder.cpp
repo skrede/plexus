@@ -4,18 +4,16 @@
 // The object lane records the EVENT always and the framed payload only when capture wants it — the
 // existing behavior, identical to the SHM object lane (verified, not "fixed").
 
+#include "test_self_loopback_common.h"
+#include "test_recorder_readback_common.h"
+
 #include "plexus/recorder.h"
 #include "plexus/publisher.h"
 #include "plexus/subscriber.h"
 
 #include "plexus/io/message_info.h"
 
-#include "plexus/io/recording/byte_sink.h"
-#include "plexus/io/recording/record_stream_reader.h"
-
 #include "plexus/wire/topic_hash.h"
-
-#include "test_self_loopback_common.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -26,33 +24,12 @@
 #include <algorithm>
 
 using plexus::io::message_info;
-using plexus::io::recording::record_category;
-using plexus::io::recording::decoded_record;
-using plexus::io::recording::recovery_result;
-using plexus::io::recording::stream_definitions;
-using plexus::io::recording::record_stream_reader;
 using plexus_test::sample;
 using plexus_test::fixture;
 using plexus_test::counting_codec;
+using namespace recorder_readback_fixture;
 
 namespace {
-
-class memory_sink final : public plexus::io::recording::byte_sink
-{
-public:
-    void write(std::span<const std::byte> bytes) override
-    {
-        m_bytes.insert(m_bytes.end(), bytes.begin(), bytes.end());
-    }
-
-    std::span<const std::byte> bytes() const noexcept
-    {
-        return m_bytes;
-    }
-
-private:
-    std::vector<std::byte> m_bytes;
-};
 
 bool payload_ends_with(std::span<const std::byte> framed, std::span<const std::byte> marker)
 {
@@ -61,41 +38,8 @@ bool payload_ends_with(std::span<const std::byte> framed, std::span<const std::b
     return std::equal(marker.begin(), marker.end(), framed.end() - marker.size());
 }
 
-}
-
-TEST_CASE("self_loopback_recorder: the bytes lane self-delivery is captured", "[node][loopback][recorder]")
+void require_self_samples_carry_tail(const std::vector<decoded_record> &records)
 {
-    fixture f;
-    memory_sink sink;
-
-    {
-        plexus::recorder_options ro;
-        ro.ring_bytes = 1u << 20;
-        auto rec      = f.node().record(sink, std::move(ro));
-
-        std::vector<std::vector<std::byte>> seen;
-        plexus::subscriber<> s{f.node(), "topic", [&](std::span<const std::byte> b) { seen.emplace_back(b.begin(), b.end()); }};
-        plexus::publisher<> p{f.node(), "topic"};
-        f.drive();
-
-        const std::array<std::byte, 4> mk{std::byte{0xA0}, std::byte{0x01}, std::byte{0xBE}, std::byte{0xEF}};
-        p.publish(mk);
-        f.drive(); // the published tap posts; the cooperative drain ships to the sink
-
-        REQUIRE(seen.size() == 1); // self-delivery happened (the tap rides the same path)
-        f.drive();
-        rec.flush();
-    }
-    f.drive(); // drain post-recorder-dtor: no posted closure touches a freed ring (asan is the gate)
-
-    record_stream_reader reader{sink.bytes()};
-    stream_definitions defs;
-    REQUIRE(reader.read_definitions(defs));
-
-    std::vector<decoded_record> records;
-    const recovery_result res = reader.recover(records);
-    REQUIRE(res.header_ok);
-
     std::size_t samples = 0;
     bool saw_topic      = false;
     for(const auto &r : records)
@@ -115,15 +59,41 @@ TEST_CASE("self_loopback_recorder: the bytes lane self-delivery is captured", "[
     REQUIRE(samples == 2);
 }
 
+}
+
+TEST_CASE("self_loopback_recorder: the bytes lane self-delivery is captured", "[node][loopback][recorder]")
+{
+    fixture f;
+    memory_sink sink;
+
+    {
+        auto rec = f.node().record(sink, megabyte_ring());
+
+        std::vector<std::vector<std::byte>> seen;
+        plexus::subscriber<> s{f.node(), "topic", [&](std::span<const std::byte> b) { seen.emplace_back(b.begin(), b.end()); }};
+        plexus::publisher<> p{f.node(), "topic"};
+        f.drive();
+
+        const std::array<std::byte, 4> mk{std::byte{0xA0}, std::byte{0x01}, std::byte{0xBE}, std::byte{0xEF}};
+        p.publish(mk);
+        f.drive(); // the published tap posts; the cooperative drain ships to the sink
+
+        REQUIRE(seen.size() == 1); // self-delivery happened (the tap rides the same path)
+        f.drive();
+        rec.flush();
+    }
+    f.drive(); // drain post-recorder-dtor: no posted closure touches a freed ring (asan is the gate)
+
+    require_self_samples_carry_tail(recovered_records(sink));
+}
+
 TEST_CASE("self_loopback_recorder: the typed lane self-delivery is recorded as an event", "[node][loopback][recorder]")
 {
     fixture f;
     memory_sink sink;
 
     {
-        plexus::recorder_options ro;
-        ro.ring_bytes = 1u << 20;
-        auto rec      = f.node().record(sink, std::move(ro));
+        auto rec = f.node().record(sink, megabyte_ring());
 
         std::vector<std::uint32_t> seen;
         plexus::subscriber<counting_codec> s{f.node(), "topic", [&](const sample &v) { seen.push_back(v.value); }};
@@ -147,17 +117,7 @@ TEST_CASE("self_loopback_recorder: the typed lane self-delivery is recorded as a
     // The object lane records the EVENT (a sample record for the self-delivered topic). Without
     // payload capture configured, the framed payload may be empty — the event is the proof the tap
     // observed the self object-delivery (identical to the SHM object lane).
-    record_stream_reader reader{sink.bytes()};
-    stream_definitions defs;
-    REQUIRE(reader.read_definitions(defs));
-
-    std::vector<decoded_record> records;
-    const recovery_result res = reader.recover(records);
-    REQUIRE(res.header_ok);
-
-    bool saw_topic = false;
-    for(const auto &r : records)
-        if(r.category == record_category::sample && r.topic_hash == plexus::wire::fqn_topic_hash("topic"))
-            saw_topic = true;
+    const std::vector<decoded_record> records = recovered_records(sink);
+    const bool saw_topic                      = saw_topic_sample(records);
     REQUIRE(saw_topic);
 }

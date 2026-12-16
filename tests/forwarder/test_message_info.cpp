@@ -2,18 +2,8 @@
 
 using namespace message_info_fixture;
 
-TEST_CASE("message_info: the existing 2-arg deliver hands up the topic and bytes", "[forwarder][message_info]")
+TEST_CASE_METHOD(attached_forwarder, "message_info: the existing 2-arg deliver hands up the topic and bytes", "[forwarder][message_info]")
 {
-    inproc_bus<> bus;
-    inproc_executor<> ex(bus);
-    inproc_channel<> ch(ex);
-    auto peer = make_peer(ch, "node-a");
-
-    plexus::log::null_logger sink;
-    forwarder fwd{sink};
-    REQUIRE(fwd.attach(peer, "alpha"));
-    ex.drain();
-
     const std::string body = "payload";
     plexus::wire::unidirectional_header uhdr{.source = plexus::wire::endpoint_source_type::publisher, .sequence = 7, .topic_hash = plexus::wire::fqn_topic_hash("alpha")};
     auto inner = plexus::wire::encode_unidirectional(uhdr, as_bytes(body));
@@ -31,18 +21,8 @@ TEST_CASE("message_info: the existing 2-arg deliver hands up the topic and bytes
     CHECK(got_bytes == body);
 }
 
-TEST_CASE("message_info: the metadata overload delivers a fully-populated info", "[forwarder][message_info]")
+TEST_CASE_METHOD(attached_forwarder, "message_info: the metadata overload delivers a fully-populated info", "[forwarder][message_info]")
 {
-    inproc_bus<> bus;
-    inproc_executor<> ex(bus);
-    inproc_channel<> ch(ex);
-    auto peer = make_peer(ch, "node-a");
-
-    plexus::log::null_logger sink;
-    forwarder fwd{sink};
-    REQUIRE(fwd.attach(peer, "alpha"));
-    ex.drain();
-
     const std::string body             = "payload";
     constexpr std::uint64_t k_sequence = 42;
     plexus::wire::unidirectional_header uhdr{.source = plexus::wire::endpoint_source_type::publisher, .sequence = k_sequence, .topic_hash = plexus::wire::fqn_topic_hash("alpha")};
@@ -79,18 +59,8 @@ TEST_CASE("message_info: the metadata overload delivers a fully-populated info",
     CHECK_FALSE(got.source_identity.has_value()); // flag clear → source identity absent
 }
 
-TEST_CASE("message_info: the metadata overload reconstructs source_identity from a flag-gated gid", "[forwarder][message_info][gid]")
+TEST_CASE_METHOD(attached_forwarder, "message_info: the metadata overload reconstructs source_identity from a flag-gated gid", "[forwarder][message_info][gid]")
 {
-    inproc_bus<> bus;
-    inproc_executor<> ex(bus);
-    inproc_channel<> ch(ex);
-    auto peer = make_peer(ch, "node-a");
-
-    plexus::log::null_logger sink;
-    forwarder fwd{sink};
-    REQUIRE(fwd.attach(peer, "alpha"));
-    ex.drain();
-
     const std::string body            = "payload";
     constexpr std::uint64_t k_counter = 0x2A; // the endpoint counter on the wire
     plexus::wire::unidirectional_header uhdr{.source = plexus::wire::endpoint_source_type::publisher, .sequence = 9, .topic_hash = plexus::wire::fqn_topic_hash("alpha")};

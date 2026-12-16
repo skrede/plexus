@@ -105,6 +105,32 @@ struct sink_policy : plexus::testing::inline_verbs<sink_executor &>
 
 static_assert(plexus::Policy<sink_policy>);
 
+using sink_forwarder = plexus::io::message_forwarder<sink_policy>;
+
+// The per-publish allocation count for a fan-out of N subscribers, after warm-up.
+std::size_t allocs_per_publish(const std::string &payload, std::int32_t subscribers)
+{
+    constexpr int K = 256;
+    sink_executor ex;
+    std::vector<std::unique_ptr<sink_channel>> chs;
+    plexus::log::null_logger log_sink;
+    sink_forwarder fwd{log_sink};
+    for(int i = 0; i < subscribers; ++i)
+    {
+        chs.emplace_back(std::make_unique<sink_channel>(ex));
+        REQUIRE(fwd.admission().attach_for_fanout(sink_forwarder::peer{*chs.back(), "node-" + std::to_string(i)}, "alpha"));
+    }
+    fwd.publisher().publish("alpha", as_bytes(payload)); // warm-up
+    plexus::testing::reset_alloc_count();
+    const auto before = plexus::testing::alloc_count();
+    for(int i = 0; i < K; ++i)
+        fwd.publisher().publish("alpha", as_bytes(payload));
+    const auto after = plexus::testing::alloc_count();
+    for(const auto &c : chs)
+        REQUIRE(c->sends() >= static_cast<std::size_t>(K)); // every publish fanned to each
+    return (after - before) / K;
+}
+
 }
 
 TEST_CASE("frame-once fan-out: the per-publish allocation does not scale with the subscriber count", "[forwarder]")
@@ -116,37 +142,11 @@ TEST_CASE("frame-once fan-out: the per-publish allocation does not scale with th
     // destinations it fans to. (The inproc bus's per-packet copy is the transport's
     // allocation and is audited separately.) The sink channel has no backpressure signal,
     // so the egress short-circuits to a direct owner-converting send — no band, no copy.
-    using sink_forwarder = plexus::io::message_forwarder<sink_policy>;
-
     const std::string payload = "steady-state-body";
-    constexpr int K           = 256;
-
-    // The per-publish allocation count for a fan-out of N subscribers, after warm-up.
-    const auto allocs_per_publish = [&](int subscribers)
-    {
-        sink_executor ex;
-        std::vector<std::unique_ptr<sink_channel>> chs;
-        plexus::log::null_logger log_sink;
-        sink_forwarder fwd{log_sink};
-        for(int i = 0; i < subscribers; ++i)
-        {
-            chs.emplace_back(std::make_unique<sink_channel>(ex));
-            REQUIRE(fwd.admission().attach_for_fanout(sink_forwarder::peer{*chs.back(), "node-" + std::to_string(i)}, "alpha"));
-        }
-        fwd.publisher().publish("alpha", as_bytes(payload)); // warm-up
-        plexus::testing::reset_alloc_count();
-        const auto before = plexus::testing::alloc_count();
-        for(int i = 0; i < K; ++i)
-            fwd.publisher().publish("alpha", as_bytes(payload));
-        const auto after = plexus::testing::alloc_count();
-        for(const auto &c : chs)
-            REQUIRE(c->sends() >= static_cast<std::size_t>(K)); // every publish fanned to each
-        return (after - before) / K;
-    };
 
     // frame-once-fan-to-N: the same per-publish alloc count whether fanning to 2 or to 8 —
     // the cost is the single shared frame owner, NOT one buffer per destination.
-    const auto two   = allocs_per_publish(2);
-    const auto eight = allocs_per_publish(8);
+    const auto two   = allocs_per_publish(payload, 2);
+    const auto eight = allocs_per_publish(payload, 8);
     REQUIRE(two == eight);
 }

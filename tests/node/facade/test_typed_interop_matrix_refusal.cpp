@@ -4,6 +4,40 @@
 
 using namespace typed_interop_fixture;
 
+namespace {
+
+struct other
+{
+    std::uint64_t a{};
+    std::uint64_t b{};
+};
+
+struct other_codec
+{
+    using value_type                          = other;
+    std::shared_ptr<std::atomic<int>> encodes = std::make_shared<std::atomic<int>>(0);
+    plexus::wire_bytes<> encode(const other &) const
+    {
+        ++*encodes;
+        auto owner = std::make_shared<std::vector<std::byte>>(4, std::byte{0});
+        const std::span<const std::byte> view{owner->data(), owner->size()};
+        return plexus::wire_bytes<>{view, std::move(owner)};
+    }
+    plexus::expected<void, std::error_code> decode(std::span<const std::byte>, other &) const
+    {
+        return {};
+    }
+    // The SAME tag the sample codec declares — a deliberate misconfiguration.
+    plexus::type_identity type_info() const
+    {
+        return {0xABCD1234u, "other"};
+    }
+};
+
+static_assert(plexus::typed_codec<other_codec>);
+
+}
+
 TEST_CASE("typed interop: a declared type mismatch is refused, no delivery, session stays up", "[node][typed][interop]")
 {
     net n;
@@ -29,19 +63,9 @@ TEST_CASE("typed interop: a declared type mismatch is refused, no delivery, sess
     REQUIRE(plexus::testing::inspect(n.a).engine().sessions().directory().is_connected(n.id_b)); // the session is not torn down
 }
 
-TEST_CASE("typed interop: a typed inproc publisher to a bytes subscriber takes the byte path", "[node][typed][interop]")
+TEST_CASE_METHOD(subscriber_dials_net, "typed interop: a typed inproc publisher to a bytes subscriber takes the byte path", "[node][typed][interop]")
 {
-    inproc_bus<> bus;
-    inproc_executor<> ex{bus};
-    inproc_transport<> ta{ex, bus};
-    inproc_transport<> tb{ex, bus};
-    static_discovery disc{{}};
-    inproc_node pub_node{ex, disc, make_id(0x0A), ta, make_opts(/*eager=*/false)};
-    inproc_node sub_node{ex, disc, make_id(0x0B), tb, make_opts(/*eager=*/true)};
-    sub_node.listen({"inproc", "host-b:6000"});
-    pub_node.listen({"inproc", "host-a:5000"});
-    ex.drain();
-    REQUIRE(plexus::testing::inspect(sub_node).engine().sessions().directory().is_connected(pub_node.id()));
+    connect();
 
     std::vector<std::vector<std::byte>> got;
     bytes_subscriber s{sub_node, "topic", [&](std::span<const std::byte> b) { got.emplace_back(b.begin(), b.end()); }};
@@ -92,34 +116,6 @@ TEST_CASE("typed interop: a tag-equal carrier of a different C++ type is a count
     // process-tier object carrier therefore tag-matches but its native_key (a per-T
     // address witness) does NOT. The node demux counts the mismatch and warn-drops it —
     // never a reinterpret_cast, never the typed callback, never UB.
-    struct other
-    {
-        std::uint64_t a{};
-        std::uint64_t b{};
-    };
-    struct other_codec
-    {
-        using value_type                          = other;
-        std::shared_ptr<std::atomic<int>> encodes = std::make_shared<std::atomic<int>>(0);
-        plexus::wire_bytes<> encode(const other &) const
-        {
-            ++*encodes;
-            auto owner = std::make_shared<std::vector<std::byte>>(4, std::byte{0});
-            const std::span<const std::byte> view{owner->data(), owner->size()};
-            return plexus::wire_bytes<>{view, std::move(owner)};
-        }
-        plexus::expected<void, std::error_code> decode(std::span<const std::byte>, other &) const
-        {
-            return {};
-        }
-        // The SAME tag the sample codec declares — a deliberate misconfiguration.
-        plexus::type_identity type_info() const
-        {
-            return {0xABCD1234u, "other"};
-        }
-    };
-    static_assert(plexus::typed_codec<other_codec>);
-
     net n;
     n.connect();
 

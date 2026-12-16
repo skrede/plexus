@@ -4,23 +4,44 @@
 
 using namespace typed_interop_fixture;
 
-TEST_CASE("typed interop: a typed publisher reaches a bytes subscriber with the codec's "
-          "encoding",
-          "[node][typed][interop]")
+namespace {
+
+void garbage_escapes_on_opt_in()
 {
-    // A is the publisher node (eager so its demand-less role still dials), B the bytes
-    // subscriber — flip the eager flag so the bytes subscriber's node is the single dialer.
-    inproc_bus<> bus;
-    inproc_executor<> ex{bus};
-    inproc_transport<> ta{ex, bus};
-    inproc_transport<> tb{ex, bus};
-    static_discovery disc{{}};
-    inproc_node pub_node{ex, disc, make_id(0x0A), ta, make_opts(/*eager=*/false)};
-    inproc_node sub_node{ex, disc, make_id(0x0B), tb, make_opts(/*eager=*/true)};
-    sub_node.listen({"inproc", "host-b:6000"});
-    pub_node.listen({"inproc", "host-a:5000"});
-    ex.drain();
-    REQUIRE(plexus::testing::inspect(sub_node).engine().sessions().directory().is_connected(pub_node.id()));
+    net n;
+    n.connect();
+
+    std::vector<sample> got;
+    std::vector<std::size_t> raw_sizes;
+    std::vector<std::error_code> ecs;
+    plexus::typed_subscriber_options opts;
+    opts.on_decode_failure = [&](std::span<const std::byte> raw, std::error_code ec)
+    {
+        raw_sizes.push_back(raw.size());
+        ecs.push_back(ec);
+    };
+    typed_subscriber s{n.a, "topic", opts, [&](const sample &v) { got.push_back(v); }};
+    bytes_publisher p{n.b, "topic"};
+    n.drive();
+
+    p.publish(as_bytes(std::vector<std::byte>(9, std::byte{0xAB})));
+    n.drive();
+
+    REQUIRE(got.empty());
+    REQUIRE(s.decode_failed() == 1);
+    REQUIRE(raw_sizes.size() == 1);
+    REQUIRE(raw_sizes.front() == 9);
+    REQUIRE(ecs.front() == std::make_error_code(std::errc::invalid_argument));
+}
+
+}
+
+TEST_CASE_METHOD(subscriber_dials_net,
+                 "typed interop: a typed publisher reaches a bytes subscriber with the codec's "
+                 "encoding",
+                 "[node][typed][interop]")
+{
+    connect();
 
     std::vector<std::vector<std::byte>> got;
     bytes_subscriber s{sub_node, "topic", [&](std::span<const std::byte> b) { got.emplace_back(b.begin(), b.end()); }};
@@ -79,30 +100,7 @@ TEST_CASE("typed interop: garbage from a bytes producer drops+counts by default,
 
     SECTION("opt-in escape: the raw bytes + errc surface")
     {
-        net n;
-        n.connect();
-
-        std::vector<sample> got;
-        std::vector<std::size_t> raw_sizes;
-        std::vector<std::error_code> ecs;
-        plexus::typed_subscriber_options opts;
-        opts.on_decode_failure = [&](std::span<const std::byte> raw, std::error_code ec)
-        {
-            raw_sizes.push_back(raw.size());
-            ecs.push_back(ec);
-        };
-        typed_subscriber s{n.a, "topic", opts, [&](const sample &v) { got.push_back(v); }};
-        bytes_publisher p{n.b, "topic"};
-        n.drive();
-
-        p.publish(as_bytes(std::vector<std::byte>(9, std::byte{0xAB})));
-        n.drive();
-
-        REQUIRE(got.empty());
-        REQUIRE(s.decode_failed() == 1);
-        REQUIRE(raw_sizes.size() == 1);
-        REQUIRE(raw_sizes.front() == 9);
-        REQUIRE(ecs.front() == std::make_error_code(std::errc::invalid_argument));
+        garbage_escapes_on_opt_in();
     }
 }
 

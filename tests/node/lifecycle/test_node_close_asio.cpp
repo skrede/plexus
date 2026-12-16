@@ -64,23 +64,44 @@ void poll_for(::asio::io_context &io, std::chrono::milliseconds span, plexus::pu
     }
 }
 
+// A owns its node through a unique_ptr so the test can destroy it inside its own on_closed.
+struct tcp_pair
+{
+    tcp_pair()
+            : io{}
+            , disc_a{{}}
+            , disc_b{{}}
+            , ta{io}
+            , tb{io}
+            , a{std::make_unique<tcp_node>(io, disc_a, make_id(0x0A), ta, tcp_opts())}
+            , b{io, disc_b, make_id(0x0B), tb, tcp_opts()}
+    {
+    }
+
+    plexus::node_id connect_b_to_a()
+    {
+        a->listen({"tcp", "127.0.0.1:0"});
+        const endpoint ep_a{"tcp", "127.0.0.1:" + std::to_string(ta.port())};
+        const plexus::node_id slot = plexus::io::endpoint_id(ep_a);
+        b.dial(ep_a);
+        REQUIRE(plexus::testing::pump_until(io, [&] { return plexus::testing::inspect(b).engine().sessions().directory().is_connected(slot) && sessions_of(*a) == 1; }));
+        return slot;
+    }
+
+    ::asio::io_context io;
+    plexus::discovery::static_discovery disc_a;
+    plexus::discovery::static_discovery disc_b;
+    plexus::asio::asio_transport ta;
+    plexus::asio::asio_transport tb;
+    std::unique_ptr<tcp_node> a;
+    tcp_node b;
+};
+
 }
 
-TEST_CASE("node_close a TCP node destroyed inside its on_closed while its peer keeps running is ASan-clean", "[node][node_close]")
+TEST_CASE_METHOD(tcp_pair, "node_close a TCP node destroyed inside its on_closed while its peer keeps running is ASan-clean", "[node][node_close]")
 {
-    ::asio::io_context io;
-    plexus::discovery::static_discovery disc_a{{}};
-    plexus::discovery::static_discovery disc_b{{}};
-    plexus::asio::asio_transport ta{io};
-    plexus::asio::asio_transport tb{io};
-    auto a = std::make_unique<tcp_node>(io, disc_a, make_id(0x0A), ta, tcp_opts());
-    tcp_node b{io, disc_b, make_id(0x0B), tb, tcp_opts()};
-
-    a->listen({"tcp", "127.0.0.1:0"});
-    const endpoint ep_a{"tcp", "127.0.0.1:" + std::to_string(ta.port())};
-    const plexus::node_id slot = plexus::io::endpoint_id(ep_a);
-    b.dial(ep_a);
-    REQUIRE(plexus::testing::pump_until(io, [&] { return plexus::testing::inspect(b).engine().sessions().directory().is_connected(slot) && sessions_of(*a) == 1; }));
+    const plexus::node_id slot = connect_b_to_a();
 
     std::int32_t delivered = 0;
     std::int32_t completed = 0;

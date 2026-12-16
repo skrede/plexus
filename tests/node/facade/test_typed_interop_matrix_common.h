@@ -159,6 +159,28 @@ struct net
     }
 };
 
+// A is the publisher node (eager so its demand-less role still dials), B the bytes
+// subscriber — flip the eager flag so the bytes subscriber's node is the single dialer.
+struct subscriber_dials_net
+{
+    inproc_bus<> bus;
+    inproc_executor<> ex{bus};
+    inproc_transport<> ta{ex, bus};
+    inproc_transport<> tb{ex, bus};
+    static_discovery disc{{}};
+
+    inproc_node pub_node{ex, disc, make_id(0x0A), ta, make_opts(/*eager=*/false)};
+    inproc_node sub_node{ex, disc, make_id(0x0B), tb, make_opts(/*eager=*/true)};
+
+    void connect()
+    {
+        sub_node.listen({"inproc", "host-b:6000"});
+        pub_node.listen({"inproc", "host-a:5000"});
+        ex.drain();
+        REQUIRE(plexus::testing::inspect(sub_node).engine().sessions().directory().is_connected(pub_node.id()));
+    }
+};
+
 }
 
 #endif

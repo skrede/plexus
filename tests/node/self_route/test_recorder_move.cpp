@@ -3,6 +3,9 @@
 // by-value executor_type, the one shape in which a closure aliasing the source's executor reads freed memory once the
 // source is destroyed; every in-tree Policy's executor_type is a reference (ASan is the gate).
 
+#include "test_self_loopback_common.h"
+#include "test_recorder_readback_common.h"
+
 #include "plexus/node_id.h"
 #include "plexus/recorder.h"
 #include "plexus/publisher.h"
@@ -11,14 +14,7 @@
 #include "plexus/io/observer.h"
 #include "plexus/io/capture_policy.h"
 
-#include "plexus/io/recording/byte_sink.h"
-#include "plexus/io/recording/record_stream_reader.h"
-
-#include "plexus/wire/topic_hash.h"
-
 #include "plexus/detail/compat.h"
-
-#include "test_self_loopback_common.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -31,32 +27,8 @@
 #include <utility>
 #include <optional>
 
-using plexus::io::recording::record_category;
-using plexus::io::recording::decoded_record;
-using plexus::io::recording::recovery_result;
-using plexus::io::recording::stream_definitions;
-using plexus::io::recording::record_stream_reader;
 using plexus_test::fixture;
-
-namespace {
-
-class memory_sink final : public plexus::io::recording::byte_sink
-{
-public:
-    void write(std::span<const std::byte> bytes) override
-    {
-        m_bytes.insert(m_bytes.end(), bytes.begin(), bytes.end());
-    }
-    std::span<const std::byte> bytes() const noexcept
-    {
-        return m_bytes;
-    }
-
-private:
-    std::vector<std::byte> m_bytes;
-};
-
-}
+using namespace recorder_readback_fixture;
 
 TEST_CASE("recorder_move: a recorder relocated by a vector reallocation still drains", "[node][recorder]")
 {
@@ -69,9 +41,7 @@ TEST_CASE("recorder_move: a recorder relocated by a vector reallocation still dr
         std::vector<rec_t> recs;
         recs.reserve(1);
 
-        plexus::recorder_options ro;
-        ro.ring_bytes = 1u << 20;
-        recs.push_back(f.node().record(sink, std::move(ro)));
+        recs.push_back(f.node().record(sink, megabyte_ring()));
 
         std::vector<std::vector<std::byte>> seen;
         plexus::subscriber<> s{f.node(), "topic", [&](std::span<const std::byte> b) { seen.emplace_back(b.begin(), b.end()); }};
@@ -80,9 +50,7 @@ TEST_CASE("recorder_move: a recorder relocated by a vector reallocation still dr
 
         // A second recorder crosses the capacity-1 boundary: element 0 is move-constructed into the
         // grown buffer and its old storage destroyed. The surviving handle must still drain.
-        plexus::recorder_options ro2;
-        ro2.ring_bytes = 1u << 20;
-        recs.push_back(f.node().record(filler_sink, std::move(ro2)));
+        recs.push_back(f.node().record(filler_sink, megabyte_ring()));
         f.drive();
 
         const std::array<std::byte, 4> mk{std::byte{0xA0}, std::byte{0x01}, std::byte{0xBE}, std::byte{0xEF}};
@@ -95,18 +63,8 @@ TEST_CASE("recorder_move: a recorder relocated by a vector reallocation still dr
     }
     f.drive();
 
-    record_stream_reader reader{sink.bytes()};
-    stream_definitions defs;
-    REQUIRE(reader.read_definitions(defs));
-
-    std::vector<decoded_record> records;
-    const recovery_result res = reader.recover(records);
-    REQUIRE(res.header_ok);
-
-    bool saw_topic = false;
-    for(const auto &r : records)
-        if(r.category == record_category::sample && r.topic_hash == plexus::wire::fqn_topic_hash("topic"))
-            saw_topic = true;
+    const std::vector<decoded_record> records = recovered_records(sink);
+    const bool saw_topic                      = saw_topic_sample(records);
     REQUIRE(saw_topic);
 }
 

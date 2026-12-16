@@ -102,36 +102,49 @@ struct manual_link
     }
 };
 
+// A provider that receives the request and is dispatched, but NEVER replies
+// (it drops the reply on the floor) — the genuine hang-forever state the
+// timeout resolves. Serving a no-op handler is faithful: an UNSERVED fqn
+// would instead bounce back a no_handler response and resolve the call early.
+void serve_without_replying(manual_link &link)
+{
+    link.provider.serve("svc", [](std::span<const std::byte>, manual_forwarder::reply_fn &) {});
 }
 
+struct timeout_reply
+{
+    void operator()(rpc_status s, std::span<const std::byte> ret) const
+    {
+        ++fired;
+        got      = s;
+        ret_size = ret.size();
+    }
+
+    int &fired;
+    rpc_status &got;
+    std::size_t &ret_size;
+};
+
+}
+
+// Deterministic by construction: advance the manual clock PAST the deadline with
+// the provider serving nothing, then drain — the per-call timer fires exactly one
+// on_response(timeout, {}) and the outstanding entry is gone (a second drain
+// produces no further callback). Looped so a flake surfaces as a count mismatch.
 TEST_CASE("a call whose provider never replies fires exactly one timeout once the deadline passes", "[procedure][timeout]")
 {
-    // Deterministic by construction: advance the manual clock PAST the deadline with
-    // the provider serving nothing, then drain — the per-call timer fires exactly one
-    // on_response(timeout, {}) and the outstanding entry is gone (a second drain
-    // produces no further callback). Looped so a flake surfaces as a count mismatch.
     for(int iter = 0; iter < 100; ++iter)
     {
         manual_clock::reset();
         const auto deadline = std::chrono::milliseconds(50);
         manual_link link(deadline);
 
-        // A provider that receives the request and is dispatched, but NEVER replies
-        // (it drops the reply on the floor) — the genuine hang-forever state the
-        // timeout resolves. Serving a no-op handler is faithful: an UNSERVED fqn
-        // would instead bounce back a no_handler response and resolve the call early.
-        link.provider.serve("svc", [](std::span<const std::byte>, manual_forwarder::reply_fn &) {});
+        serve_without_replying(link);
 
         int fired            = 0;
         rpc_status got       = rpc_status::error;
         std::size_t ret_size = 999;
-        link.caller.call(link.caller_peer, "svc", {},
-                         [&](rpc_status s, std::span<const std::byte> ret)
-                         {
-                             ++fired;
-                             got      = s;
-                             ret_size = ret.size();
-                         });
+        link.caller.call(link.caller_peer, "svc", {}, timeout_reply{fired, got, ret_size});
 
         // Before the deadline: draining delivers the request to a provider that
         // serves nothing, but the caller's timer has NOT expired — no callback yet.

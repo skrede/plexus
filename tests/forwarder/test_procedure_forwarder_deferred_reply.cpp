@@ -21,19 +21,6 @@ node_id id_of(std::uint8_t base)
     return id;
 }
 
-std::vector<std::byte> request_inner(std::string_view fqn, std::uint64_t corr_id, std::string_view param)
-{
-    plexus::wire::bidirectional_header hdr{.source         = plexus::wire::endpoint_source_type::caller,
-                                           .sequence       = 0,
-                                           .topic_hash     = plexus::wire::fqn_topic_hash(fqn),
-                                           .type_hash_1    = 0,
-                                           .type_hash_2    = 0,
-                                           .correlation_id = corr_id};
-    std::vector<std::byte> out;
-    plexus::wire::encode_rpc_request_into(out, hdr, as_bytes(std::string{param}));
-    return out;
-}
-
 std::uint64_t reply_correlation(std::span<const std::byte> forwarded_frame)
 {
     const auto inner = forwarded_frame.subspan(plexus::wire::header_size);
@@ -41,21 +28,35 @@ std::uint64_t reply_correlation(std::span<const std::byte> forwarded_frame)
     return decoded ? decoded->header.correlation_id : 0;
 }
 
+struct relay_rig
+{
+    relay_rig()
+            : bus{}
+            , ex{bus}
+            , sink{}
+            , relay{ex, k_long_deadline, sink}
+            , arrival_tx{ex}
+            , arrival_cap{ex}
+            , arrival(make_peer(arrival_tx, arrival_cap, "upstream"))
+    {
+    }
+
+    inproc_bus<> bus;
+    inproc_executor<> ex;
+    plexus::log::null_logger sink;
+    procedure_forwarder relay;
+    inproc_channel<> arrival_tx;
+    capture arrival_cap;
+    procedure_forwarder::peer arrival;
+};
+
 }
 
-TEST_CASE("procedure_forwarder deferred reply: two interleaved forwarded requests each route back to their "
-          "own requester",
-          "[procedure][forward][deferred]")
+TEST_CASE_METHOD(relay_rig,
+                 "procedure_forwarder deferred reply: two interleaved forwarded requests each route back to their "
+                 "own requester",
+                 "[procedure][forward][deferred]")
 {
-    inproc_bus<> bus;
-    inproc_executor<> ex{bus};
-    plexus::log::null_logger sink;
-    procedure_forwarder relay{ex, k_long_deadline, sink};
-
-    inproc_channel<> arrival_tx{ex};
-    capture arrival_cap{ex};
-    procedure_forwarder::peer arrival = make_peer(arrival_tx, arrival_cap, "upstream");
-
     // The engine seam a forwarded reply leaves through: record (destination, frame) per emission.
     std::vector<std::pair<node_id, std::vector<std::byte>>> forwarded;
     relay.on_forward_rpc(
@@ -72,8 +73,8 @@ TEST_CASE("procedure_forwarder deferred reply: two interleaved forwarded request
     const node_id origin_a = id_of(0xA0);
     const node_id origin_b = id_of(0xB0);
 
-    relay.deliver_request(arrival, request_inner("svc", 100, "a"), /*session_id=*/0, &origin_a);
-    relay.deliver_request(arrival, request_inner("svc", 200, "b"), /*session_id=*/0, &origin_b);
+    relay.deliver_request(arrival, make_request_inner("svc", 100, "a"), /*session_id=*/0, &origin_a);
+    relay.deliver_request(arrival, make_request_inner("svc", 200, "b"), /*session_id=*/0, &origin_b);
     REQUIRE(deferred.size() == 2u);
 
     deferred[0](rpc_status::success, {}); // answer request A
