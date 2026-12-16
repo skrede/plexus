@@ -59,8 +59,7 @@ public:
     }
 
 private:
-    // Declared in the order the proofs built them inline, so the ring goes first and the names are removed before the
-    // regions unmap.
+    // Declared so that teardown destroys the ring first and removes the names before the regions unmap.
     native::posix_shm_region_broker m_broker;
     native::region_handle m_control;
     native::region_handle m_slab;

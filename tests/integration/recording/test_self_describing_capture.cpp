@@ -12,8 +12,7 @@ using namespace self_describing_fixture;
 
 namespace {
 
-// Every non-empty telemetry sample carries the REAL producer type_id (not the old hard-coded 0/false). Returns whether
-// any such sample was recovered.
+// Every non-empty telemetry sample carries the REAL producer type_id. Returns whether any such sample was recovered.
 bool require_typed_samples(const std::vector<plexus::io::recording::decoded_record> &records, std::uint64_t telemetry_hash)
 {
     bool saw_typed_sample = false;

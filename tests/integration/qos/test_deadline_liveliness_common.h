@@ -60,7 +60,7 @@ using plexus::testing::graph_change_fixture::manual_policy;
 using transport_t = inproc_transport<manual_clock>;
 using engine      = plexus::io::routing_engine<manual_policy, transport_t, manual_clock>;
 
-// Periods pinned above the tick granularity so an advance crosses a tick expiry (M1).
+// Periods pinned above the tick granularity so an advance crosses a tick expiry.
 constexpr auto k_period = k_tick_granularity * 3; // 300ms deadline
 constexpr auto k_lease  = k_tick_granularity * 8; // 800ms lease
 static_assert(k_period >= k_tick_granularity, "a deadline period below the tick granularity never crosses a tick");
