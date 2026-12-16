@@ -114,7 +114,7 @@ struct large_link
 // FRAGMENTED rather than rejected with message_too_large. DTLS app data is best-effort
 // (no retransmit), so full 16 MB delivery over loopback is bounded by the host kernel
 // buffers (rmem_max ~4 MiB) — the same envelope the recorded 1/4 MB best-effort case
-// documents. This cell proves: (1) the send-cap is lifted (an 8 MiB send fragments, no
+// documents. This cell proves: (1) the send-cap is lifted (a 16 MiB send fragments, no
 // message_too_large), and (2) a 3 MiB best-effort message — comfortably above the old
 // 4 MiB-class fragmentation cap's per-record budget and under the kernel-buffer ceiling
 // — reassembles byte-equal over a live DTLS session. Looped in-body; re-run >=2.
