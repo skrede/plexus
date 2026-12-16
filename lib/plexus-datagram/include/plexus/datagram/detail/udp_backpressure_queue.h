@@ -47,10 +47,12 @@ public:
     {
         return m_queue.empty();
     }
+
     std::size_t size() const noexcept
     {
         return m_queue.size();
     }
+
     std::size_t queued_bytes() const noexcept
     {
         return m_bytes;
@@ -66,10 +68,12 @@ public:
     {
         return std::span<const std::byte>{m_queue.front().bytes};
     }
+
     bool front_fragmented() const noexcept
     {
         return m_queue.front().fragmented;
     }
+
     void pop_front()
     {
         m_bytes -= m_queue.front().bytes.size();

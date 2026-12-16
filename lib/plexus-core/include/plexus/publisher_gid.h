@@ -30,6 +30,7 @@ struct publisher_gid
     {
         return m_node_id;
     }
+
     std::uint64_t endpoint_counter() const noexcept
     {
         return m_endpoint_counter;

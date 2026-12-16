@@ -31,10 +31,12 @@ public:
     {
         return m_ok;
     }
+
     std::size_t consumed() const noexcept
     {
         return m_offset;
     }
+
     std::size_t remaining() const noexcept
     {
         return m_data.size() - m_offset;

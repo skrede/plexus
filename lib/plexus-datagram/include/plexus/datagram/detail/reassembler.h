@@ -101,6 +101,7 @@ public:
     {
         return m_table.size();
     }
+
     std::size_t held_bytes() const noexcept
     {
         return m_held;

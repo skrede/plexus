@@ -40,9 +40,11 @@ public:
     void listen(const endpoint &)
     {
     }
+
     void dial(const endpoint &)
     {
     }
+
     void close()
     {
     }
@@ -51,14 +53,17 @@ public:
     {
         m_on_accepted_cb = std::move(cb);
     }
+
     void on_dialed(plexus::detail::move_only_function<void(std::unique_ptr<channel_type>, const endpoint &)> cb)
     {
         m_on_dialed_cb = std::move(cb);
     }
+
     void on_dial_failed(plexus::detail::move_only_function<void(const endpoint &, io_error)> cb)
     {
         m_on_dial_failed_cb = std::move(cb);
     }
+
     void on_error(plexus::detail::move_only_function<void(io_error)> cb)
     {
         m_on_error_cb = std::move(cb);

@@ -75,19 +75,23 @@ public:
     {
         m_on_object_cb = std::move(cb);
     }
+
     void on_data(plexus::detail::move_only_function<void(std::span<const std::byte>)> cb)
     {
         m_on_data_cb = std::move(cb);
     }
+
     void on_closed(plexus::detail::move_only_function<void()> cb)
     {
         m_close_notification.install(std::move(cb));
         notify_closed();
     }
+
     void on_error(plexus::detail::move_only_function<void(io_error)> cb)
     {
         m_on_error_cb = std::move(cb);
     }
+
     void on_protocol_close(plexus::detail::move_only_function<void(wire::close_cause)> cb)
     {
         m_on_protocol_close_cb = std::move(cb);

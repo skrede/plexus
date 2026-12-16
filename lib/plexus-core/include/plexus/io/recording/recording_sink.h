@@ -81,18 +81,22 @@ public:
     {
         m_recorder.record_drop(e);
     }
+
     void on_qos_change(const qos_change_event &e) override
     {
         m_recorder.record_qos_change(e);
     }
+
     void on_participant(const participant_event &e) override
     {
         m_recorder.record_participant(e);
     }
+
     void on_endpoint(std::string_view fqn, const endpoint_event &e) override
     {
         m_recorder.record_endpoint(fqn, e);
     }
+
     void on_security(const security_event &e) override
     {
         m_recorder.record_security(e);

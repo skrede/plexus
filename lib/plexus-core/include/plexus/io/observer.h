@@ -32,32 +32,41 @@ public:
     virtual void on_peer_connected(const node_id &, std::string_view, peer_kind)
     {
     }
+
     virtual void on_peer_disconnected(const node_id &, std::string_view, peer_kind)
     {
     }
+
     // The engine reports a disconnect only through this entry, so an observer overriding either form sees it once.
     virtual void on_peer_disconnected_with_cause(const node_id &id, std::string_view node_name, peer_kind kind, disconnect_cause)
     {
         on_peer_disconnected(id, node_name, kind);
     }
+
     virtual void on_peer_reconnected(const node_id &, std::string_view, peer_kind)
     {
     }
+
     virtual void on_peer_dead(const node_id &, std::string_view, peer_kind)
     {
     }
+
     virtual void on_peer_ready(const node_id &, std::string_view, peer_kind)
     {
     }
+
     virtual void on_peer_rejected(const node_id &, std::string_view, handshake_outcome)
     {
     }
+
     virtual void on_peer_liveliness(const peer_liveliness_event &)
     {
     }
+
     virtual void on_drop(const io::detail::drop_event &)
     {
     }
+
     virtual void on_security(const security_event &)
     {
     }
@@ -65,18 +74,23 @@ public:
     virtual void on_message_published(std::string_view, const message_view &)
     {
     }
+
     virtual void on_message_delivered(std::string_view, const message_info &, const message_view &)
     {
     }
+
     virtual void on_rpc_call(std::string_view, const rpc_view &)
     {
     }
+
     virtual void on_rpc_serve(std::string_view, const rpc_view &)
     {
     }
+
     virtual void on_rpc_reply(std::string_view, const rpc_reply_view &)
     {
     }
+
     virtual void on_qos_change(const qos_change_event &)
     {
     }
@@ -84,6 +98,7 @@ public:
     virtual void on_participant(const participant_event &)
     {
     }
+
     virtual void on_endpoint(std::string_view, const endpoint_event &)
     {
     }

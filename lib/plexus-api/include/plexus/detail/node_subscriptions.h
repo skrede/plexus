@@ -34,8 +34,10 @@ public:
         {
             ++owner.m_dispatch_depth;
         }
+
         dispatch_guard(const dispatch_guard &)            = delete;
         dispatch_guard &operator=(const dispatch_guard &) = delete;
+
         ~dispatch_guard()
         {
             if(--owner.m_dispatch_depth != 0)

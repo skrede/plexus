@@ -37,38 +37,47 @@ public:
     {
         m_c.send(bytes);
     }
+
     void close() override
     {
         m_c.close();
     }
+
     endpoint remote_endpoint() const override
     {
         return m_c.remote_endpoint();
     }
+
     void on_data(plexus::detail::move_only_function<void(std::span<const std::byte>)> cb) override
     {
         m_c.on_data(std::move(cb));
     }
+
     void on_closed(plexus::detail::move_only_function<void()> cb) override
     {
         m_c.on_closed(std::move(cb));
     }
+
     void on_error(plexus::detail::move_only_function<void(io_error)> cb) override
     {
         m_c.on_error(std::move(cb));
     }
+
     void on_protocol_close(plexus::detail::move_only_function<void(wire::close_cause)> cb) override
     {
         m_c.on_protocol_close(std::move(cb));
     }
+
     std::size_t backpressured() const override
     {
         return 0;
     }
+
     std::uint64_t scheduler_key() const override
     {
         return reinterpret_cast<std::uint64_t>(&m_c);
     }
+
     std::size_t max_frame_bytes() const override
     {
         return detail::channel_frame_ceiling(m_c);

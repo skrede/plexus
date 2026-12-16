@@ -21,6 +21,7 @@ public:
             , m_offset(0)
     {
     }
+
     explicit writer(std::vector<std::byte> &out) noexcept
             : m_region(out)
             , m_offset(0)

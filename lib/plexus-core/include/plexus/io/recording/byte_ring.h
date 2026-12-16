@@ -91,6 +91,7 @@ public:
     {
         return m_head.load(std::memory_order_acquire);
     }
+
     std::uint64_t tail() const noexcept
     {
         return m_tail.load(std::memory_order_acquire);

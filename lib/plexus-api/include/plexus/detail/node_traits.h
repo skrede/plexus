@@ -25,6 +25,7 @@ constexpr bool pack_has_intra_node = (std::is_same_v<Transports, io::intra_node_
 struct no_mux_glue
 {
     no_mux_glue() = default;
+
     template<typename... Ignored>
     explicit no_mux_glue(Ignored &&...) noexcept
     {

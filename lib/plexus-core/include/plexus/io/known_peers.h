@@ -59,6 +59,7 @@ public:
     {
         return m_storage.note_reported(id, cand, seq, now, opts);
     }
+
     bool remove_transitive(const node_id &id, const node_id &via)
     {
         return m_storage.remove_transitive(id, via);
@@ -97,6 +98,7 @@ public:
     {
         m_storage.for_each_origin_via(via, std::move(fn));
     }
+
     std::span<const route_candidate> candidates(const node_id &id) const
     {
         return m_storage.candidates(id);

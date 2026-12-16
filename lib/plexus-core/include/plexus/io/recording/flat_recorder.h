@@ -69,18 +69,22 @@ public:
     {
         admit(m_writer.drop(m_clock(), e));
     }
+
     void record_qos_change(const qos_change_event &e)
     {
         admit(m_writer.qos_change(m_clock(), e));
     }
+
     void record_participant(const participant_event &e)
     {
         admit(m_writer.participant(m_clock(), e));
     }
+
     void record_endpoint(std::string_view fqn, const endpoint_event &e)
     {
         admit(m_writer.endpoint(m_clock(), fqn, e));
     }
+
     void record_security(const security_event &e)
     {
         admit(m_writer.security(m_clock(), e));

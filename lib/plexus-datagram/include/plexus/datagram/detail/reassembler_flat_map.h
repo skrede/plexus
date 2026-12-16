@@ -38,6 +38,7 @@ public:
     {
         return m_entries.begin();
     }
+
     iterator end() noexcept
     {
         return m_entries.end();

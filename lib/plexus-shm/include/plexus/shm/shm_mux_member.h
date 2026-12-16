@@ -76,14 +76,17 @@ public:
     {
         m_on_accepted = std::move(cb);
     }
+
     void on_dialed(plexus::detail::move_only_function<void(std::unique_ptr<channel_type>, const io::endpoint &)> cb)
     {
         m_on_dialed = std::move(cb);
     }
+
     void on_dial_failed(plexus::detail::move_only_function<void(const io::endpoint &, io::io_error)> cb)
     {
         m_on_dial_failed = std::move(cb);
     }
+
     void on_error(plexus::detail::move_only_function<void(io::io_error)> cb)
     {
         m_on_error = std::move(cb);
@@ -216,6 +219,7 @@ public:
     {
         m_upgrade_policy = policy;
     }
+
     upgrade_policy_fn upgrade_policy() const noexcept
     {
         return m_upgrade_policy;

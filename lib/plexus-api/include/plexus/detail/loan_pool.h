@@ -55,6 +55,7 @@ public:
     {
         return m_slot != nullptr;
     }
+
     explicit operator bool() const noexcept
     {
         return valid();
@@ -64,6 +65,7 @@ public:
     {
         return *object_ptr();
     }
+
     T *operator->() const noexcept
     {
         return object_ptr();

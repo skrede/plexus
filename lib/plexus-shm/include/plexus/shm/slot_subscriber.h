@@ -126,6 +126,7 @@ public:
     {
         return m_registered;
     }
+
     std::uint64_t cursor() const noexcept
     {
         return m_cursor;

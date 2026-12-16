@@ -116,6 +116,7 @@ public:
             return;
         detail::publish_loan(*this, std::move(held));
     }
+
     void publish(const value_type &value)
     {
         if(!detail::live_or_trip(m_seam, "publish"))
