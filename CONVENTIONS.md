@@ -316,8 +316,10 @@ make the next name easy to find.
   them. The triangle yields to initialization order (see **Construction**); shape serves reading,
   never the reverse.
 - **Logical blank lines.** A blank line inside a function separates logical parts — set-up from the
-  work, one phase from the next — the way a paragraph break does. Separate each member function from
-  the next with a single blank line; the leading data members are packed together with none.
+  work, one phase from the next — the way a paragraph break does. A member function with a body is
+  separated from the member function before it and the one after it by a single blank line. A run of
+  member declarations without bodies — plain declarations, pure virtuals, `using` lines, defaulted
+  or deleted members — may stay packed, as the leading data members are.
 
 ## English
 
