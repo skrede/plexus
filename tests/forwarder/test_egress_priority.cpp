@@ -435,10 +435,10 @@ TEST_CASE("egress_priority: the MUX/ERASED path bands - realtime leaves before a
           "over a polymorphic_byte_channel, looped",
           "[egress_priority][forwarder]")
 {
-    // Amendment-1 enforcement: prove QOS-05 holds on the flagship type-erased path. The
-    // egress scheduler reads backpressured() THROUGH the erasure (channel_adapter ->
-    // concrete), so a polymorphic_byte_channel wrapping a stalled concrete channel bands
-    // exactly like the bare concrete one — not the always-accept short-circuit.
+    // Egress banding must hold on the flagship type-erased path. The egress scheduler reads
+    // backpressured() THROUGH the erasure (channel_adapter -> concrete), so a
+    // polymorphic_byte_channel wrapping a stalled concrete channel bands exactly like the
+    // bare concrete one — not the always-accept short-circuit.
     namespace pio              = plexus::io;
     constexpr int k_iterations = 100;
     constexpr int k_flood      = 50;
