@@ -57,15 +57,18 @@ struct fake_channel
 {
     std::vector<std::size_t> sent;
     int *live;
+
     explicit fake_channel(int *counter)
             : live(counter)
     {
         ++*live;
     }
+
     ~fake_channel()
     {
         --*live;
     }
+
     void send(std::span<const std::byte> b)
     {
         sent.push_back(b.size());
@@ -126,17 +129,21 @@ struct receive_recorder
     struct handle
     {
         int *live;
+
         explicit handle(int *l)
                 : live(l)
         {
             ++*live;
         }
+
         handle(const handle &) = delete;
+
         handle(handle &&o) noexcept
                 : live(o.live)
         {
             o.live = nullptr;
         }
+
         ~handle()
         {
             if(live)

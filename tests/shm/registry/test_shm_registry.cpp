@@ -169,6 +169,7 @@ struct recording_notifier
             : armed(false)
     {
     }
+
     recording_notifier(const recording_notifier &)            = delete;
     recording_notifier &operator=(const recording_notifier &) = delete;
 
@@ -181,11 +182,13 @@ struct recording_notifier
     void signal() noexcept
     {
     }
+
     arm_status arm(std::uint32_t, plexus::detail::move_only_function<void()>)
     {
         armed = true;
         return arm_status::armed;
     }
+
     void disarm() noexcept
     {
         if(armed)
