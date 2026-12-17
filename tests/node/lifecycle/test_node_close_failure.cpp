@@ -61,3 +61,20 @@ TEST_CASE("node_close a throwing discovery stop still closes the node and is ret
     REQUIRE(disc.stops() == 1);
     REQUIRE(edges.count() == 1);
 }
+
+TEST_CASE("node_close a throwing discovery stop in a never-closed node's destruction escapes nothing and posts the destroyed edge", "[node][node_close]")
+{
+    inproc_bus<> bus;
+    inproc_executor<> ex{bus};
+    inproc_transport<> transport{ex, bus};
+    counting_discovery disc{true};
+    destroyed_edges edges;
+    {
+        listener_node node{ex, disc, make_id(0x11), transport, make_opts()};
+        node.add_observer(edges);
+        ex.drain();
+    }
+    ex.drain();
+    REQUIRE(disc.stops() == 1);
+    REQUIRE(edges.count() == 1);
+}

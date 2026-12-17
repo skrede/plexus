@@ -44,6 +44,7 @@ public:
     explicit counting_discovery(bool throws_on_stop = false)
             : m_throws(throws_on_stop)
             , m_stops(0)
+            , m_browsers(0)
             , m_inner({})
     {
     }
@@ -55,12 +56,14 @@ public:
 
     void browse(const resolved_callback &on_resolved) override
     {
+        ++m_browsers;
         m_inner.browse(on_resolved);
     }
 
     void stop() override
     {
         ++m_stops;
+        m_browsers = 0;
         m_inner.stop();
         if(m_throws)
             throw std::runtime_error("discovery stop failed");
@@ -71,9 +74,15 @@ public:
         return m_stops;
     }
 
+    std::int32_t browsers() const noexcept
+    {
+        return m_browsers;
+    }
+
 private:
     bool m_throws;
     std::int32_t m_stops;
+    std::int32_t m_browsers;
     plexus::discovery::static_discovery m_inner;
 };
 
