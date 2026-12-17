@@ -6,7 +6,9 @@
 //     seam table, wired at construction),
 //   - the node dtor's catch(...) cleanup, now guarded under #if __cpp_exceptions,
 //   - the publisher retire cleanup (publisher_publish.h), pulled transitively via publisher.h
-//     and likewise guarded.
+//     and likewise guarded,
+//   - the close sequence's discovery stop (node_close_sequence.h), whose capture and rethrow
+//     reduce to a plain call without exceptions; on_closed and close() instantiate it.
 // Including publisher.h pulls node.h + publisher_publish.h, so a single node construct/destruct
 // over the inproc backend instantiates the seam table and the guarded cleanup bodies. The proof
 // is structural (compile + link under -fno-exceptions); no flow is driven.
@@ -46,6 +48,8 @@ int main()
     // #if __cpp_exceptions-guarded teardown.
     {
         node_t node{executor, disc, self, tr, opts};
+        node.on_closed([] {});
+        node.close();
     }
 
     return 0;
