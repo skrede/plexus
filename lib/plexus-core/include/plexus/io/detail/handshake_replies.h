@@ -3,6 +3,7 @@
 
 #include "plexus/io/detail/control_sender.h"
 #include "plexus/io/detail/session_events.h"
+#include "plexus/io/detail/engine_internal.h"
 
 #include "plexus/io/security_event.h"
 #include "plexus/io/lifecycle_event.h"
@@ -65,7 +66,7 @@ public:
         if(m_negotiator.crypto_degraded())
             return false;
         wire::encode_handshake_request_into(m_sender.payload(), self_request());
-        m_sender.send(wire::msg_type::handshake_req);
+        m_sender.send(engine_internal_t{}, wire::msg_type::handshake_req);
         return true;
     }
 
@@ -75,7 +76,7 @@ public:
     // Nothing is sent when the local RNG or MAC failed.
     bool send_response(handshake_outcome outcome)
     {
-        const auto proof = m_negotiator.response_proof();
+        const auto proof = m_negotiator.response_proof(engine_internal_t{});
         if(!proof || m_negotiator.crypto_degraded())
             return false;
         const auto r = self_request();
@@ -93,13 +94,13 @@ public:
                                       .proof                    = *proof,
                                       .status                   = status_for(outcome)};
         wire::encode_handshake_response_into(m_sender.payload(), resp);
-        m_sender.send(wire::msg_type::handshake_resp);
+        m_sender.send(engine_internal_t{}, wire::msg_type::handshake_resp);
         return true;
     }
 
     void refuse_posture()
     {
-        m_negotiator.clear_identity();
+        m_negotiator.clear_identity(engine_internal_t{});
         m_events.fire_lifecycle(lifecycle_edge::rejected, handshake_outcome::reject_unauthorized);
         m_events.fire_security(security_kind::posture_mismatch);
         m_session.close_for_protocol_error(wire::close_cause::invalid_magic);
@@ -109,7 +110,7 @@ public:
     // session, and its event names the local side so the refusal is never blamed on the peer.
     void refuse_degraded()
     {
-        m_negotiator.clear_identity();
+        m_negotiator.clear_identity(engine_internal_t{});
         m_events.fire_lifecycle(lifecycle_edge::rejected, handshake_outcome::reject_unauthorized);
         m_events.fire_security(security_kind::local_crypto_failure);
         m_session.close_for_protocol_error(wire::close_cause::invalid_magic);

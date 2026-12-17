@@ -130,7 +130,7 @@ private:
         const bool held = m_negotiator.engaged() && kind() == peer_kind::accepted;
         if(!held && m_hooks.admit_refused(m_session.status().peer_identity(), kind()))
             return m_session.demote_loser(engine_internal_t{});
-        if(const install_result result = m_negotiator.install_on_accept(channel_is_self_securing()); result != install_result::installed)
+        if(const install_result result = m_negotiator.install_on_accept(engine_internal_t{}, channel_is_self_securing()); result != install_result::installed)
             return result == install_result::no_hook ? m_replies.refuse_posture() : m_replies.refuse_degraded();
         if(held)
             return await_key_confirmation();

@@ -187,7 +187,7 @@ private:
         {
             const auto req = wire::encode_unsubscribe_request({.topic_hash = topic_hash});
             m_sender.payload().assign(req.begin(), req.end());
-            m_sender.send(wire::msg_type::unsubscribe);
+            m_sender.send(engine_internal_t{}, wire::msg_type::unsubscribe);
         }
         m_events.report_drop(drop_cause::unsolicited, topic_hash);
     }

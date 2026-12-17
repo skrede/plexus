@@ -3,10 +3,18 @@
 #include "plexus/io/peer_kind.h"
 #include "plexus/io/message_info.h"
 #include "plexus/io/object_carrier.h"
+#include "plexus/io/attach_negotiator.h"
 
 #include "plexus/io/detail/session_hooks.h"
+#include "plexus/io/detail/control_sender.h"
+#include "plexus/io/detail/session_intake.h"
+#include "plexus/io/detail/attach_material.h"
+#include "plexus/io/detail/engine_internal.h"
+
+#include "plexus/io/security/attach_facts.h"
 
 #include "plexus/wire/frame.h"
+#include "plexus/wire/handshake.h"
 #include "plexus/wire/subscribe.h"
 
 #include "plexus/node_id.h"
@@ -23,8 +31,14 @@ using namespace session_gate_fixture;
 
 namespace {
 
-using hooks_type = plexus::io::detail::session_hooks;
-using key_access = plexus::testing::inspection_access;
+using hooks_type      = plexus::io::detail::session_hooks;
+using key_access      = plexus::testing::inspection_access;
+using sender_type     = plexus::io::detail::control_sender<inproc_policy>;
+using intake_type     = plexus::io::detail::session_intake<inproc_policy>;
+using material_type   = plexus::io::detail::attach_material;
+using negotiator_type = plexus::io::attach_negotiator<inproc_policy>;
+
+using plexus::io::security::attach_role;
 
 template<typename T>
 concept surfaces_subscribe_outcome = requires(T &t, const wire::subscribe_response &resp) { t.surface_subscribe_outcome(resp); };
@@ -53,6 +67,59 @@ concept hooks_without_key = requires(T &t) { t.hooks(); };
 template<typename T>
 concept hooks_with_inspection_key = requires(T &t) { t.hooks(key_access::key()); };
 
+template<typename T>
+concept sends_without_key = requires(T &t) { t.send(wire::msg_type::heartbeat); };
+
+template<typename T>
+concept sends_with_key = requires(T &t, plexus::io::detail::engine_internal_t key) { t.send(key, wire::msg_type::heartbeat); };
+
+template<typename T>
+concept primes_without_key = requires(T &t) { t.prime(); };
+
+template<typename T>
+concept primes_with_key = requires(T &t, plexus::io::detail::engine_internal_t key) { t.prime(key); };
+
+template<typename T>
+concept assembles_without_key = requires(T &t, const wire::handshake_request &req, const plexus::node_id &id) { t.assemble(req, attach_role::responder, id, id, true); };
+
+template<typename T>
+concept assembles_with_key = requires(T &t, plexus::io::detail::engine_internal_t key, const wire::handshake_request &req, const plexus::node_id &id) {
+    t.assemble(key, req, attach_role::responder, id, id, true);
+};
+
+template<typename T>
+concept latches_peer_proof_without_key = requires(T &t, const wire::handshake_response &resp) { t.latch_peer_proof(resp); };
+
+template<typename T>
+concept latches_peer_proof_with_key = requires(T &t, plexus::io::detail::engine_internal_t key, const wire::handshake_response &resp) { t.latch_peer_proof(key, resp); };
+
+template<typename T>
+concept installs_on_accept_without_key = requires(T &t) { t.install_on_accept(true); };
+
+template<typename T>
+concept installs_on_accept_with_key = requires(T &t, plexus::io::detail::engine_internal_t key) { t.install_on_accept(key, true); };
+
+template<typename T>
+concept clears_identity_without_key = requires(T &t) { t.clear_identity(); };
+
+template<typename T>
+concept clears_identity_with_key = requires(T &t, plexus::io::detail::engine_internal_t key) { t.clear_identity(key); };
+
+template<typename T>
+concept proves_response_without_key = requires(T &t) { t.response_proof(); };
+
+template<typename T>
+concept proves_response_with_key = requires(T &t, plexus::io::detail::engine_internal_t key) { t.response_proof(key); };
+
+template<typename T>
+concept proves_facts_without_key = requires(T &t, const plexus::io::security::attach_facts &facts) { t.response_proof(facts); };
+
+template<typename T>
+concept proves_facts_with_key = requires(T &t, plexus::io::detail::engine_internal_t key, const plexus::io::security::attach_facts &facts) { t.response_proof(key, facts); };
+
+template<typename T>
+concept starts_without_key = requires(T &t) { t.start(); };
+
 static_assert(!std::is_base_of_v<hooks_type, session>);
 
 static_assert(surfaces_subscribe_outcome<hooks_type> && delivers_to_sink<hooks_type> && fires_object_route<hooks_type>);
@@ -61,6 +128,16 @@ static_assert(!fires_any_hook<session>);
 
 static_assert(!hooks_without_key<session>);
 static_assert(hooks_with_inspection_key<session>);
+
+static_assert(!sends_without_key<sender_type> && sends_with_key<sender_type>);
+static_assert(!primes_without_key<negotiator_type> && primes_with_key<negotiator_type>);
+static_assert(!assembles_without_key<negotiator_type> && assembles_with_key<negotiator_type>);
+static_assert(!latches_peer_proof_without_key<negotiator_type> && latches_peer_proof_with_key<negotiator_type>);
+static_assert(!installs_on_accept_without_key<negotiator_type> && installs_on_accept_with_key<negotiator_type>);
+static_assert(!clears_identity_without_key<negotiator_type> && clears_identity_with_key<negotiator_type>);
+static_assert(!proves_response_without_key<negotiator_type> && proves_response_with_key<negotiator_type>);
+static_assert(!proves_facts_without_key<material_type> && proves_facts_with_key<material_type>);
+static_assert(starts_without_key<intake_type>);
 
 }
 

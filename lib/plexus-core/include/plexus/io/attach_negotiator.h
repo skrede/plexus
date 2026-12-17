@@ -7,6 +7,7 @@
 
 #include "plexus/io/detail/attach_resolve.h"
 #include "plexus/io/detail/attach_material.h"
+#include "plexus/io/detail/engine_internal.h"
 
 #include "plexus/io/security/attach_facts.h"
 #include "plexus/io/security/attach_policy.h"
@@ -73,7 +74,7 @@ public:
 
     // Mint own_nonce ONCE so the SAME value feeds self_request, the transcript, and the proof; a
     // degraded RNG is latched so the attach is refused before the zero nonce is sent.
-    void prime() noexcept
+    void prime(detail::engine_internal_t) noexcept
     {
         m_pending_attach.crypto_failed = m_pending_attach.crypto_failed || !m_material.draw_nonce();
         m_material.refresh_key_id();
@@ -119,7 +120,7 @@ public:
     // The peer's own_nonce is, from the local standpoint, the peer_nonce the proof must cover
     // (anti-reflection); ids and nonces are pinned by local role. A failed RNG or transcript MAC stays latched.
     template<typename Frame>
-    void assemble(const Frame &frame, security::attach_role local_role, const node_id &peer_id, const node_id &self_id, bool policy_engaged)
+    void assemble(detail::engine_internal_t, const Frame &frame, security::attach_role local_role, const node_id &peer_id, const node_id &self_id, bool policy_engaged)
     {
         pending_attach out;
         const bool computed = detail::assemble_pending(out, m_material.own_nonce(), m_install_security_seam, policy_engaged && seam_engaged(), frame, local_role, peer_id, self_id);
@@ -130,7 +131,7 @@ public:
     // Latch the wire proof into a stable member buffer; a span into the transient decoded frame
     // would dangle through the gate's synchronous decide().
     template<typename Frame>
-    void latch_peer_proof(const Frame &frame)
+    void latch_peer_proof(detail::engine_internal_t, const Frame &frame)
     {
         m_pending_attach.facts.proof = m_material.latch_proof(frame.proof);
     }
@@ -145,16 +146,16 @@ public:
 
     // Reconstruct the dialer's attach_facts view (role and nonces swapped to the dialer's
     // standpoint) and MAC it under the shared PSK; a disengaged prover returns a zero proof, a failed MAC none.
-    std::optional<std::array<std::byte, wire::k_handshake_proof_len>> response_proof() const
+    std::optional<std::array<std::byte, wire::k_handshake_proof_len>> response_proof(detail::engine_internal_t key) const
     {
-        return m_material.response_proof(m_pending_attach.facts);
+        return m_material.response_proof(key, m_pending_attach.facts);
     }
 
     // Latch the host identity from the VERIFIED facts (never a wire claim) and install the AEAD
     // decorator; a self-securing transport is NOT double-wrapped. no_hook is a fail-closed posture refusal
     // (a plaintext channel would carry cleartext under a latched identity); failed is a hook that could not
     // derive the session keys or does not support the chosen cipher, so the latched identity must not stand.
-    install_result install_on_accept(bool channel_is_self_securing)
+    install_result install_on_accept(detail::engine_internal_t, bool channel_is_self_securing)
     {
         if(!m_pending_attach.engaged)
             return install_result::installed;
@@ -166,7 +167,7 @@ public:
         return m_install_security(m_pending_attach.negotiation) ? install_result::installed : install_result::failed;
     }
 
-    void clear_identity() noexcept
+    void clear_identity(detail::engine_internal_t) noexcept
     {
         m_authenticated_host_identity.reset();
     }

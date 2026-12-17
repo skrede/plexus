@@ -109,8 +109,8 @@ public:
         auto req = wire::decode_handshake_request(inner);
         if(!req)
             return m_events.report_malformed();
-        m_negotiator.assemble(*req, security::attach_role::responder, req->id, m_fsm_cfg.self_id, m_fsm.attach_policy() != nullptr);
-        m_negotiator.latch_peer_proof(*req);
+        m_negotiator.assemble(engine_internal_t{}, *req, security::attach_role::responder, req->id, m_fsm_cfg.self_id, m_fsm.attach_policy() != nullptr);
+        m_negotiator.latch_peer_proof(engine_internal_t{}, *req);
         if(m_negotiator.posture_mismatched(*req))
             return m_replies.refuse_posture();
         if(m_negotiator.crypto_degraded())
@@ -123,8 +123,8 @@ public:
         auto resp = wire::decode_handshake_response(inner);
         if(!resp)
             return m_events.report_malformed();
-        m_negotiator.assemble(*resp, security::attach_role::initiator, resp->id, m_fsm_cfg.self_id, m_fsm.attach_policy() != nullptr);
-        m_negotiator.latch_peer_proof(*resp);
+        m_negotiator.assemble(engine_internal_t{}, *resp, security::attach_role::initiator, resp->id, m_fsm_cfg.self_id, m_fsm.attach_policy() != nullptr);
+        m_negotiator.latch_peer_proof(engine_internal_t{}, *resp);
         if(m_negotiator.posture_mismatched(*resp))
             return m_replies.refuse_posture();
         if(m_negotiator.crypto_degraded())

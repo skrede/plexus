@@ -13,7 +13,19 @@ template<typename Policy>
 class handshake_admission;
 
 template<typename Policy>
+class handshake_driver;
+
+template<typename Policy>
+class handshake_replies;
+
+template<typename Policy>
+class inbound_delivery;
+
+template<typename Policy>
 class session_events;
+
+template<typename Policy>
+class session_intake;
 
 template<typename Policy>
 class subscribe_retry;
@@ -36,7 +48,19 @@ class engine_internal_t
     friend class handshake_admission;
 
     template<typename Policy>
+    friend class handshake_driver;
+
+    template<typename Policy>
+    friend class handshake_replies;
+
+    template<typename Policy>
+    friend class inbound_delivery;
+
+    template<typename Policy>
     friend class session_events;
+
+    template<typename Policy>
+    friend class session_intake;
 
     template<typename Policy>
     friend class subscribe_retry;

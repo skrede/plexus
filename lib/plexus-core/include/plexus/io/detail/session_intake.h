@@ -4,6 +4,7 @@
 #include "plexus/io/detail/drop_event.h"
 #include "plexus/io/detail/session_hooks.h"
 #include "plexus/io/detail/session_events.h"
+#include "plexus/io/detail/engine_internal.h"
 #include "plexus/io/detail/handshake_driver.h"
 #include "plexus/io/detail/inbound_delivery.h"
 #include "plexus/io/detail/inbound_dispatch.h"
@@ -71,7 +72,7 @@ public:
         m_lifecycle.closed_for_protocol_error = false;
         m_lifecycle.disconnect_cause          = disconnect_cause::unspecified;
         m_delivery.forget_unsolicited();
-        m_negotiator.prime();
+        m_negotiator.prime(engine_internal_t{});
         wire_channel_seams();
         m_dispatch.register_session_consumers();
         m_handshake.start();

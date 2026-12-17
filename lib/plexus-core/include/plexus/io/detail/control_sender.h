@@ -1,6 +1,8 @@
 #ifndef HPP_GUARD_PLEXUS_IO_DETAIL_CONTROL_SENDER_H
 #define HPP_GUARD_PLEXUS_IO_DETAIL_CONTROL_SENDER_H
 
+#include "plexus/io/detail/engine_internal.h"
+
 #include "plexus/wire/frame.h"
 #include "plexus/wire/heartbeat.h"
 #include "plexus/wire/frame_codec.h"
@@ -34,12 +36,9 @@ public:
         return m_payload_scratch;
     }
 
-    // Handshake control always carries session_id 0 — it is what mints the epoch.
-    void send(wire::msg_type type)
+    void send(engine_internal_t, wire::msg_type type)
     {
-        wire::frame_header fhdr{.type = type, .flags = 0, .session_id = 0, .timestamp_ns = wire::now_timestamp_ns(), .payload_len = m_payload_scratch.size()};
-        wire::encode_frame_into(m_frame_scratch, fhdr, m_payload_scratch);
-        m_channel.send(m_frame_scratch);
+        send_frame(type);
     }
 
     void set_declines_relay(bool declines) noexcept
@@ -53,7 +52,7 @@ public:
         if(m_declines_relay)
             hb.reserved |= wire::k_heartbeat_relay_decline_flag;
         wire::encode_heartbeat_into(m_payload_scratch, hb);
-        send(wire::msg_type::heartbeat);
+        send_frame(wire::msg_type::heartbeat);
     }
 
 private:
@@ -61,6 +60,14 @@ private:
     std::vector<std::byte> m_frame_scratch;
     std::vector<std::byte> m_payload_scratch;
     bool m_declines_relay;
+
+    // Handshake control always carries session_id 0 — it is what mints the epoch.
+    void send_frame(wire::msg_type type)
+    {
+        wire::frame_header fhdr{.type = type, .flags = 0, .session_id = 0, .timestamp_ns = wire::now_timestamp_ns(), .payload_len = m_payload_scratch.size()};
+        wire::encode_frame_into(m_frame_scratch, fhdr, m_payload_scratch);
+        m_channel.send(m_frame_scratch);
+    }
 };
 
 }
