@@ -120,6 +120,12 @@ concept proves_facts_with_key = requires(T &t, plexus::io::detail::engine_intern
 template<typename T>
 concept starts_without_key = requires(T &t) { t.start(); };
 
+template<typename T>
+concept sends_with_minted_key = requires(T &t) { t.send({}, wire::msg_type::heartbeat); };
+
+template<typename T>
+concept primes_with_minted_key = requires(T &t) { t.prime({}); };
+
 static_assert(!std::is_base_of_v<hooks_type, session>);
 
 static_assert(surfaces_subscribe_outcome<hooks_type> && delivers_to_sink<hooks_type> && fires_object_route<hooks_type>);
@@ -138,6 +144,9 @@ static_assert(!clears_identity_without_key<negotiator_type> && clears_identity_w
 static_assert(!proves_response_without_key<negotiator_type> && proves_response_with_key<negotiator_type>);
 static_assert(!proves_facts_without_key<material_type> && proves_facts_with_key<material_type>);
 static_assert(starts_without_key<intake_type>);
+
+static_assert(!std::is_default_constructible_v<plexus::io::detail::engine_internal_t>);
+static_assert(!sends_with_minted_key<sender_type> && !primes_with_minted_key<negotiator_type>);
 
 }
 
