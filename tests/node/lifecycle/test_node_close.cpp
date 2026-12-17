@@ -121,9 +121,10 @@ TEST_CASE("node_close a discovery that outlives a never-closed node reaches noth
 
     disc.advertise(peer_card("peer-1a", 0x1A, 7001));
     REQUIRE(plexus::testing::inspect(*node).engine().awareness().routes().peers().contains(make_id(0x1A)));
-    REQUIRE(disc.browsers() > 0);
+    const std::int32_t delivered = disc.deliveries();
+    REQUIRE(delivered > 0);
 
     node.reset();
-    REQUIRE(disc.browsers() == 0);
     disc.advertise(peer_card("peer-1b", 0x1B, 7002));
+    REQUIRE(disc.deliveries() == delivered);
 }
