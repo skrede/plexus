@@ -19,6 +19,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <utility>
+#include <stdexcept>
 #include <system_error>
 
 namespace multicast_discovery_fixture {
@@ -56,6 +57,7 @@ public:
 
     fake_datagram_socket()
             : closed(false)
+            , throws_on_close(false)
     {
     }
 
@@ -77,6 +79,8 @@ public:
     void close()
     {
         closed = true;
+        if(throws_on_close)
+            throw std::runtime_error("close failed");
     }
 
     void inject(const std::string &from_host, std::span<const std::byte> bytes)
@@ -86,6 +90,7 @@ public:
     }
 
     bool closed;
+    bool throws_on_close;
     std::vector<std::vector<std::byte>> sent;
 
 private:

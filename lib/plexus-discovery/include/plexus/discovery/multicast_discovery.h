@@ -105,13 +105,13 @@ public:
 
     void stop() override
     {
+        m_on_resolved_cb  = nullptr;
+        m_on_withdrawn_cb = nullptr;
         m_timer.cancel();
         if(m_advertising)
             detail::emit_goodbye(*this);
+        m_advertising = false;
         m_socket.close();
-        m_on_resolved_cb  = nullptr;
-        m_on_withdrawn_cb = nullptr;
-        m_advertising     = false;
     }
 
 private:

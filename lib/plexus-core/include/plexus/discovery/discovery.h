@@ -32,6 +32,8 @@ public:
 
     virtual void browse(const resolved_callback &on_resolved) = 0;
 
+    // Drops the callbacks given to browse() and on_withdrawn() before anything that can fail: their owner may be gone
+    // once stop() returns or throws, and does not call it again.
     virtual void stop() = 0;
 
     // A backend that can observe a peer leaving (a goodbye) calls this so the node removes
