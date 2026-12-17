@@ -38,32 +38,32 @@ public:
 
     void on_unidirectional(data_consumer c)
     {
-        m_unidirectional = std::move(c);
+        m_unidirectional_cb = std::move(c);
     }
 
     void on_rpc_request(consumer c)
     {
-        m_rpc_request = std::move(c);
+        m_rpc_request_cb = std::move(c);
     }
 
     void on_rpc_response(consumer c)
     {
-        m_rpc_response = std::move(c);
+        m_rpc_response_cb = std::move(c);
     }
 
     void on_handshake_req(consumer c)
     {
-        m_handshake_req = std::move(c);
+        m_handshake_req_cb = std::move(c);
     }
 
     void on_handshake_resp(consumer c)
     {
-        m_handshake_resp = std::move(c);
+        m_handshake_resp_cb = std::move(c);
     }
 
     void on_heartbeat(consumer c)
     {
-        m_heartbeat = std::move(c);
+        m_heartbeat_cb = std::move(c);
     }
 
     // Decode the header, switch on its type, hand the inner payload to the registered consumer.
@@ -80,12 +80,12 @@ public:
 
 private:
     log::logger &m_logger;
-    data_consumer m_unidirectional;
-    consumer m_rpc_request;
-    consumer m_rpc_response;
-    consumer m_handshake_req;
-    consumer m_handshake_resp;
-    consumer m_heartbeat;
+    data_consumer m_unidirectional_cb;
+    consumer m_rpc_request_cb;
+    consumer m_rpc_response_cb;
+    consumer m_handshake_req_cb;
+    consumer m_handshake_resp_cb;
+    consumer m_heartbeat_cb;
     detail::control_consumers m_control;
 
     void dispatch(const wire::frame_header &hdr, std::span<const std::byte> inner)
@@ -95,15 +95,15 @@ private:
             case wire::msg_type::unidirectional:
                 return fire_data(hdr, inner);
             case wire::msg_type::rpc_request:
-                return fire(m_rpc_request, inner);
+                return fire(m_rpc_request_cb, inner);
             case wire::msg_type::rpc_response:
-                return fire(m_rpc_response, inner);
+                return fire(m_rpc_response_cb, inner);
             case wire::msg_type::handshake_req:
-                return fire(m_handshake_req, inner);
+                return fire(m_handshake_req_cb, inner);
             case wire::msg_type::handshake_resp:
-                return fire(m_handshake_resp, inner);
+                return fire(m_handshake_resp_cb, inner);
             case wire::msg_type::heartbeat:
-                return fire(m_heartbeat, inner);
+                return fire(m_heartbeat_cb, inner);
             case wire::msg_type::companion_ready:
             case wire::msg_type::companion_withdrawn:
             case wire::msg_type::companion_switch:
@@ -123,9 +123,9 @@ private:
 
     void fire_data(const wire::frame_header &hdr, std::span<const std::byte> inner)
     {
-        if(!m_unidirectional)
+        if(!m_unidirectional_cb)
             return drop("plexus: router no_consumer_for_type");
-        m_unidirectional(hdr, inner);
+        m_unidirectional_cb(hdr, inner);
     }
 
     void drop(std::string_view message)
