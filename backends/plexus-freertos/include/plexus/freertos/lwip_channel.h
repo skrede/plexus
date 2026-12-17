@@ -7,6 +7,7 @@
 
 #include "plexus/freertos/detail/close_state.h"
 #include "plexus/freertos/detail/lwip_rx_lifecycle.h"
+#include "plexus/freertos/detail/lwip_channel_hooks.h"
 #include "plexus/freertos/detail/null_stream_socket.h"
 #include "plexus/freertos/detail/lwip_channel_egress.h"
 #include "plexus/freertos/detail/lwip_channel_inbound.h"
@@ -34,9 +35,12 @@ namespace plexus::freertos {
 // receive task serves the channel; its non-blocking recv() then delivers on_data synchronously. plexus::detail is
 // spelled in full: an io detail namespace in scope here shadows the bare detail:: lookup.
 template<plexus::stream::stream_socket S>
-class lwip_channel
+class lwip_channel : protected detail::lwip_channel_hooks
 {
 public:
+    using detail::lwip_channel_hooks::on_data;
+    using detail::lwip_channel_hooks::on_error;
+    using detail::lwip_channel_hooks::on_protocol_close;
     using rx_type                           = detail::lwip_rx_lifecycle<lwip_channel, S, lwip_channel_limits::rx_slots, lwip_channel_limits::read_buffer_bytes>;
     using rx_slot                           = typename rx_type::slot_type;
     static constexpr std::size_t k_rx_slots = rx_type::k_slots;
@@ -50,7 +54,7 @@ public:
             , m_read_buffer(read_buffer)
             , m_inbound(ex, plexus::stream::with_message_limits({}, max_message, reassembly_budget))
             , m_egress(
-                      m_socket, m_on_error, [this](plexus::io::io_error e) { fail(e); }, egress_cap, congestion)
+                      m_socket, m_on_error_cb, [this](plexus::io::io_error e) { fail(e); }, egress_cap, congestion)
             , m_rx(*this, m_socket, m_close, ex)
     {
         wire_inbound();
@@ -86,9 +90,7 @@ public:
         else
             m_socket.close();
         m_close.shut_down();
-        m_on_data           = nullptr;
-        m_on_error          = nullptr;
-        m_on_protocol_close = nullptr;
+        clear();
         m_close.notify();
     }
     plexus::io::endpoint remote_endpoint() const
@@ -100,10 +102,6 @@ public:
         return m_close.closed();
     }
 
-    void on_data(plexus::detail::move_only_function<void(std::span<const std::byte>)> cb)
-    {
-        m_on_data = std::move(cb);
-    }
     void on_closed(plexus::detail::move_only_function<void()> cb)
     {
         m_close.install(std::move(cb));
@@ -111,14 +109,6 @@ public:
     void on_shutdown(plexus::detail::move_only_function<void()> cb)
     {
         m_close.on_shutdown(std::move(cb));
-    }
-    void on_error(plexus::detail::move_only_function<void(plexus::io::io_error)> cb)
-    {
-        m_on_error = std::move(cb);
-    }
-    void on_protocol_close(plexus::detail::move_only_function<void(plexus::wire::close_cause)> cb)
-    {
-        m_on_protocol_close = std::move(cb);
     }
 
     // The send_queue never re-issues a stalled gather, so poll retries it. A hard drop fails the channel through on_error, not on_protocol_close.
@@ -154,12 +144,7 @@ public:
     }
 
 private:
-    // m_on_error precedes m_egress: the egress borrows it by reference (block backpressure surfaces
-    // through it), so it must be constructed first.
-    detail::on_data_cb m_on_data;
     detail::close_state m_close;
-    plexus::detail::move_only_function<void(plexus::io::io_error)> m_on_error;
-    detail::on_protocol_close_cb m_on_protocol_close;
     S m_socket;
     plexus::io::endpoint m_remote;
     std::vector<std::byte> m_read_buffer;
@@ -179,7 +164,7 @@ private:
     // The error handler is taken before the close detaches it and runs last, since it may tear the channel's owner down.
     void fail(plexus::io::io_error e)
     {
-        auto on_error = std::exchange(m_on_error, nullptr);
+        auto on_error = take_on_error();
         close();
         if(on_error)
             on_error(e);
@@ -187,7 +172,7 @@ private:
 
     void wire_inbound()
     {
-        detail::lwip_wire_inbound(m_inbound, m_on_data, m_on_protocol_close, [this] { close(); });
+        detail::lwip_wire_inbound(m_inbound, m_on_data_cb, m_on_protocol_close_cb, [this] { close(); });
     }
 };
 
