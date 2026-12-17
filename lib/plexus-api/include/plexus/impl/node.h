@@ -62,7 +62,7 @@ template<typename Profile, typename... Transports>
 basic_node<Profile, Transports...>::~basic_node()
 {
     detail::check_not_delivering(m_subscriptions.dispatching());
-    m_close_sequence.announce_destroyed(m_engine, m_peer_watch, m_id);
+    m_close_sequence.withdraw_unclosed(m_engine, m_peer_watch, m_discovery, m_id);
     m_same_host.withdraw_fallback_counting();
 }
 

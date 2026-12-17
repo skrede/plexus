@@ -60,21 +60,31 @@ public:
         m_ops.end();
     }
 
-    // A destructor must not throw, so the post is wrapped; a closed node posted its destroyed edge when it closed.
-    static void announce_destroyed(Engine &engine, io::observer &watch, const plexus::node_id &id) noexcept
+    // The stop and the post are wrapped apart, so a throwing user stop() cannot skip the destroyed edge; a closed node
+    // did both when it closed.
+    template<typename Discovery>
+    static void withdraw_unclosed(Engine &engine, io::observer &watch, Discovery &discovery, const plexus::node_id &id) noexcept
     {
+        if(engine.pending().closing())
+            return;
 #if defined(__cpp_exceptions)
         try
         {
-            if(!engine.pending().closing())
-                post_destroyed_edge(engine, watch, id);
+            discovery.stop();
+        }
+        catch(...)
+        {
+        }
+        try
+        {
+            post_destroyed_edge(engine, watch, id);
         }
         catch(...)
         {
         }
 #else
-        if(!engine.pending().closing())
-            post_destroyed_edge(engine, watch, id);
+        discovery.stop();
+        post_destroyed_edge(engine, watch, id);
 #endif
     }
 
