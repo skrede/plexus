@@ -27,6 +27,7 @@
 #include <string>
 #include <cstddef>
 #include <cstdint>
+#include <stdexcept>
 
 namespace node_close_fixture {
 
@@ -40,8 +41,9 @@ using plexus::inproc::inproc_transport;
 class counting_discovery final : public plexus::discovery::discovery
 {
 public:
-    counting_discovery()
-            : m_stops(0)
+    explicit counting_discovery(bool throws_on_stop = false)
+            : m_throws(throws_on_stop)
+            , m_stops(0)
             , m_inner({})
     {
     }
@@ -60,6 +62,8 @@ public:
     {
         ++m_stops;
         m_inner.stop();
+        if(m_throws)
+            throw std::runtime_error("discovery stop failed");
     }
 
     std::int32_t stops() const noexcept
@@ -68,6 +72,7 @@ public:
     }
 
 private:
+    bool m_throws;
     std::int32_t m_stops;
     plexus::discovery::static_discovery m_inner;
 };

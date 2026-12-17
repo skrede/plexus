@@ -112,7 +112,8 @@ public:
     ~basic_node();
 
     // Withdraws the node from discovery and closes every session, channel, transport, timer and pending call it holds
-    // without arming a redial. on_closed then fires once, posted, after the last of them has completed.
+    // without arming a redial. on_closed then fires once, posted, after the last of them has completed. A throw from the
+    // discovery's stop() is rethrown only after the rest of the close has run.
     void close()
     {
         affine("close");

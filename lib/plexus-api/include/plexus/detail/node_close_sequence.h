@@ -12,8 +12,48 @@
 #include "plexus/io/detail/close_notification.h"
 
 #include <utility>
+#include <exception>
 
 namespace plexus::detail {
+
+#if defined(__cpp_exceptions)
+using stop_failure = std::exception_ptr;
+
+template<typename Discovery>
+stop_failure stop_capturing(Discovery &discovery) noexcept
+{
+    try
+    {
+        discovery.stop();
+    }
+    catch(...)
+    {
+        return std::current_exception();
+    }
+    return nullptr;
+}
+
+inline void rethrow_stop_failure(const stop_failure &failure)
+{
+    if(failure)
+        std::rethrow_exception(failure);
+}
+#else
+struct stop_failure
+{
+};
+
+template<typename Discovery>
+stop_failure stop_capturing(Discovery &discovery) noexcept
+{
+    discovery.stop();
+    return {};
+}
+
+inline void rethrow_stop_failure(const stop_failure &) noexcept
+{
+}
+#endif
 
 template<typename Policy, typename Engine>
 class node_close_sequence
@@ -52,12 +92,13 @@ public:
         m_ops.begin();
         m_ops.close();
         m_ops.on_settled([this] { notify(); });
-        discovery.stop();
+        const stop_failure failure = stop_capturing(discovery);
         post_destroyed_edge(engine, watch, id);
         self_route.close(engine, m_ops);
         io::detail::hold_until_settled(m_ops, engine.pending());
         engine.close();
         m_ops.end();
+        rethrow_stop_failure(failure);
     }
 
     // The stop and the post are wrapped apart, so a throwing user stop() cannot skip the destroyed edge; a closed node
@@ -67,14 +108,8 @@ public:
     {
         if(engine.pending().closing())
             return;
+        stop_capturing(discovery);
 #if defined(__cpp_exceptions)
-        try
-        {
-            discovery.stop();
-        }
-        catch(...)
-        {
-        }
         try
         {
             post_destroyed_edge(engine, watch, id);
@@ -83,7 +118,6 @@ public:
         {
         }
 #else
-        discovery.stop();
         post_destroyed_edge(engine, watch, id);
 #endif
     }

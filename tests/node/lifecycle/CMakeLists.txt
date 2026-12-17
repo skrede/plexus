@@ -3,7 +3,7 @@ plexus_add_catch_test(test_borrowed_executor_bridge
     LINKS plexus::plexus plexus::inproc plexus::discovery)
 
 plexus_add_catch_test(test_node_close
-    SOURCES test_node_close.cpp
+    SOURCES test_node_close.cpp test_node_close_failure.cpp
     LINKS plexus::plexus plexus::inproc plexus::discovery)
 
 plexus_add_catch_test(test_node_hang_up
