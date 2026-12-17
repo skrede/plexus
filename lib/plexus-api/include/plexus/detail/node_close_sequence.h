@@ -101,12 +101,12 @@ public:
         rethrow_stop_failure(failure);
     }
 
-    // The stop and the post are wrapped apart, so a throwing user stop() cannot skip the destroyed edge; a closed node
-    // did both when it closed.
+    // The stop and the post are wrapped apart, so a throwing user stop() cannot skip the destroyed edge. A node whose
+    // close() began ran both there, even if that close then threw, and they are not repeated.
     template<typename Discovery>
-    static void withdraw_unclosed(Engine &engine, io::observer &watch, Discovery &discovery, const plexus::node_id &id) noexcept
+    void withdraw_unclosed(Engine &engine, io::observer &watch, Discovery &discovery, const plexus::node_id &id) noexcept
     {
-        if(engine.pending().closing())
+        if(m_ops.closing())
             return;
         stop_capturing(discovery);
 #if defined(__cpp_exceptions)
