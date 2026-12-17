@@ -286,9 +286,10 @@ initialization-order constraint in **Construction**.
   do not add a flag to guard every access.
 - A destructor synchronously withdraws every entry point it installed in an object that outlives
   it — a registry or bus entry, a sink on a borrowed transport — so nothing reaches it through a
-  freed `this`. It fires no callback and posts nothing, and it never runs the retiring half of
-  `close()`. Posted work stays the owner's teardown sequencing: close, drain, then destroy, or
-  destroy with the executor never run again.
+  freed `this`. It fires no callback and posts nothing that can reach it (a node's destroyed edge
+  goes to observers owned elsewhere and captures none of the node), and it never runs the
+  retiring half of `close()`. Posted work stays the owner's teardown sequencing: close, drain, then
+  destroy, or destroy with the executor never run again.
 
 ## Formatting and tooling
 

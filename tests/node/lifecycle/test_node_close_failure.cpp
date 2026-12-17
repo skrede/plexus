@@ -74,6 +74,8 @@ TEST_CASE("node_close a throwing discovery stop in a never-closed node's destruc
         node.add_observer(edges);
         ex.drain();
     }
+    // Draining after the destruction is sound here only because inproc timers drop their handler when destroyed; the
+    // destroyed edge is then the one post left, and it captures none of the node.
     ex.drain();
     REQUIRE(disc.stops() == 1);
     REQUIRE(edges.count() == 1);

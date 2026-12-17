@@ -59,8 +59,9 @@
 namespace plexus {
 
 // LIFETIME: the executor, discovery and transports are borrowed and must outlive the node, whose posts capture `this`.
-// It may be destroyed inside or after its on_closed, or never closed only with its executor not run again; inside any
-// other of its own callbacks that is undefined (PLEXUS_AFFINITY_CHECKS aborts it inside its subscription deliveries).
+// It may be destroyed inside or after its on_closed, or never closed only with its executor not run again (its
+// destroyed edge alone would be safe to deliver: it captures none of the node); inside any other of its own callbacks
+// that is undefined (PLEXUS_AFFINITY_CHECKS aborts it inside its subscription deliveries).
 // THREADING: one thread drives the executor and makes every node and handle call but executor() and id(), construction
 // and destruction exempt; others hand work in through plexus::post. The driver claims the executor on its first step or
 // handler and holds it until plexus::release_driver; PLEXUS_AFFINITY_CHECKS (on in Debug) aborts a call from any other
