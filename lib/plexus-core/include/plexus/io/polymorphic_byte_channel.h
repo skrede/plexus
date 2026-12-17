@@ -37,42 +37,52 @@ public:
     {
         m_impl->send(bytes);
     }
+
     void close()
     {
         m_impl->close();
     }
+
     endpoint remote_endpoint() const
     {
         return m_impl->remote_endpoint();
     }
+
     void on_data(plexus::detail::move_only_function<void(std::span<const std::byte>)> cb)
     {
         m_impl->on_data(std::move(cb));
     }
+
     void on_closed(plexus::detail::move_only_function<void()> cb)
     {
         m_impl->on_closed(std::move(cb));
     }
+
     void on_error(plexus::detail::move_only_function<void(io_error)> cb)
     {
         m_impl->on_error(std::move(cb));
     }
+
     void on_protocol_close(plexus::detail::move_only_function<void(wire::close_cause)> cb)
     {
         m_impl->on_protocol_close(std::move(cb));
     }
+
     std::size_t backpressured() const
     {
         return m_impl->backpressured();
     }
+
     std::uint64_t scheduler_key() const
     {
         return m_impl->scheduler_key();
     }
+
     std::size_t max_frame_bytes() const
     {
         return m_impl->max_frame_bytes();
     }
+
     void on_drop(plexus::detail::move_only_function<void(const detail::drop_event &)> cb)
     {
         m_impl->on_drop(std::move(cb));

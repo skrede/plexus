@@ -40,22 +40,27 @@ public:
     {
         m_unidirectional = std::move(c);
     }
+
     void on_rpc_request(consumer c)
     {
         m_rpc_request = std::move(c);
     }
+
     void on_rpc_response(consumer c)
     {
         m_rpc_response = std::move(c);
     }
+
     void on_handshake_req(consumer c)
     {
         m_handshake_req = std::move(c);
     }
+
     void on_handshake_resp(consumer c)
     {
         m_handshake_resp = std::move(c);
     }
+
     void on_heartbeat(consumer c)
     {
         m_heartbeat = std::move(c);

@@ -93,10 +93,12 @@ public:
         clear();
         m_close.notify();
     }
+
     plexus::io::endpoint remote_endpoint() const
     {
         return m_remote;
     }
+
     bool closed() const noexcept
     {
         return m_close.closed();
@@ -106,6 +108,7 @@ public:
     {
         m_close.install(std::move(cb));
     }
+
     void on_shutdown(plexus::detail::move_only_function<void()> cb)
     {
         m_close.on_shutdown(std::move(cb));
