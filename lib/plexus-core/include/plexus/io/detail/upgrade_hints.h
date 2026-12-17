@@ -36,7 +36,7 @@ struct upgrade_hints
     {
         const bool same_host     = c.m_registry.same_host_for(node_name);
         const dispatch_hint hint = hint_for(c, fqn);
-        return c.m_policy ? c.m_policy(same_host, hint) : (same_host && any_set(hint));
+        return c.m_policy_cb ? c.m_policy_cb(same_host, hint) : (same_host && any_set(hint));
     }
 
     template<typename Coordinator>

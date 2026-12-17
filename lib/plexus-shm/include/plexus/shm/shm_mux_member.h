@@ -74,27 +74,27 @@ public:
 
     void on_accepted(plexus::detail::move_only_function<void(std::unique_ptr<channel_type>)> cb)
     {
-        m_on_accepted = std::move(cb);
+        m_on_accepted_cb = std::move(cb);
     }
 
     void on_dialed(plexus::detail::move_only_function<void(std::unique_ptr<channel_type>, const io::endpoint &)> cb)
     {
-        m_on_dialed = std::move(cb);
+        m_on_dialed_cb = std::move(cb);
     }
 
     void on_dial_failed(plexus::detail::move_only_function<void(const io::endpoint &, io::io_error)> cb)
     {
-        m_on_dial_failed = std::move(cb);
+        m_on_dial_failed_cb = std::move(cb);
     }
 
     void on_error(plexus::detail::move_only_function<void(io::io_error)> cb)
     {
-        m_on_error = std::move(cb);
+        m_on_error_cb = std::move(cb);
     }
 
     void listen(const io::endpoint &ep)
     {
-        m_retiring.deliver_or_retire(m_on_accepted, detail::mux_open(*this, ep, ring_role::both));
+        m_retiring.deliver_or_retire(m_on_accepted_cb, detail::mux_open(*this, ep, ring_role::both));
     }
 
     // Carries the dialed io::endpoint back so the engine correlates the completion to its slot.
@@ -103,7 +103,7 @@ public:
         auto ch = detail::mux_open(*this, ep, ring_role::both);
         if(!ch)
             return report_dial_fail(ep, io::io_error::connection_refused);
-        m_retiring.deliver_or_retire(m_on_dialed, std::move(ch), ep);
+        m_retiring.deliver_or_retire(m_on_dialed_cb, std::move(ch), ep);
     }
 
     void close()
@@ -238,15 +238,15 @@ private:
     detail::shm_geometry_map m_geometry;
     io::same_host_geometry m_default_geometry;
     upgrade_policy_fn m_upgrade_policy{&default_upgrade_policy};
-    plexus::detail::move_only_function<void(std::unique_ptr<channel_type>)> m_on_accepted;
-    plexus::detail::move_only_function<void(std::unique_ptr<channel_type>, const io::endpoint &)> m_on_dialed;
-    plexus::detail::move_only_function<void(const io::endpoint &, io::io_error)> m_on_dial_failed;
-    plexus::detail::move_only_function<void(io::io_error)> m_on_error;
+    plexus::detail::move_only_function<void(std::unique_ptr<channel_type>)> m_on_accepted_cb;
+    plexus::detail::move_only_function<void(std::unique_ptr<channel_type>, const io::endpoint &)> m_on_dialed_cb;
+    plexus::detail::move_only_function<void(const io::endpoint &, io::io_error)> m_on_dial_failed_cb;
+    plexus::detail::move_only_function<void(io::io_error)> m_on_error_cb;
 
     void report_dial_fail(const io::endpoint &ep, io::io_error e)
     {
-        if(m_on_dial_failed)
-            m_on_dial_failed(ep, e);
+        if(m_on_dial_failed_cb)
+            m_on_dial_failed_cb(ep, e);
     }
 };
 

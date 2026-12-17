@@ -44,12 +44,12 @@ public:
 
     void on_redial(plexus::detail::move_only_function<void()> cb)
     {
-        m_on_redial = std::move(cb);
+        m_on_redial_cb = std::move(cb);
     }
 
     void on_dead(plexus::detail::move_only_function<void()> cb)
     {
-        m_on_dead = std::move(cb);
+        m_on_dead_cb = std::move(cb);
     }
 
     // IDEMPOTENT while a dial is in flight, and an armed backoff is canceled: a second concurrent dial for the one slot
@@ -149,8 +149,8 @@ private:
     bool m_surrendered;
     bool m_dialing;
     bool m_denied;
-    plexus::detail::move_only_function<void()> m_on_redial;
-    plexus::detail::move_only_function<void()> m_on_dead;
+    plexus::detail::move_only_function<void()> m_on_redial_cb;
+    plexus::detail::move_only_function<void()> m_on_dead_cb;
 
     void schedule_redial()
     {
@@ -165,8 +165,8 @@ private:
     void dial()
     {
         m_dialing = true;
-        if(m_on_redial)
-            m_on_redial();
+        if(m_on_redial_cb)
+            m_on_redial_cb();
         m_transport.dial(m_endpoint);
     }
 
@@ -183,8 +183,8 @@ private:
     void report_dead()
     {
         m_surrendered = true;
-        if(m_on_dead)
-            m_on_dead();
+        if(m_on_dead_cb)
+            m_on_dead_cb();
     }
 };
 

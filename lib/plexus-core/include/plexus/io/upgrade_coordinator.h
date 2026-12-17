@@ -45,19 +45,19 @@ public:
     // Mints the send lane for an fqn (null channel = declined). Unset = inert (no upgrade member).
     void on_gate(plexus::detail::move_only_function<upgrade_mint<Channel>(std::string_view)> mint)
     {
-        m_mint = std::move(mint);
+        m_mint_cb = std::move(mint);
     }
 
     // Attaches a co-host ring as a consumer feeding (node_name, fqn)'s receive path (empty owner = declined).
     void on_receive_gate(plexus::detail::move_only_function<upgrade_receive(std::string_view, std::string_view)> mint)
     {
-        m_receive_mint = std::move(mint);
+        m_receive_mint_cb = std::move(mint);
     }
 
     // Unset = the generic default (same_host && any hint bit set).
     void on_policy(plexus::detail::move_only_function<bool(bool, dispatch_hint)> policy)
     {
-        m_policy = std::move(policy);
+        m_policy_cb = std::move(policy);
     }
 
     void set_topic_hint(std::string_view fqn, dispatch_hint hint)
@@ -188,9 +188,9 @@ private:
     detail::receive_lanes m_receive;
     detail::send_lanes<Channel> m_send;
     detail::upgrade_hint_table m_hints;
-    plexus::detail::move_only_function<upgrade_mint<Channel>(std::string_view)> m_mint;
-    plexus::detail::move_only_function<upgrade_receive(std::string_view, std::string_view)> m_receive_mint;
-    plexus::detail::move_only_function<bool(bool, dispatch_hint)> m_policy;
+    plexus::detail::move_only_function<upgrade_mint<Channel>(std::string_view)> m_mint_cb;
+    plexus::detail::move_only_function<upgrade_receive(std::string_view, std::string_view)> m_receive_mint_cb;
+    plexus::detail::move_only_function<bool(bool, dispatch_hint)> m_policy_cb;
     plexus::detail::move_only_function<void(std::chrono::milliseconds)> m_schedule_retry_cb;
     plexus::detail::move_only_function<void(Channel &)> m_lane_released_cb;
     plexus::detail::move_only_function<void(std::string_view, std::string_view, companion_event, reader_claim)> m_companion_send_cb;

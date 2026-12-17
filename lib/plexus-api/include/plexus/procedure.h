@@ -46,12 +46,12 @@ public:
     {
         io::endpoint_seam seam = n.endpoint_seam_for();
         seam.serve_procedure(seam.ctx, fqn, handler_fn{std::move(handler)});
-        m_retire = [seam, fqn = m_fqn] { seam.retire_procedure(seam.ctx, fqn); };
+        m_retire_cb = [seam, fqn = m_fqn] { seam.retire_procedure(seam.ctx, fqn); };
     }
 
     procedure(procedure &&other) noexcept
             : m_fqn(std::move(other.m_fqn))
-            , m_retire(std::exchange(other.m_retire, nullptr))
+            , m_retire_cb(std::exchange(other.m_retire_cb, nullptr))
     {
     }
 
@@ -61,13 +61,13 @@ public:
 
     ~procedure()
     {
-        if(m_retire != nullptr)
-            m_retire();
+        if(m_retire_cb != nullptr)
+            m_retire_cb();
     }
 
 private:
     std::string m_fqn;
-    plexus::detail::move_only_function<void()> m_retire;
+    plexus::detail::move_only_function<void()> m_retire_cb;
 };
 
 // An encode/decode adaptation around the bytes procedure. There is NO inproc fast path for RPC
@@ -94,12 +94,12 @@ public:
     {
         io::endpoint_seam seam = n.endpoint_seam_for();
         seam.serve_procedure(seam.ctx, fqn, handler_fn{adapt(std::move(handler), std::move(req_codec), std::move(res_codec))});
-        m_retire = [seam, fqn = m_fqn] { seam.retire_procedure(seam.ctx, fqn); };
+        m_retire_cb = [seam, fqn = m_fqn] { seam.retire_procedure(seam.ctx, fqn); };
     }
 
     procedure(procedure &&other) noexcept
             : m_fqn(std::move(other.m_fqn))
-            , m_retire(std::exchange(other.m_retire, nullptr))
+            , m_retire_cb(std::exchange(other.m_retire_cb, nullptr))
     {
     }
 
@@ -109,8 +109,8 @@ public:
 
     ~procedure()
     {
-        if(m_retire != nullptr)
-            m_retire();
+        if(m_retire_cb != nullptr)
+            m_retire_cb();
     }
 
 private:
@@ -140,7 +140,7 @@ private:
     }
 
     std::string m_fqn;
-    plexus::detail::move_only_function<void()> m_retire;
+    plexus::detail::move_only_function<void()> m_retire_cb;
 };
 
 }

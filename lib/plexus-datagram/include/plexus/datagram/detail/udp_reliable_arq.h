@@ -72,8 +72,8 @@ public:
         m_recv.on_deliver(
                 [this](std::uint16_t seq, bool fragmented, std::span<const std::byte> bytes)
                 {
-                    if(m_on_deliver_seq)
-                        m_on_deliver_seq(seq, fragmented, bytes);
+                    if(m_on_deliver_seq_cb)
+                        m_on_deliver_seq_cb(seq, fragmented, bytes);
                 });
     }
 
@@ -82,27 +82,27 @@ public:
 
     void on_transmit(plexus::detail::move_only_function<void(std::uint16_t, std::span<const std::byte>, bool)> cb)
     {
-        m_on_transmit = std::move(cb);
+        m_on_transmit_cb = std::move(cb);
     }
 
     void on_send_ack(plexus::detail::move_only_function<void(const wire::udp_ack &)> cb)
     {
-        m_on_send_ack = std::move(cb);
+        m_on_send_ack_cb = std::move(cb);
     }
 
     void on_deliver_seq(plexus::detail::move_only_function<void(std::uint16_t, bool, std::span<const std::byte>)> cb)
     {
-        m_on_deliver_seq = std::move(cb);
+        m_on_deliver_seq_cb = std::move(cb);
     }
 
     void on_exhausted(plexus::detail::move_only_function<void()> cb)
     {
-        m_on_exhausted = std::move(cb);
+        m_on_exhausted_cb = std::move(cb);
     }
 
     void on_window_advance(plexus::detail::move_only_function<void()> cb)
     {
-        m_on_window_advance = std::move(cb);
+        m_on_window_advance_cb = std::move(cb);
     }
 
     bool window_has_room() const noexcept
@@ -193,16 +193,16 @@ private:
     udp_rto_estimator m_rto;
     plexus::io::detail::pending_ops m_pending;
     bool m_dead{false};
-    plexus::detail::move_only_function<void(std::uint16_t, std::span<const std::byte>, bool)> m_on_transmit;
-    plexus::detail::move_only_function<void(const wire::udp_ack &)> m_on_send_ack;
-    plexus::detail::move_only_function<void(std::uint16_t, bool, std::span<const std::byte>)> m_on_deliver_seq;
-    plexus::detail::move_only_function<void()> m_on_exhausted;
-    plexus::detail::move_only_function<void()> m_on_window_advance;
+    plexus::detail::move_only_function<void(std::uint16_t, std::span<const std::byte>, bool)> m_on_transmit_cb;
+    plexus::detail::move_only_function<void(const wire::udp_ack &)> m_on_send_ack_cb;
+    plexus::detail::move_only_function<void(std::uint16_t, bool, std::span<const std::byte>)> m_on_deliver_seq_cb;
+    plexus::detail::move_only_function<void()> m_on_exhausted_cb;
+    plexus::detail::move_only_function<void()> m_on_window_advance_cb;
 
     void transmit(std::uint16_t seq, slot &s)
     {
-        if(m_on_transmit)
-            m_on_transmit(seq, std::span<const std::byte>{s.bytes}, s.fragmented);
+        if(m_on_transmit_cb)
+            m_on_transmit_cb(seq, std::span<const std::byte>{s.bytes}, s.fragmented);
     }
 
     void arm(std::uint16_t seq)
@@ -243,8 +243,8 @@ private:
             free_segment(m_slots.base(), /*sample_rtt=*/true);
             m_slots.advance();
         }
-        if(m_slots.base() != before && m_on_window_advance)
-            m_on_window_advance();
+        if(m_slots.base() != before && m_on_window_advance_cb)
+            m_on_window_advance_cb();
     }
 
     // A selectively-acked hole above the base: cancel its retransmit; the gap below it keeps the base.
@@ -268,7 +268,7 @@ private:
 
     void send_ack()
     {
-        if(!m_on_send_ack)
+        if(!m_on_send_ack_cb)
             return;
         wire::udp_ack ack;
         ack.cumulative = m_recv.cumulative();
@@ -277,7 +277,7 @@ private:
         for(std::size_t i = 0; i < wire::udp_ack::bitmap_bits; ++i)
             if(m_recv.buffered_at(i + 1))
                 ack.mark_hole(i);
-        m_on_send_ack(ack);
+        m_on_send_ack_cb(ack);
     }
 
     void exhausted()
@@ -285,8 +285,8 @@ private:
         if(m_dead)
             return;
         m_dead = true;
-        if(m_on_exhausted)
-            m_on_exhausted();
+        if(m_on_exhausted_cb)
+            m_on_exhausted_cb();
     }
 };
 

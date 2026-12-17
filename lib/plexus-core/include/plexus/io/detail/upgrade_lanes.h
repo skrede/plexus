@@ -40,9 +40,9 @@ struct upgrade_lanes
     template<typename Coordinator>
     static fallback_reason attach(Coordinator &c, std::string_view node_name, std::string_view fqn)
     {
-        if(!c.m_receive_mint || !awaits_offer(c, node_name, fqn))
+        if(!c.m_receive_mint_cb || !awaits_offer(c, node_name, fqn))
             return fallback_reason::none;
-        upgrade_receive received = c.m_receive_mint(node_name, fqn);
+        upgrade_receive received = c.m_receive_mint_cb(node_name, fqn);
         if(!received.engaged())
             return received.reason;
         receive_lane *lane = find_receive_lane(c.m_receive, node_name, fqn);

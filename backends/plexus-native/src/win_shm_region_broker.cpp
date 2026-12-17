@@ -116,7 +116,7 @@ plexus::shm::region_status win_shm_region_broker::attach(std::string_view name, 
     if(const auto status = detail::sanitize_region_name(name, canonical); status != shm_error::ok)
         return detail::to_status(status);
 
-    if(m_attach_policy && !m_attach_policy(canonical))
+    if(m_attach_policy_cb && !m_attach_policy_cb(canonical))
         return plexus::shm::region_status::denied;
 
     const std::wstring wname = widen(canonical);
@@ -133,7 +133,7 @@ plexus::shm::region_status win_shm_region_broker::unlink(std::string_view)
 
 void win_shm_region_broker::set_attach_policy(plexus::detail::move_only_function<bool(std::string_view)> policy)
 {
-    m_attach_policy = std::move(policy);
+    m_attach_policy_cb = std::move(policy);
 }
 
 }

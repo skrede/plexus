@@ -46,7 +46,7 @@ public:
     // reassembler on release.
     void on_deliver(plexus::detail::move_only_function<void(std::uint16_t, bool, std::span<const std::byte>)> cb)
     {
-        m_on_deliver = std::move(cb);
+        m_on_deliver_cb = std::move(cb);
     }
 
     outcome feed(std::uint16_t seq, bool fragmented, std::span<const std::byte> bytes)
@@ -103,7 +103,7 @@ private:
     std::vector<slot> m_slots;
     std::size_t m_base; // ring index of `expected`
     std::uint16_t m_expected;
-    plexus::detail::move_only_function<void(std::uint16_t, bool, std::span<const std::byte>)> m_on_deliver;
+    plexus::detail::move_only_function<void(std::uint16_t, bool, std::span<const std::byte>)> m_on_deliver_cb;
 
     // Release the run of contiguous present slots from the base until the next gap, advancing
     // expected and the ring base past each; the vacated slot's capacity is retained for reuse.
@@ -112,8 +112,8 @@ private:
         while(m_slots[m_base].present)
         {
             auto &s = m_slots[m_base];
-            if(m_on_deliver)
-                m_on_deliver(m_expected, s.fragmented, std::span<const std::byte>{s.bytes});
+            if(m_on_deliver_cb)
+                m_on_deliver_cb(m_expected, s.fragmented, std::span<const std::byte>{s.bytes});
             s.present = false;
             ++m_expected;
             m_base = (m_base + 1) % m_window;

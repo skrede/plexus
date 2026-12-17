@@ -86,9 +86,9 @@ struct upgrade_send_lanes
     template<typename Coordinator>
     static fallback_reason ensure(Coordinator &c, std::string_view fqn)
     {
-        if(!c.m_mint || find_send_lane(c.m_send, fqn) != nullptr)
+        if(!c.m_mint_cb || find_send_lane(c.m_send, fqn) != nullptr)
             return fallback_reason::none;
-        auto minted = c.m_mint(fqn);
+        auto minted = c.m_mint_cb(fqn);
         if(!minted.channel)
             return minted.reason;
         c.m_send.push_back(

@@ -93,13 +93,13 @@ public:
 
     void on_liveness(plexus::detail::move_only_function<void(const liveness_event &)> cb)
     {
-        m_on_liveness = std::move(cb);
+        m_on_liveness_cb = std::move(cb);
     }
 
     // Runs on the SAME single tick — NOT a second timer.
     void on_tick_action(plexus::detail::move_only_function<void()> cb)
     {
-        m_on_tick_action = std::move(cb);
+        m_on_tick_action_cb = std::move(cb);
     }
 
 private:
@@ -108,8 +108,8 @@ private:
     std::chrono::nanoseconds m_granularity;
     io::detail::pending_ops m_ops;
     Storage m_storage;
-    plexus::detail::move_only_function<void(const liveness_event &)> m_on_liveness;
-    plexus::detail::move_only_function<void()> m_on_tick_action;
+    plexus::detail::move_only_function<void(const liveness_event &)> m_on_liveness_cb;
+    plexus::detail::move_only_function<void()> m_on_tick_action_cb;
 
     std::uint64_t now_ns() const
     {
@@ -134,15 +134,15 @@ private:
     void on_tick()
     {
         detail::scan_liveness(m_storage, now_ns(), [this](const liveness_event &ev) { fire(ev); });
-        if(m_on_tick_action)
-            m_on_tick_action();
+        if(m_on_tick_action_cb)
+            m_on_tick_action_cb();
         arm_tick();
     }
 
     void fire(const liveness_event &ev)
     {
-        if(m_on_liveness)
-            m_on_liveness(ev);
+        if(m_on_liveness_cb)
+            m_on_liveness_cb(ev);
     }
 };
 

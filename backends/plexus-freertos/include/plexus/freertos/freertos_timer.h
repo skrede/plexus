@@ -44,7 +44,7 @@ public:
 
     void async_wait(plexus::detail::move_only_function<void(std::error_code)> handler)
     {
-        m_handler = std::move(handler);
+        m_handler_cb = std::move(handler);
     }
 
     void cancel()
@@ -56,12 +56,12 @@ public:
     // Lets the executor skip the tick read when no timer could fire.
     bool armed() const noexcept
     {
-        return m_active && m_handler;
+        return m_active && m_handler_cb;
     }
 
     bool try_fire(TickType_t now)
     {
-        if(!m_active || !m_handler || now < m_expiry)
+        if(!m_active || !m_handler_cb || now < m_expiry)
             return false;
         m_active = false;
         complete_pending(std::error_code{});
@@ -71,14 +71,14 @@ public:
 private:
     freertos_executor &m_exec;
     TickType_t m_expiry;
-    plexus::detail::move_only_function<void(std::error_code)> m_handler;
+    plexus::detail::move_only_function<void(std::error_code)> m_handler_cb;
     bool m_active;
 
     void complete_pending(std::error_code ec)
     {
-        if(m_handler)
+        if(m_handler_cb)
         {
-            auto h = std::exchange(m_handler, nullptr);
+            auto h = std::exchange(m_handler_cb, nullptr);
             h(ec);
         }
     }

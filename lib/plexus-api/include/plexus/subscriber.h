@@ -63,11 +63,11 @@ public:
         io::endpoint_seam seam       = n.endpoint_seam_for();
         const auto rid =
                 seam.register_subscriber(seam.ctx, fqn, local_qos, plexus::detail::adapt_bytes_callback(std::move(cb)), std::nullopt, {}, nullptr, io::object_dispatch{}, std::nullopt);
-        m_retire = [seam, rid] { seam.retire_subscriber(seam.ctx, rid); };
+        m_retire_cb = [seam, rid] { seam.retire_subscriber(seam.ctx, rid); };
     }
 
     subscriber(subscriber &&other) noexcept
-            : m_retire(std::exchange(other.m_retire, nullptr))
+            : m_retire_cb(std::exchange(other.m_retire_cb, nullptr))
     {
     }
 
@@ -77,12 +77,12 @@ public:
 
     ~subscriber()
     {
-        if(m_retire != nullptr)
-            m_retire();
+        if(m_retire_cb != nullptr)
+            m_retire_cb();
     }
 
 private:
-    plexus::detail::move_only_function<void()> m_retire;
+    plexus::detail::move_only_function<void()> m_retire_cb;
 };
 
 // The ctor registers BOTH a bytes decode adapter and a process-tier object-dispatch entry

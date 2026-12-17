@@ -66,7 +66,7 @@ public:
 
     void on_data(plexus::detail::move_only_function<void(std::span<const std::byte>)> cb)
     {
-        m_on_data = std::move(cb);
+        m_on_data_cb = std::move(cb);
     }
 
     void on_closed(plexus::detail::move_only_function<void()> cb)
@@ -135,7 +135,7 @@ public:
 
 private:
     std::unique_ptr<Lower> m_lower;
-    plexus::detail::move_only_function<void(std::span<const std::byte>)> m_on_data;
+    plexus::detail::move_only_function<void(std::span<const std::byte>)> m_on_data_cb;
     wire_tap m_on_wire;
     std::uint64_t m_send_seq;
     std::uint64_t m_recv_seq;
@@ -147,8 +147,8 @@ private:
                 {
                     if(m_on_wire)
                         m_on_wire(recording::wire_direction::in, m_recv_seq++, bytes);
-                    if(m_on_data)
-                        m_on_data(bytes);
+                    if(m_on_data_cb)
+                        m_on_data_cb(bytes);
                 });
     }
 };

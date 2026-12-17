@@ -27,19 +27,19 @@ template<typename Mux, typename M>
 void wire_member(Mux &mux, M &m)
 {
     using C = typename M::channel_type;
-    m.on_accepted([&mux](std::unique_ptr<C> ch) { mux.m_retiring.deliver_or_retire(mux.m_on_accepted, mux_wrap(std::move(ch))); });
-    m.on_dialed([&mux](std::unique_ptr<C> ch, const endpoint &ep) { mux.m_retiring.deliver_or_retire(mux.m_on_dialed, mux_wrap(std::move(ch)), ep); });
+    m.on_accepted([&mux](std::unique_ptr<C> ch) { mux.m_retiring.deliver_or_retire(mux.m_on_accepted_cb, mux_wrap(std::move(ch))); });
+    m.on_dialed([&mux](std::unique_ptr<C> ch, const endpoint &ep) { mux.m_retiring.deliver_or_retire(mux.m_on_dialed_cb, mux_wrap(std::move(ch)), ep); });
     m.on_dial_failed(
             [&mux](const endpoint &ep, io_error e)
             {
-                if(mux.m_on_dial_failed)
-                    mux.m_on_dial_failed(ep, e);
+                if(mux.m_on_dial_failed_cb)
+                    mux.m_on_dial_failed_cb(ep, e);
             });
     m.on_error(
             [&mux](io_error e)
             {
-                if(mux.m_on_error)
-                    mux.m_on_error(e);
+                if(mux.m_on_error_cb)
+                    mux.m_on_error_cb(e);
             });
 }
 

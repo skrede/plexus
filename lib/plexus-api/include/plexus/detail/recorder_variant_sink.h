@@ -33,7 +33,7 @@ public:
     recorder_variant_sink(recorder_block &blk, plexus::detail::move_only_function<io::capture_fidelity(std::uint64_t)> fidelity, type_id_resolver type_id)
             : m_block(blk)
             , m_empty_info{}
-            , m_fidelity_resolver(std::move(fidelity))
+            , m_fidelity_resolver_cb(std::move(fidelity))
             , m_type_id_resolver(std::move(type_id))
     {
     }
@@ -52,7 +52,7 @@ public:
     // The timestamp source a max_hz rule throttles against; unset disables max_hz throttling.
     void set_clock(plexus::detail::move_only_function<std::uint64_t()> clock)
     {
-        m_clock = std::move(clock);
+        m_clock_cb = std::move(clock);
     }
 
     void on_message_published(std::string_view fqn, const io::message_view &v) override
@@ -99,17 +99,17 @@ private:
     recorder_block &m_block;
     const io::message_info m_empty_info;
     io::recording::record_rate_gate m_rate_gate;
-    plexus::detail::move_only_function<std::uint64_t()> m_clock;
-    plexus::detail::move_only_function<io::capture_fidelity(std::uint64_t)> m_fidelity_resolver;
+    plexus::detail::move_only_function<std::uint64_t()> m_clock_cb;
+    plexus::detail::move_only_function<io::capture_fidelity(std::uint64_t)> m_fidelity_resolver_cb;
     type_id_resolver m_type_id_resolver;
 
     void sample(std::string_view fqn, const io::message_info &info, const io::message_view &v)
     {
         const std::uint64_t hash = wire::fqn_topic_hash(fqn);
-        if(!m_rate_gate.admit(hash, m_rate_gate.needs_clock() && m_clock ? m_clock() : 0u))
+        if(!m_rate_gate.admit(hash, m_rate_gate.needs_clock() && m_clock_cb ? m_clock_cb() : 0u))
             return;
         const std::span<const std::byte> bytes = v;
-        const io::capture_fidelity fidelity    = m_fidelity_resolver ? m_fidelity_resolver(hash) : io::capture_fidelity::payload;
+        const io::capture_fidelity fidelity    = m_fidelity_resolver_cb ? m_fidelity_resolver_cb(hash) : io::capture_fidelity::payload;
         const std::optional<std::uint64_t> id  = m_type_id_resolver ? m_type_id_resolver(hash) : std::nullopt;
         record([&](auto &m) { m.record_sample(hash, info, id.value_or(0), id.has_value(), fidelity, bytes); });
     }

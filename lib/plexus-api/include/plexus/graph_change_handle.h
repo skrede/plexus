@@ -29,32 +29,32 @@ class graph_change_handle
     struct sink : io::observer
     {
         sink(plexus::detail::move_only_function<void(std::uint64_t)> on_changed, plexus::detail::move_only_function<void(const graph::graph_change &)> on_delta)
-                : m_on_changed(std::move(on_changed))
-                , m_on_delta(std::move(on_delta))
+                : m_on_changed_cb(std::move(on_changed))
+                , m_on_delta_cb(std::move(on_delta))
         {
         }
 
         void on_graph_changed(std::uint64_t generation) override
         {
-            if(m_on_changed != nullptr)
-                m_on_changed(generation);
+            if(m_on_changed_cb != nullptr)
+                m_on_changed_cb(generation);
         }
 
         void on_graph_delta(const graph::graph_change &change) override
         {
-            if(m_on_delta != nullptr)
-                m_on_delta(change);
+            if(m_on_delta_cb != nullptr)
+                m_on_delta_cb(change);
         }
 
         // The engine gates the host edge-log on this property, so it is engaged only when the consumer
         // supplied a delta callback: a coarse-only handle leaves the log inert.
         bool observes_graph() const override
         {
-            return m_on_delta != nullptr;
+            return m_on_delta_cb != nullptr;
         }
 
-        plexus::detail::move_only_function<void(std::uint64_t)> m_on_changed;
-        plexus::detail::move_only_function<void(const graph::graph_change &)> m_on_delta;
+        plexus::detail::move_only_function<void(std::uint64_t)> m_on_changed_cb;
+        plexus::detail::move_only_function<void(const graph::graph_change &)> m_on_delta_cb;
     };
 
 public:
@@ -64,7 +64,7 @@ public:
             : m_sink(std::make_unique<sink>(std::move(on_changed), std::move(on_delta)))
     {
         engine.observation().fanout().add(*m_sink);
-        m_retire = [engine_ptr = &engine, sink_ptr = m_sink.get(), ex = detail::held_executor<typename Engine::executor_type>(executor)]
+        m_retire_cb = [engine_ptr = &engine, sink_ptr = m_sink.get(), ex = detail::held_executor<typename Engine::executor_type>(executor)]
         {
             detail::check_affinity<typename Engine::policy_type>(ex, "~graph_change_handle");
             engine_ptr->observation().fanout().remove(*sink_ptr);
@@ -73,7 +73,7 @@ public:
 
     graph_change_handle(graph_change_handle &&other) noexcept
             : m_sink(std::move(other.m_sink))
-            , m_retire(std::exchange(other.m_retire, nullptr))
+            , m_retire_cb(std::exchange(other.m_retire_cb, nullptr))
     {
     }
 
@@ -83,13 +83,13 @@ public:
 
     ~graph_change_handle()
     {
-        if(m_retire != nullptr)
-            m_retire();
+        if(m_retire_cb != nullptr)
+            m_retire_cb();
     }
 
 private:
     std::unique_ptr<sink> m_sink;
-    plexus::detail::move_only_function<void()> m_retire;
+    plexus::detail::move_only_function<void()> m_retire_cb;
 };
 
 }

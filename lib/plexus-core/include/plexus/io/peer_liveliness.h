@@ -96,7 +96,7 @@ public:
 
     void on_verdict(plexus::detail::move_only_function<void(const peer_liveliness_event &)> cb)
     {
-        m_on_verdict = std::move(cb);
+        m_on_verdict_cb = std::move(cb);
     }
 
     void add_subscriber()
@@ -126,7 +126,7 @@ private:
     combine m_policy;
     std::size_t m_subscribers;
     Storage m_storage;
-    plexus::detail::move_only_function<void(const peer_liveliness_event &)> m_on_verdict;
+    plexus::detail::move_only_function<void(const peer_liveliness_event &)> m_on_verdict_cb;
 
     static std::uint64_t miss_window(const liveliness_options &opts)
     {
@@ -159,10 +159,10 @@ private:
 
     void emit(const node_id &id, const detail::signal_view &sv, detail::fuse_outcome outcome)
     {
-        if(m_subscribers == 0 || !m_on_verdict)
+        if(m_subscribers == 0 || !m_on_verdict_cb)
             return;
         const liveliness_verdict verdict = outcome == detail::fuse_outcome::alive ? liveliness_verdict::alive : liveliness_verdict::lost;
-        m_on_verdict(peer_liveliness_event{id, verdict, detail::contributing_mask(sv, outcome)});
+        m_on_verdict_cb(peer_liveliness_event{id, verdict, detail::contributing_mask(sv, outcome)});
     }
 
     bool is_reapable(const peer_state &state, std::uint64_t now_ns) const

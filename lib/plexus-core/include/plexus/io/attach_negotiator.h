@@ -45,7 +45,7 @@ public:
 
     void on_install_security(plexus::detail::move_only_function<bool(const security_negotiation &)> cb)
     {
-        m_install_security = std::move(cb);
+        m_install_security_cb = std::move(cb);
     }
 
     void set_security_seam(const security_seam *seam) noexcept
@@ -162,9 +162,9 @@ public:
         m_authenticated_host_identity = authenticated_peer_id(m_pending_attach.facts);
         if(channel_is_self_securing)
             return install_result::installed;
-        if(!m_install_security)
+        if(!m_install_security_cb)
             return install_result::no_hook;
-        return m_install_security(m_pending_attach.negotiation) ? install_result::installed : install_result::failed;
+        return m_install_security_cb(m_pending_attach.negotiation) ? install_result::installed : install_result::failed;
     }
 
     void clear_identity(detail::engine_internal_t) noexcept
@@ -178,7 +178,7 @@ public:
     }
 
 private:
-    plexus::detail::move_only_function<bool(const security_negotiation &)> m_install_security;
+    plexus::detail::move_only_function<bool(const security_negotiation &)> m_install_security_cb;
     const security_seam *m_install_security_seam;
     pending_attach m_pending_attach;
     std::optional<node_id> m_authenticated_host_identity;

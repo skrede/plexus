@@ -78,22 +78,22 @@ public:
 
     void on_accepted(plexus::detail::move_only_function<void(std::unique_ptr<polymorphic_byte_channel>)> cb)
     {
-        m_on_accepted = std::move(cb);
+        m_on_accepted_cb = std::move(cb);
     }
 
     void on_dialed(plexus::detail::move_only_function<void(std::unique_ptr<polymorphic_byte_channel>, const endpoint &)> cb)
     {
-        m_on_dialed = std::move(cb);
+        m_on_dialed_cb = std::move(cb);
     }
 
     void on_dial_failed(plexus::detail::move_only_function<void(const endpoint &, io_error)> cb)
     {
-        m_on_dial_failed = std::move(cb);
+        m_on_dial_failed_cb = std::move(cb);
     }
 
     void on_error(plexus::detail::move_only_function<void(io_error)> cb)
     {
-        m_on_error = std::move(cb);
+        m_on_error_cb = std::move(cb);
     }
 
     void listen(const endpoint &ep)
@@ -127,10 +127,10 @@ private:
     std::tuple<Members &...> m_members;
     selection_hook m_hook;
     detail::retiring_table<polymorphic_byte_channel> m_retiring;
-    plexus::detail::move_only_function<void(io_error)> m_on_error;
-    plexus::detail::move_only_function<void(const endpoint &, io_error)> m_on_dial_failed;
-    plexus::detail::move_only_function<void(std::unique_ptr<polymorphic_byte_channel>)> m_on_accepted;
-    plexus::detail::move_only_function<void(std::unique_ptr<polymorphic_byte_channel>, const endpoint &)> m_on_dialed;
+    plexus::detail::move_only_function<void(io_error)> m_on_error_cb;
+    plexus::detail::move_only_function<void(const endpoint &, io_error)> m_on_dial_failed_cb;
+    plexus::detail::move_only_function<void(std::unique_ptr<polymorphic_byte_channel>)> m_on_accepted_cb;
+    plexus::detail::move_only_function<void(std::unique_ptr<polymorphic_byte_channel>, const endpoint &)> m_on_dialed_cb;
 
     template<typename Mux, typename M>
     friend void detail::wire_member(Mux &, M &);

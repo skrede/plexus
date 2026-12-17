@@ -23,7 +23,7 @@ public:
     static constexpr std::size_t k_max_region_size = 1u << 30;
 
     win_shm_region_broker()
-            : m_attach_policy([](std::string_view) { return true; })
+            : m_attach_policy_cb([](std::string_view) { return true; })
     {
     }
 
@@ -46,7 +46,7 @@ public:
     void set_attach_policy(plexus::detail::move_only_function<bool(std::string_view)> policy);
 
 private:
-    plexus::detail::move_only_function<bool(std::string_view)> m_attach_policy;
+    plexus::detail::move_only_function<bool(std::string_view)> m_attach_policy_cb;
 
     // The native mapping HANDLE is passed as void* so <windows.h> stays out of
     // this header; both helpers construct the friended win_region_handle.

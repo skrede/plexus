@@ -23,7 +23,7 @@ public:
     static constexpr std::size_t k_max_region_size = 1u << 30;
 
     posix_shm_region_broker()
-            : m_attach_policy([](std::string_view) { return true; })
+            : m_attach_policy_cb([](std::string_view) { return true; })
     {
     }
 
@@ -48,7 +48,7 @@ public:
     void set_attach_policy(plexus::detail::move_only_function<bool(std::string_view)> policy);
 
 private:
-    plexus::detail::move_only_function<bool(std::string_view)> m_attach_policy;
+    plexus::detail::move_only_function<bool(std::string_view)> m_attach_policy_cb;
 
     // finish_create closes the fd on failure and removes the name only when the sizing failed, while the object is still
     // zero length; a mapping failure leaves the name. finish_attach never unlinks, and attaches a zero-length object
