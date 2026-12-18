@@ -137,6 +137,6 @@ private:
 }
 
 static_assert(plexus::io::transport_backend<plexus::inproc::inproc_transport<>, plexus::inproc::inproc_policy>,
-              "inproc_transport must satisfy transport_backend — check the listen/dial/on_* surface");
+              "inproc_transport must satisfy transport_backend; check the listen/dial/on_* surface");
 
 #endif

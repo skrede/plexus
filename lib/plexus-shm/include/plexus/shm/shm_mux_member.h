@@ -66,6 +66,7 @@ public:
             , m_post(std::move(post))
             , m_self()
             , m_retiring()
+            , m_upgrade_policy(&default_upgrade_policy)
     {
     }
 
@@ -97,7 +98,6 @@ public:
         m_retiring.deliver_or_retire(m_on_accepted_cb, detail::mux_open(*this, ep, ring_role::both));
     }
 
-    // Carries the dialed io::endpoint back so the engine correlates the completion to its slot.
     void dial(const io::endpoint &ep)
     {
         auto ch = detail::mux_open(*this, ep, ring_role::both);
@@ -237,7 +237,7 @@ private:
     io::detail::retiring_table<channel_type> m_retiring;
     detail::shm_geometry_map m_geometry;
     io::same_host_geometry m_default_geometry;
-    upgrade_policy_fn m_upgrade_policy{&default_upgrade_policy};
+    upgrade_policy_fn m_upgrade_policy;
     plexus::detail::move_only_function<void(std::unique_ptr<channel_type>)> m_on_accepted_cb;
     plexus::detail::move_only_function<void(std::unique_ptr<channel_type>, const io::endpoint &)> m_on_dialed_cb;
     plexus::detail::move_only_function<void(const io::endpoint &, io::io_error)> m_on_dial_failed_cb;

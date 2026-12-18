@@ -34,6 +34,6 @@ inline all_backends_mux make_all_backends_mux(unix_transport &local, asio_transp
 }
 
 static_assert(plexus::io::transport_backend<plexus::asio::all_backends_mux, plexus::muxify<plexus::asio::asio_policy>>,
-              "all_backends_mux must satisfy transport_backend — check the listen/dial/on_* surface");
+              "all_backends_mux must satisfy transport_backend; check the listen/dial/on_* surface");
 
 #endif

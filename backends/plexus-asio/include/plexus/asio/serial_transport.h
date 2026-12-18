@@ -90,8 +90,6 @@ public:
         deliver_listened(m_listens.emplace_back(m_io, ep), std::move(ch));
     }
 
-    // The dialed endpoint rides back through on_dialed / on_dial_failed so the engine correlates
-    // the completion to its slot by endpoint.
     void dial(const io::endpoint &ep)
     {
         std::error_code ec;
@@ -112,9 +110,6 @@ public:
 
     using channel_type = serial_channel;
     static constexpr std::array<std::string_view, 1> mux_schemes{"serial"};
-    // A cabled UART crosses the host boundary, so the scheme is remote — the classification
-    // transport_selector::select and io::tier_of both assign "serial" (fail-closed on the
-    // unrecognized scheme), which is what the multiplexer matches a serial candidate against.
     static constexpr io::transport_kind mux_tier = io::transport_kind::remote;
 
 private:
@@ -175,6 +170,6 @@ private:
 }
 
 static_assert(plexus::io::transport_backend<plexus::asio::serial_transport, plexus::asio::serial_policy>,
-              "serial_transport must satisfy transport_backend — check the listen/dial/on_* surface");
+              "serial_transport must satisfy transport_backend; check the listen/dial/on_* surface");
 
 #endif

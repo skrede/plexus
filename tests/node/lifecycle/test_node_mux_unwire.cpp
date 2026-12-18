@@ -107,13 +107,24 @@ using mux_node = plexus::node<inproc_policy, plexus::io::intra_node_transport<in
 
 struct host
 {
+    host()
+            : bus()
+            , ex(bus)
+            , self()
+            , remote(ex, bus)
+            , dialer(ex, bus)
+            , disc({})
+            , ep{"tcp", "mux-member:7000"}
+    {
+    }
+
     inproc_bus<> bus;
-    inproc_executor<> ex{bus};
+    inproc_executor<> ex;
     plexus::io::intra_node_transport<inproc_policy> self;
-    bus_member remote{ex, bus};
-    inproc_transport<> dialer{ex, bus};
-    plexus::discovery::static_discovery disc{{}};
-    const endpoint ep{"tcp", "mux-member:7000"};
+    bus_member remote;
+    inproc_transport<> dialer;
+    plexus::discovery::static_discovery disc;
+    const endpoint ep;
 
     void require_accept_retired_by_member()
     {

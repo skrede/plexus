@@ -71,9 +71,6 @@ public:
         m_dial_timeout = timeout;
     }
 
-    // The dialed endpoint rides the async closure so on_dialed / on_dial_failed carry it back:
-    // the engine correlates each completion to its slot by endpoint, not by arrival order
-    // (concurrent dials over one transport reorder).
     void dial(const io::endpoint &ep)
     {
         std::error_code pec;

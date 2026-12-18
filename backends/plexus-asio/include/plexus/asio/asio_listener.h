@@ -92,7 +92,7 @@ public:
         (void)m_acceptor.close(ec);
     }
 
-    uint16_t port() const
+    std::uint16_t port() const
     {
         std::error_code ec;
         auto ep = m_acceptor.local_endpoint(ec);

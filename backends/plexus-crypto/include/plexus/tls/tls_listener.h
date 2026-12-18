@@ -38,8 +38,6 @@ namespace plexus::tls {
 class tls_listener
 {
 public:
-    // no_delay disables Nagle on every accepted peer's lowest (TCP) layer (required-WITH-
-    // default true — the latency-MW default), set BEFORE the channel adopts the socket.
     tls_listener(::asio::io_context &io, const tls_credential &cred, stream::stream_inbound_options cfg = {}, bool no_delay = true, io::congestion congestion = io::congestion::block,
                  io::egress_capacity egress = io::egress_capacity::bounded_default(), plexus::asio::stream_socket_options socket_options = {})
             : m_io(io)
@@ -107,7 +105,7 @@ public:
         m_accepting.retire_accepted();
     }
 
-    uint16_t port() const
+    std::uint16_t port() const
     {
         std::error_code ec;
         auto ep = m_acceptor.local_endpoint(ec);
@@ -124,7 +122,7 @@ private:
     io::congestion m_congestion;
     io::egress_capacity m_egress_capacity;
     plexus::asio::stream_socket_options m_socket_options;
-    io::pending_dial_registry<tls_channel> m_accepting; // accepted-table owner
+    io::pending_dial_registry<tls_channel> m_accepting;
     std::chrono::nanoseconds m_handshake_timeout;
     plexus::asio::detail::dial_deadline<tls_channel> m_handshake_deadline;
     plexus::detail::move_only_function<void(std::unique_ptr<tls_channel>)> m_on_accepted_cb;
