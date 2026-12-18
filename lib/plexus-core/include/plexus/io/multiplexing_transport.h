@@ -29,16 +29,7 @@ namespace plexus::io {
 // NOT satisfy transport_backend against the multiplexer's policy) plus listen/dial/close, and
 // advertises the schemes it serves and its locality tier so the multiplexer routes over the pack.
 template<typename M>
-concept mux_member = requires(M &m, const endpoint &ep, plexus::detail::move_only_function<void(std::unique_ptr<typename M::channel_type>)> on_acc,
-                              plexus::detail::move_only_function<void(std::unique_ptr<typename M::channel_type>, const endpoint &)> on_ch,
-                              plexus::detail::move_only_function<void(const endpoint &, io_error)> on_dfail, plexus::detail::move_only_function<void(io_error)> on_err) {
-    { m.listen(ep) } -> std::same_as<void>;
-    m.on_accepted(std::move(on_acc));
-    { m.dial(ep) } -> std::same_as<void>;
-    m.on_dialed(std::move(on_ch));
-    m.on_dial_failed(std::move(on_dfail));
-    m.on_error(std::move(on_err));
-    { m.close() } -> std::same_as<void>;
+concept mux_member = transport_verbs<M, typename M::channel_type> && requires {
     { M::mux_schemes } -> std::convertible_to<std::span<const std::string_view>>;
     { M::mux_tier } -> std::convertible_to<transport_kind>;
 };

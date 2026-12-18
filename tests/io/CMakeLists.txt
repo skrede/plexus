@@ -31,6 +31,7 @@ set(PLEXUS_IO_TESTS
     test_executor_affinity
     test_driver_record
     test_session_gate_classify
+    test_io_error_class
     test_warn_line
     test_expected)
 
@@ -67,6 +68,10 @@ plexus_add_catch_test(test_psk_role_policy
 plexus_add_catch_test(test_decorating_transport
     SOURCES test_decorating_transport.cpp
     LINKS plexus::core)
+
+plexus_add_catch_test(test_transport_sinks
+    SOURCES test_transport_sinks.cpp
+    LINKS plexus::core plexus::inproc)
 
 # Drives two routing engines over one inproc bus, so unlike its sans-IO siblings it links a backend.
 plexus_add_catch_test(test_routing_engine_dial

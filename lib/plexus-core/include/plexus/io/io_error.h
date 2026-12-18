@@ -18,7 +18,9 @@ enum class io_error : uint8_t
     // congestion=block backpressure queue respectively.
     message_too_large,
     would_block,
-    unknown
+    unknown,
+    unsupported,
+    invalid_endpoint
 };
 
 }
