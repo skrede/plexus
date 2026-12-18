@@ -23,6 +23,8 @@
 #include <vector>
 #include <cstdint>
 #include <utility>
+#include <optional>
+#include <algorithm>
 #include <string_view>
 
 namespace conformance_model {
@@ -34,7 +36,12 @@ using model_executor = plexus::inproc::inproc_executor<plexus::testing::test_clo
 enum class model_flaw : std::uint8_t
 {
     none,
-    completes_dial_inline
+    completes_dial_inline,
+    settles_dial_twice,
+    ignores_cancel,
+    accepts_unserved_scheme,
+    reports_listen_failure_as_error,
+    closes_transport_early
 };
 
 constexpr std::string_view model_name(model_flaw flaw) noexcept
@@ -45,12 +52,25 @@ constexpr std::string_view model_name(model_flaw flaw) noexcept
             return "conforming model";
         case model_flaw::completes_dial_inline:
             return "model completing a dial inside dial()";
+        case model_flaw::settles_dial_twice:
+            return "model reporting a refused dial twice";
+        case model_flaw::ignores_cancel:
+            return "model ignoring cancel_dial";
+        case model_flaw::accepts_unserved_scheme:
+            return "model serving a scheme it does not serve";
+        case model_flaw::reports_listen_failure_as_error:
+            return "model raising on_error for a failed listen";
+        case model_flaw::closes_transport_early:
+            return "model settling close() before its last event";
     }
     return "model";
 }
 
-// The listener and the dialer share the bus's endpoint table. Every completion is posted, except the one the flaw
-// under test runs on the caller's stack.
+inline constexpr std::string_view model_scheme = "model";
+inline constexpr std::string_view held_address = "held";
+
+// The listener and the dialer share the bus's endpoint table. A dial to the held address stays pending until it is
+// canceled or the transport closes. Every completion is posted, and each flaw breaks exactly one rule of the contract.
 template<model_flaw Flaw>
 class model_transport : public plexus::io::detail::transport_sinks<model_channel>
 {
@@ -60,6 +80,7 @@ public:
             , m_bus(bus)
             , m_ex(ex)
             , m_listen_ids()
+            , m_held()
             , m_retiring()
     {
     }
@@ -74,29 +95,45 @@ public:
 
     plexus::io::listen_result listen(const plexus::io::endpoint &ep)
     {
+        if(const std::optional<plexus::io::io_error> e = unusable(ep))
+            return fail_listen(*e);
         const std::uint64_t id = m_bus.register_listener(ep, [this](std::unique_ptr<model_channel> ch) { post_accepted(std::move(ch)); });
         if(id == 0)
-            return plexus::detail::unexpected(plexus::io::io_error::address_in_use);
+            return fail_listen(plexus::io::io_error::address_in_use);
         m_listen_ids.push_back(id);
         return plexus::io::bound_endpoint{ep, 0, false};
     }
 
     void dial(const plexus::io::endpoint &ep)
     {
+        if(const std::optional<plexus::io::io_error> e = unusable(ep))
+            return post([this, ep, e = *e] { report_dial_failed(ep, e); });
+        if(ep.address == held_address)
+        {
+            m_held.push_back(ep);
+            return;
+        }
         std::unique_ptr<model_channel> dialer;
         if(!m_bus.accept(ep, [this, &dialer](auto &on_accepted) { dialer = this->connect_pair(on_accepted); }))
             return refuse(ep);
         post([this, ep, ch = std::move(dialer)]() mutable { m_retiring.deliver_or_retire(dialed_sink(), std::move(ch), ep); });
     }
 
-    void cancel_dial(const plexus::io::endpoint &)
+    void cancel_dial(const plexus::io::endpoint &ep)
     {
+        if(Flaw != model_flaw::ignores_cancel && std::erase(m_held, ep) > 0)
+            post([this, ep] { report_dial_failed(ep, plexus::io::io_error::timed_out); });
     }
 
     void close()
     {
+        if constexpr(Flaw == model_flaw::closes_transport_early)
+            notify_closed();
+        for(const plexus::io::endpoint &ep : std::exchange(m_held, {}))
+            post([this, ep] { report_dial_failed(ep, plexus::io::io_error::operation_aborted); });
         withdraw_listeners();
-        notify_closed();
+        if constexpr(Flaw != model_flaw::closes_transport_early)
+            notify_closed();
     }
 
     void set_accept_config(const plexus::io::accept_config &)
@@ -107,6 +144,7 @@ private:
     model_bus &m_bus;
     model_executor &m_ex;
     std::vector<std::uint64_t> m_listen_ids;
+    std::vector<plexus::io::endpoint> m_held;
     plexus::io::detail::retiring_table<model_channel> m_retiring;
 
     template<typename Sink>
@@ -125,11 +163,29 @@ private:
         post([this, ch = std::move(ch)]() mutable { m_retiring.deliver_or_retire(accepted_sink(), std::move(ch)); });
     }
 
+    std::optional<plexus::io::io_error> unusable(const plexus::io::endpoint &ep) const
+    {
+        if(Flaw != model_flaw::accepts_unserved_scheme && ep.scheme != model_scheme)
+            return plexus::io::io_error::unsupported;
+        if(ep.address.empty())
+            return plexus::io::io_error::invalid_endpoint;
+        return std::nullopt;
+    }
+
+    plexus::io::listen_result fail_listen(plexus::io::io_error e)
+    {
+        if constexpr(Flaw == model_flaw::reports_listen_failure_as_error)
+            post([this, e] { report_error(e); });
+        return plexus::detail::unexpected(e);
+    }
+
     void refuse(const plexus::io::endpoint &ep)
     {
         if constexpr(Flaw == model_flaw::completes_dial_inline)
             report_dial_failed(ep, plexus::io::io_error::connection_refused);
         else
+            post([this, ep] { report_dial_failed(ep, plexus::io::io_error::connection_refused); });
+        if constexpr(Flaw == model_flaw::settles_dial_twice)
             post([this, ep] { report_dial_failed(ep, plexus::io::io_error::connection_refused); });
     }
 

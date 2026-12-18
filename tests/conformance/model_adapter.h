@@ -8,6 +8,7 @@
 #include "plexus/testing/test_clock.h"
 #include "plexus/testing/conformance_adapter.h"
 
+#include <string>
 #include <cstdint>
 #include <string_view>
 
@@ -22,7 +23,8 @@ public:
 
     static constexpr std::string_view name    = model_name(Flaw);
     static constexpr std::int32_t pump_budget = 64;
-    static constexpr plexus::testing::conformance_config config{.delivers_accepts = true, .reports_listen_conflict = true};
+    static constexpr plexus::testing::conformance_config config{
+            .holds_pending_dial = true, .delivers_accepts = true, .refuses_unserved_scheme = true, .reports_listen_conflict = true, .parses_addresses = true};
 
     model_adapter()
             : m_bus()
@@ -53,17 +55,17 @@ public:
 
     plexus::io::endpoint served_endpoint() const
     {
-        return {"model", "served"};
+        return {std::string(model_scheme), "served"};
     }
 
     plexus::io::endpoint refused_endpoint() const
     {
-        return {"model", "refused"};
+        return {std::string(model_scheme), "refused"};
     }
 
     plexus::io::endpoint pending_endpoint() const
     {
-        return {"model", "held"};
+        return {std::string(model_scheme), std::string(held_address)};
     }
 
     plexus::io::endpoint unserved_endpoint() const
@@ -73,7 +75,7 @@ public:
 
     plexus::io::endpoint malformed_endpoint() const
     {
-        return {"model", ""};
+        return {std::string(model_scheme), ""};
     }
 
 private:

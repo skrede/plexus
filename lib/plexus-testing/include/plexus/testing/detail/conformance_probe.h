@@ -11,7 +11,6 @@
 #include <cstdint>
 #include <utility>
 #include <optional>
-#include <algorithm>
 #include <string_view>
 
 namespace plexus::testing::detail {
@@ -22,12 +21,19 @@ enum class event_kind : std::uint8_t
     dialed,
     dial_failed,
     error,
-    closed
+    closed,
+    data
 };
+
+// A source names what an event came from: one of the two transports, or a kept channel numbered from first_channel.
+inline constexpr std::int32_t listener_source = 0;
+inline constexpr std::int32_t dialer_source   = 1;
+inline constexpr std::int32_t first_channel   = 2;
 
 struct conformance_event
 {
     event_kind kind;
+    std::int32_t source;
     io::endpoint endpoint;
     std::optional<io::io_error> error;
     std::string_view scope;
@@ -55,14 +61,9 @@ public:
         m_scope = outer;
     }
 
-    void record(event_kind kind, io::endpoint endpoint, std::optional<io::io_error> error)
+    void record(std::int32_t source, event_kind kind, io::endpoint endpoint = {}, std::optional<io::io_error> error = std::nullopt)
     {
-        m_events.push_back(conformance_event{kind, std::move(endpoint), error, m_scope});
-    }
-
-    std::int32_t count(event_kind kind) const
-    {
-        return static_cast<std::int32_t>(std::ranges::count(m_events, kind, &conformance_event::kind));
+        m_events.push_back(conformance_event{kind, source, std::move(endpoint), error, m_scope});
     }
 
     const std::vector<conformance_event> &events() const noexcept
@@ -97,43 +98,34 @@ private:
     std::string_view m_outer;
 };
 
-template<typename Channel>
-plexus::detail::move_only_function<void(std::unique_ptr<Channel>)> accepted_sink(event_log &log, std::vector<std::unique_ptr<Channel>> &held)
+template<typename Keeper>
+plexus::detail::move_only_function<void(std::unique_ptr<typename Keeper::channel_type>)> accepted_sink(event_log &log, Keeper &keeper, std::int32_t source)
 {
-    return [&log, &held](std::unique_ptr<Channel> channel)
+    return [&log, &keeper, source](std::unique_ptr<typename Keeper::channel_type> channel)
     {
-        log.record(event_kind::accepted, {}, std::nullopt);
-        held.push_back(std::move(channel));
+        log.record(source, event_kind::accepted);
+        keeper.adopt(source, std::move(channel));
     };
 }
 
-template<typename Channel>
-plexus::detail::move_only_function<void(std::unique_ptr<Channel>, const io::endpoint &)> dialed_sink(event_log &log, std::vector<std::unique_ptr<Channel>> &held)
+template<typename Keeper>
+plexus::detail::move_only_function<void(std::unique_ptr<typename Keeper::channel_type>, const io::endpoint &)> dialed_sink(event_log &log, Keeper &keeper, std::int32_t source)
 {
-    return [&log, &held](std::unique_ptr<Channel> channel, const io::endpoint &ep)
+    return [&log, &keeper, source](std::unique_ptr<typename Keeper::channel_type> channel, const io::endpoint &ep)
     {
-        log.record(event_kind::dialed, ep, std::nullopt);
-        held.push_back(std::move(channel));
+        log.record(source, event_kind::dialed, ep);
+        keeper.adopt(source, std::move(channel));
     };
 }
 
-inline plexus::detail::move_only_function<void(const io::endpoint &, io::io_error)> dial_failed_sink(event_log &log)
+template<typename Transport, typename Keeper>
+void install_sinks(Transport &transport, event_log &log, Keeper &keeper, std::int32_t source)
 {
-    return [&log](const io::endpoint &ep, io::io_error e) { log.record(event_kind::dial_failed, ep, e); };
-}
-
-inline plexus::detail::move_only_function<void(io::io_error)> error_sink(event_log &log)
-{
-    return [&log](io::io_error e) { log.record(event_kind::error, {}, e); };
-}
-
-template<typename Transport, typename Channel>
-void install_sinks(Transport &transport, event_log &log, std::vector<std::unique_ptr<Channel>> &held)
-{
-    transport.on_accepted(accepted_sink(log, held));
-    transport.on_dialed(dialed_sink(log, held));
-    transport.on_dial_failed(dial_failed_sink(log));
-    transport.on_error(error_sink(log));
+    transport.on_accepted(accepted_sink(log, keeper, source));
+    transport.on_dialed(dialed_sink(log, keeper, source));
+    transport.on_dial_failed([&log, source](const io::endpoint &ep, io::io_error e) { log.record(source, event_kind::dial_failed, ep, e); });
+    transport.on_error([&log, source](io::io_error e) { log.record(source, event_kind::error, {}, e); });
+    transport.on_closed([&log, source] { log.record(source, event_kind::closed); });
 }
 
 template<typename A, typename Pred>
