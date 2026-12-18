@@ -7,6 +7,7 @@
 #include "plexus/io/reconnect_options.h"
 
 #include "plexus/io/detail/pending_ops.h"
+#include "plexus/io/detail/outage_record.h"
 #include "plexus/io/detail/session_timer.h"
 
 #include "plexus/policy.h"
@@ -34,9 +35,7 @@ public:
             , m_ops()
             , m_backoff_timer(executor, m_ops)
             , m_rng(seed)
-            , m_first_attempt()
-            , m_attempt(0)
-            , m_surrendered(false)
+            , m_outage()
             , m_dialing(false)
             , m_denied(false)
     {
@@ -59,8 +58,8 @@ public:
     {
         if(m_dialing || m_ops.closing())
             return;
-        m_denied        = false;
-        m_first_attempt = Clock::now();
+        m_denied = false;
+        m_outage.begin();
         m_backoff_timer.cancel();
         dial();
     }
@@ -79,8 +78,7 @@ public:
     // A completed session ends the outage, so no backoff may outlive it: left armed it would tear the session down.
     void note_connected()
     {
-        m_attempt     = 0;
-        m_surrendered = false;
+        m_outage.reset();
         m_backoff_timer.cancel();
     }
 
@@ -122,19 +120,19 @@ public:
     void on_channel_dropped()
     {
         m_dialing = false;
-        if(m_attempt == 0)
-            m_first_attempt = Clock::now();
+        if(m_outage.attempt() == 0)
+            m_outage.begin();
         schedule_redial();
     }
 
     std::uint32_t attempt_count() const noexcept
     {
-        return m_attempt;
+        return m_outage.attempt();
     }
 
     bool is_surrendered() const noexcept
     {
-        return m_surrendered;
+        return m_outage.is_surrendered();
     }
 
 private:
@@ -144,9 +142,7 @@ private:
     io::detail::pending_ops m_ops;
     io::detail::session_timer<Policy> m_backoff_timer;
     std::mt19937_64 m_rng;
-    typename Clock::time_point m_first_attempt;
-    std::uint32_t m_attempt;
-    bool m_surrendered;
+    io::detail::outage_record<Clock> m_outage;
     bool m_dialing;
     bool m_denied;
     plexus::detail::move_only_function<void()> m_on_redial_cb;
@@ -156,10 +152,10 @@ private:
     {
         if(m_denied)
             return;
-        ++m_attempt;
-        if(surrendered())
+        m_outage.next_attempt();
+        if(m_outage.surrendered(m_cfg))
             return report_dead();
-        m_backoff_timer.arm(compute_backoff(m_cfg, m_attempt, m_rng), [this] { dial(); });
+        m_backoff_timer.arm(compute_backoff(m_cfg, m_outage.attempt(), m_rng), [this] { dial(); });
     }
 
     void dial()
@@ -170,19 +166,9 @@ private:
         m_transport.dial(m_endpoint);
     }
 
-    bool surrendered() const noexcept
-    {
-        return surrender_reached(m_cfg, m_attempt, elapsed());
-    }
-
-    std::chrono::milliseconds elapsed() const noexcept
-    {
-        return std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - m_first_attempt);
-    }
-
     void report_dead()
     {
-        m_surrendered = true;
+        m_outage.mark_surrendered();
         if(m_on_dead_cb)
             m_on_dead_cb();
     }
