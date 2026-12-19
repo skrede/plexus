@@ -17,6 +17,7 @@
 
 #include "plexus/discovery/static_discovery.h"
 
+#include "plexus/testing/pump.h"
 #include "plexus/testing/inspect.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -133,6 +134,7 @@ TEST_CASE("accept deadline: an accepted connection that sends no attach request 
     silent_dialer silent{ex, bus};
     const clock_type::time_point start = clock_type::now();
     silent.transport.dial(ep_a);
+    plexus::testing::pump_steps_until(ex, [&] { return silent.channel != nullptr; }, 64);
     REQUIRE(silent.channel != nullptr);
     step_until(ex, [&] { return silent.closed; }, start + k_window + k_margin);
     const clock_type::duration elapsed = clock_type::now() - start;

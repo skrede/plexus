@@ -44,9 +44,11 @@ TEST_CASE("serial relisten: a channel from a listen the transport closed does no
     std::vector<channel_ptr> accepted;
     transport.on_accepted([&accepted](channel_ptr ch) { accepted.push_back(std::move(ch)); });
     transport.listen(serial_endpoint(::ttyname(closed_port.slave)));
+    plexus::testing::pump_until(io, [&] { return accepted.size() == 1; });
     REQUIRE(accepted.size() == 1);
     transport.close();
     transport.listen(serial_endpoint(::ttyname(open_port.slave)));
+    plexus::testing::pump_until(io, [&] { return accepted.size() == 2; });
     REQUIRE(accepted.size() == 2);
 
     accepted.front()->close();

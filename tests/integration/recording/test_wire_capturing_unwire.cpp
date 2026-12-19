@@ -7,6 +7,8 @@
 #include "plexus/io/endpoint.h"
 #include "plexus/io/wire_capturing_transport.h"
 
+#include "plexus/testing/pump.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <memory>
@@ -41,6 +43,7 @@ TEST_CASE("wire_capture: a capture destroyed before its inner transport leaves t
     capture.reset();
 
     dialer.dial(k_listen);
+    plexus::testing::pump_steps_until(ex, [&] { return inner.retiring_size() == 1; }, 64);
     REQUIRE(inner.retiring_size() == 1);
     REQUIRE(got.empty());
     ex.drain();
@@ -59,6 +62,7 @@ TEST_CASE("wire_capture: clearing the accept sink clears the inner transport's, 
     capture.listen(k_listen);
 
     dialer.dial(k_listen);
+    plexus::testing::pump_steps_until(ex, [&] { return inner.retiring_size() == 1; }, 64);
     REQUIRE(inner.retiring_size() == 1);
     REQUIRE(got.empty());
     ex.drain();

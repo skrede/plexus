@@ -1,5 +1,7 @@
 #include "test_routing_engine_inproc_common.h"
 
+#include "plexus/testing/pump.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 using namespace routing_inproc_fixture;
@@ -114,6 +116,7 @@ TEST_CASE("inproc routing: an engine destroyed without close leaves its still-li
     b.reset();
 
     a.links().dial_endpoint(ep_b);
+    plexus::testing::pump_steps_until(ex, [&] { return transport_b.retiring_size() == 1; }, 64);
     REQUIRE(transport_b.retiring_size() == 1);
     ex.drain();
     REQUIRE(transport_b.retiring_size() == 0);

@@ -32,6 +32,7 @@ TEST_CASE("serial relisten: a listener whose device is gone after a teardown rep
     transport.on_accepted([&accepted](channel_ptr ch) { accepted.push_back(std::move(ch)); });
     transport.on_error([&errors](pio::io_error) { ++errors; });
     transport.listen(serial_endpoint(link.string()));
+    plexus::testing::pump_until(io, [&] { return accepted.size() == 1; });
     REQUIRE(accepted.size() == 1);
 
     std::filesystem::remove(link);
@@ -62,6 +63,7 @@ TEST_CASE("serial relisten: a retired channel, a dialed channel and a channel cl
     transport.on_accepted([&accepted](channel_ptr ch) { accepted.push_back(std::move(ch)); });
     transport.on_dialed([&dialed](channel_ptr ch, const pio::endpoint &) { dialed.push_back(std::move(ch)); });
     transport.dial(serial_endpoint(::ttyname(pty.slave)));
+    plexus::testing::pump_until(io, [&] { return dialed.size() == 1; });
     REQUIRE(dialed.size() == 1);
     dialed.front()->close();
     settle(io, k_quiet);
@@ -69,6 +71,7 @@ TEST_CASE("serial relisten: a retired channel, a dialed channel and a channel cl
     CHECK(dialed.size() == 1);
 
     transport.listen(serial_endpoint(::ttyname(pty.slave)));
+    plexus::testing::pump_until(io, [&] { return accepted.size() == 1; });
     REQUIRE(accepted.size() == 1);
     transport.close();
     accepted.front()->close();

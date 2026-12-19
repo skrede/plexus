@@ -19,6 +19,8 @@
 
 #include "plexus/detail/compat.h"
 
+#include "plexus/testing/pump.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <span>
@@ -130,6 +132,7 @@ struct host
     {
         remote.listen(ep);
         dialer.dial(ep);
+        plexus::testing::pump_steps_until(ex, [&] { return remote.retiring_size() == 1; }, 64);
         REQUIRE(remote.retiring_size() == 1);
         ex.drain();
         REQUIRE(remote.retiring_size() == 0);

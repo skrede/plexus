@@ -20,6 +20,7 @@
 
 #include "plexus/discovery/static_discovery.h"
 
+#include "plexus/testing/pump.h"
 #include "plexus/testing/inspect.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -70,5 +71,6 @@ TEST_CASE("a serial:// dial resolves a mux candidate instead of no-opping", "[in
     mux.on_dial_failed([&](const pio::endpoint &, pio::io_error) { dial_failed = true; });
     mux.dial({"serial", "/nonexistent/plexus-serial-device@115200"});
 
+    plexus::testing::pump_until(io, [&] { return dial_failed; });
     REQUIRE(dial_failed);
 }

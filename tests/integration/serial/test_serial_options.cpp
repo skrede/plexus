@@ -6,6 +6,8 @@
 
 #include "plexus/io/congestion.h"
 
+#include "plexus/testing/pump.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <asio/io_context.hpp>
@@ -24,12 +26,13 @@ namespace {
 
 constexpr std::size_t k_serial_ceiling = stream::serial_frame_ceiling(stream::k_serial_default_max_payload);
 
-std::size_t listened_frame_bytes(pasio::serial_transport &transport)
+std::size_t listened_frame_bytes(::asio::io_context &io, pasio::serial_transport &transport)
 {
     pty_pair pty;
     std::unique_ptr<pasio::serial_channel> delivered;
     transport.on_accepted([&delivered](std::unique_ptr<pasio::serial_channel> ch) { delivered = std::move(ch); });
     transport.listen({"serial", std::string{::ttyname(pty.slave)} + "@115200"});
+    plexus::testing::pump_until(io, [&] { return delivered != nullptr; });
     REQUIRE(delivered);
     return delivered->max_frame_bytes();
 }
@@ -62,6 +65,6 @@ TEST_CASE("serial options: a listened transport channel carries the transport's 
     pasio::serial_transport defaulted{io};
     pasio::serial_transport overridden{io, {.max_payload = k_override}};
 
-    CHECK(listened_frame_bytes(defaulted) == k_serial_ceiling);
-    CHECK(listened_frame_bytes(overridden) == stream::serial_frame_ceiling(k_override));
+    CHECK(listened_frame_bytes(io, defaulted) == k_serial_ceiling);
+    CHECK(listened_frame_bytes(io, overridden) == stream::serial_frame_ceiling(k_override));
 }

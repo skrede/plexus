@@ -8,6 +8,8 @@
 
 #include "plexus/node_id.h"
 
+#include "plexus/testing/pump.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <cstddef>
@@ -103,6 +105,7 @@ TEST_CASE("reach guard: a forgotten slot whose handshake is in flight dials agai
 
     net.a.note_peer(net.id_b, net.ep_b);
     net.a.links().reach_peer(net.id_b);
+    plexus::testing::pump_steps_until(net.ex, [&] { return net.b.sessions().registry().slot_count() == accepted + 1; }, 64);
     REQUIRE(net.b.sessions().registry().slot_count() == accepted + 1);
     net.advance_until([&] { return net.a.sessions().directory().is_connected(net.id_b); });
     REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
