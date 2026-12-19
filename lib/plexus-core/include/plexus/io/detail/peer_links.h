@@ -107,7 +107,7 @@ private:
     {
         m_transport.on_dialed([this](std::unique_ptr<channel_type> ch, const endpoint &ep) { on_dialed(std::move(ch), ep); });
         m_transport.on_accepted([this](std::unique_ptr<channel_type> ch) { on_accepted(std::move(ch)); });
-        m_transport.on_dial_failed([this](const endpoint &ep, io_error) { m_registry.notify_dial_failed(ep); });
+        m_transport.on_dial_failed([this](const endpoint &ep, io_error e) { m_registry.notify_dial_failed(ep, e); });
     }
 
     // A session not yet torn down owns the slot, so starting the driver would tear it down. A driver that will not redial

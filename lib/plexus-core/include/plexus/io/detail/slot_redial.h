@@ -5,6 +5,7 @@
 #include "plexus/io/detail/session_hooks.h"
 #include "plexus/io/detail/slot_identity.h"
 
+#include "plexus/io/io_error.h"
 #include "plexus/io/peer_kind.h"
 #include "plexus/io/lifecycle_event.h"
 #include "plexus/io/disconnect_cause.h"
@@ -91,7 +92,7 @@ public:
         if(!detail::is_expired_dial(ev) || m_dropped)
             return;
         m_dropped = true;
-        m_state.driver.notify_dial_failed();
+        m_state.driver.notify_dial_failed(io_error::timed_out);
     }
 
 private:

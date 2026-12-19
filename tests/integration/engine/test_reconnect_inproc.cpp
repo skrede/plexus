@@ -295,7 +295,7 @@ struct harness
                             { build(req_ctx, std::move(ch), requester, req_messages, req_procedures, req_received, false); });
         // A shared transport's single dial-failure callback cannot belong to one of many
         // drivers, so the owner routes a failure to its sole driver.
-        transport.on_dial_failed([this](const plexus::io::endpoint &, plexus::io::io_error) { driver.notify_dial_failed(); });
+        transport.on_dial_failed([this](const plexus::io::endpoint &, plexus::io::io_error e) { driver.notify_dial_failed(e); });
         // Tear the dead requester down before the fresh channel arrives, and count
         // surrender as a reported death the oracle asserts.
         driver.on_redial(

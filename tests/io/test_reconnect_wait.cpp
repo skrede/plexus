@@ -80,7 +80,7 @@ TEST_CASE("reconnect_wait a backoff queued before a forget and a fresh start lea
 {
     backoff_rig r;
     r.driver.start();
-    r.driver.notify_dial_failed();
+    r.driver.notify_dial_failed(plexus::io::io_error::connection_refused);
     r.queue_backoff();
     r.driver.deny_redial();
     r.driver.start();
@@ -98,7 +98,7 @@ TEST_CASE("reconnect_wait a backoff queued before a re-armed backoff leaves the 
     r.driver.on_channel_dropped();
     r.queue_backoff();
     r.driver.start();
-    r.driver.notify_dial_failed();
+    r.driver.notify_dial_failed(plexus::io::io_error::connection_refused);
     r.run();
 
     CHECK(r.transport.dials == 1);
@@ -126,11 +126,11 @@ TEST_CASE("reconnect_wait the attempt bound still surrenders after its last back
 {
     backoff_rig r{2};
     r.driver.start();
-    r.driver.notify_dial_failed();
+    r.driver.notify_dial_failed(plexus::io::io_error::connection_refused);
     r.queue_backoff();
     r.run();
     REQUIRE(r.transport.dials == 2);
-    r.driver.notify_dial_failed();
+    r.driver.notify_dial_failed(plexus::io::io_error::connection_refused);
 
     CHECK(r.dead == 1);
     CHECK(r.driver.is_surrendered());
@@ -156,7 +156,7 @@ TEST_CASE("reconnect_wait a dial failure after start() overtook a backoff still 
     backoff_rig r;
     r.driver.on_channel_dropped();
     r.driver.start();
-    r.driver.notify_dial_failed();
+    r.driver.notify_dial_failed(plexus::io::io_error::connection_refused);
     r.queue_backoff();
     r.run();
 

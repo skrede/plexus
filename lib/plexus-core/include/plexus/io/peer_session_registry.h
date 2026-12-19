@@ -2,6 +2,7 @@
 #define HPP_GUARD_PLEXUS_IO_PEER_SESSION_REGISTRY_H
 
 #include "plexus/io/endpoint.h"
+#include "plexus/io/io_error.h"
 #include "plexus/io/reconnect.h"
 #include "plexus/io/peer_session.h"
 #include "plexus/io/disconnect_cause.h"
@@ -119,11 +120,11 @@ public:
         return m_slots.size();
     }
 
-    void notify_dial_failed(const endpoint &ep)
+    void notify_dial_failed(const endpoint &ep, io_error e)
     {
         auto it = detail::attributed_slot(m_slots, ep);
         if(it != m_slots.end())
-            it->second->driver().notify_dial_failed();
+            it->second->driver().notify_dial_failed(e);
     }
 
     // Every slot's redial is denied before any session is torn down, so no teardown can arm a redial. Each slot is then

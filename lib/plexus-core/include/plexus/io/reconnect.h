@@ -9,6 +9,7 @@
 #include "plexus/io/detail/pending_ops.h"
 #include "plexus/io/detail/outage_record.h"
 #include "plexus/io/detail/session_timer.h"
+#include "plexus/io/detail/io_error_class.h"
 
 #include "plexus/policy.h"
 
@@ -64,9 +65,12 @@ public:
         dial();
     }
 
-    void notify_dial_failed()
+    // A forget outranks a permanent error: a peer whose awareness was withdrawn gets no dead edge.
+    void notify_dial_failed(io_error e)
     {
         m_dialing = false;
+        if(io::detail::is_permanent(e) && !m_denied)
+            return report_dead();
         schedule_redial();
     }
 

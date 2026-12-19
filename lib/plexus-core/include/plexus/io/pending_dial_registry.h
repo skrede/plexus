@@ -18,7 +18,8 @@ namespace plexus::io {
 // The dial and accepted tables a transport holds its channels in until the engine adopts them. A fail edge may fire
 // inside the channel's own member call, so no verb here destroys a channel; each hands it to the retiring table. At
 // close, retire_all reports each still-pending dial as operation_aborted inside that dial's own close notification,
-// after erasing it, so the dial's late completions have all run first and a transport must keep them silent.
+// after erasing it, so the dial's late completions have all run first and a transport must keep them silent. cancel
+// settles every pending dial to its endpoint the same way, as timed_out, since two slots can dial one endpoint at once.
 template<typename Channel>
     requires io::byte_channel<Channel>
 class pending_dial_registry
@@ -88,13 +89,23 @@ public:
     {
         auto pending = std::exchange(m_pending, {});
         for(auto &entry : std::views::values(pending))
-            m_retiring.retire(std::move(entry.channel),
-                              [&on_dial_failed, target = std::move(entry.target)]
-                              {
-                                  if(on_dial_failed)
-                                      on_dial_failed(target, io::io_error::operation_aborted);
-                              });
+            retire_reporting(std::move(entry), on_dial_failed, io::io_error::operation_aborted);
         retire_accepted();
+    }
+
+    // on_canceled sees each canceled dial's channel before it is retired, while its address cannot yet be reused.
+    template<typename Sink, typename Visit>
+    void cancel(const io::endpoint &target, Sink &on_dial_failed, Visit on_canceled)
+    {
+        for(auto it = m_pending.begin(); it != m_pending.end();)
+        {
+            auto entry = it++;
+            if(entry->second.target != target)
+                continue;
+            auto node = m_pending.extract(entry);
+            on_canceled(node.key());
+            retire_reporting(std::move(node.mapped()), on_dial_failed, io::io_error::timed_out);
+        }
     }
 
     void retire_accepted()
@@ -123,6 +134,17 @@ private:
     std::unordered_map<Channel *, dial> m_pending;
     std::unordered_map<Channel *, std::unique_ptr<Channel>> m_accepted;
     detail::retiring_table<Channel> m_retiring;
+
+    template<typename Sink>
+    void retire_reporting(dial &&entry, Sink &on_dial_failed, io::io_error e)
+    {
+        m_retiring.retire(std::move(entry.channel),
+                          [&on_dial_failed, target = std::move(entry.target), e]
+                          {
+                              if(on_dial_failed)
+                                  on_dial_failed(target, e);
+                          });
+    }
 };
 
 }

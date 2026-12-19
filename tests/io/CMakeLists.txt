@@ -28,6 +28,7 @@ set(PLEXUS_IO_TESTS
     test_registry_retire
     test_session_wait
     test_reconnect_wait
+    test_reconnect_permanent
     test_executor_affinity
     test_driver_record
     test_session_gate_classify
@@ -54,7 +55,7 @@ plexus_add_catch_test(test_stream_send_queue
     LINKS plexus::core plexus::stream)
 
 plexus_add_catch_test(test_pending_dial_registry
-    SOURCES test_pending_dial_registry.cpp test_pending_dial_registry_accepted.cpp
+    SOURCES test_pending_dial_registry.cpp test_pending_dial_registry_accepted.cpp test_pending_dial_registry_cancel.cpp
     LINKS plexus::core)
 
 plexus_add_catch_test(test_attach_policy
