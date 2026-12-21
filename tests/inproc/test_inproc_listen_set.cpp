@@ -5,6 +5,7 @@
 
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
+#include "plexus/io/bound_endpoint.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -81,10 +82,11 @@ TEST_CASE("inproc listen: a second listen on an endpoint another transport serve
     probe b(ex, bus);
     probe c(ex, bus);
     a.transport.listen(k_one);
-    c.transport.listen(k_one);
+    const plexus::io::listen_result conflict = c.transport.listen(k_one);
     b.transport.dial(k_one);
     ex.drain();
-    REQUIRE(c.errors == error_list{io_error::address_in_use});
+    REQUIRE(conflict.error() == io_error::address_in_use);
+    REQUIRE(c.errors.empty());
     REQUIRE(a.accepted.size() == 1);
     REQUIRE(c.accepted.empty());
 

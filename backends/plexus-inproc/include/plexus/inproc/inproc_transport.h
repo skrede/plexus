@@ -8,11 +8,16 @@
 
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
+#include "plexus/io/accept_config.h"
+#include "plexus/io/bound_endpoint.h"
 #include "plexus/io/transport_backend.h"
 
+#include "plexus/io/detail/pending_ops.h"
 #include "plexus/io/detail/retiring_table.h"
+#include "plexus/io/detail/transport_sinks.h"
 
 #include "plexus/detail/compat.h"
+#include "plexus/detail/expected.h"
 
 #include <array>
 #include <chrono>
@@ -29,17 +34,32 @@ namespace plexus::inproc {
 // has, so the generic engine drives either backend uniformly. A dial to an unregistered endpoint
 // fires on_dial_failed with connection_refused — symmetric with a refused TCP connect. The executor
 // and bus are held by reference; the caller owns the minted channels (peer_session borrows
-// channel&).
+// channel&). Each dial is one posted closure that connects the pair, so no channel is delivered on
+// dial()'s stack and a dial canceled or closed before it runs connects nothing; a transport with a
+// queued closure must not be destroyed before its close has settled.
 template<typename Clock = std::chrono::steady_clock>
-class inproc_transport
+class inproc_transport : protected io::detail::transport_sinks<inproc_channel<Clock>>
 {
+    using sinks_type = io::detail::transport_sinks<inproc_channel<Clock>>;
+
+    struct pending_dial
+    {
+        std::uint64_t id;
+        io::endpoint target;
+    };
+
 public:
     inproc_transport(inproc_executor<Clock> &exec, inproc_bus<Clock> &bus)
-            : m_exec(exec)
+            : sinks_type([&exec](detail::move_only_function<void()> fn) { exec.post(std::move(fn)); })
             , m_bus(bus)
-            , m_retiring()
+            , m_next_dial(1)
+            , m_ops()
+            , m_exec(exec)
+            , m_pending()
             , m_listen_ids()
+            , m_retiring()
     {
+        m_ops.on_settled([this] { this->notify_closed(); });
     }
 
     inproc_transport(const inproc_transport &)            = delete;
@@ -47,52 +67,47 @@ public:
 
     ~inproc_transport()
     {
-        close();
+        withdraw_listeners();
     }
 
     static constexpr std::array<std::string_view, 1> mux_schemes{"inproc"};
 
-    void on_accepted(detail::move_only_function<void(std::unique_ptr<inproc_channel<Clock>>)> cb)
-    {
-        m_on_accepted_cb = std::move(cb);
-    }
+    using sinks_type::on_accepted;
+    using sinks_type::on_closed;
+    using sinks_type::on_dial_failed;
+    using sinks_type::on_dialed;
+    using sinks_type::on_error;
 
-    void on_dialed(detail::move_only_function<void(std::unique_ptr<inproc_channel<Clock>>, const io::endpoint &)> cb)
+    io::listen_result listen(const io::endpoint &ep)
     {
-        m_on_dialed_cb = std::move(cb);
-    }
-
-    void on_dial_failed(detail::move_only_function<void(const io::endpoint &, io::io_error)> cb)
-    {
-        m_on_dial_failed_cb = std::move(cb);
-    }
-
-    void on_error(detail::move_only_function<void(io::io_error)> cb)
-    {
-        m_on_error_cb = std::move(cb);
-    }
-
-    void listen(const io::endpoint &ep)
-    {
-        const std::uint64_t id = m_bus.register_listener(ep, [this](std::unique_ptr<inproc_channel<Clock>> ch) { m_retiring.deliver_or_retire(m_on_accepted_cb, std::move(ch)); });
+        const std::uint64_t id = m_bus.register_listener(ep, [this](std::unique_ptr<inproc_channel<Clock>> ch) { m_retiring.deliver_or_retire(this->accepted_sink(), std::move(ch)); });
         if(id == 0)
-            return report_error(io::io_error::address_in_use);
+            return detail::unexpected(io::io_error::address_in_use);
         m_listen_ids.push_back(id);
+        return io::bound_endpoint{ep, 0, false};
     }
 
     void dial(const io::endpoint &ep)
     {
-        std::unique_ptr<inproc_channel<Clock>> dialer;
-        if(!m_bus.accept(ep, [this, &dialer](auto &on_accepted) { dialer = this->connect_pair(on_accepted); }))
-            return report_dial_fail(ep, io::io_error::connection_refused);
-        m_retiring.deliver_or_retire(m_on_dialed_cb, std::move(dialer), ep);
+        const std::uint64_t id = m_next_dial++;
+        m_pending.push_back(pending_dial{id, ep});
+        post_counted([this, id, ep] { complete_dial(id, ep); });
+    }
+
+    void cancel_dial(const io::endpoint &ep)
+    {
+        settle_pending([&ep](const pending_dial &d) { return d.target == ep; }, io::io_error::timed_out);
     }
 
     void close()
     {
-        for(const std::uint64_t id : m_listen_ids)
-            m_bus.deregister_listener(id);
-        m_listen_ids.clear();
+        withdraw_listeners();
+        settle_pending([](const pending_dial &) { return true; }, io::io_error::operation_aborted);
+        m_ops.close();
+    }
+
+    void set_accept_config(const io::accept_config &)
+    {
     }
 
     std::size_t retiring_size() const noexcept
@@ -101,14 +116,50 @@ public:
     }
 
 private:
-    inproc_executor<Clock> &m_exec;
     inproc_bus<Clock> &m_bus;
-    io::detail::retiring_table<inproc_channel<Clock>> m_retiring;
+    std::uint64_t m_next_dial;
+    io::detail::pending_ops m_ops;
+    inproc_executor<Clock> &m_exec;
+    std::vector<pending_dial> m_pending;
     std::vector<std::uint64_t> m_listen_ids;
-    detail::move_only_function<void(std::unique_ptr<inproc_channel<Clock>>)> m_on_accepted_cb;
-    detail::move_only_function<void(std::unique_ptr<inproc_channel<Clock>>, const io::endpoint &)> m_on_dialed_cb;
-    detail::move_only_function<void(const io::endpoint &, io::io_error)> m_on_dial_failed_cb;
-    detail::move_only_function<void(io::io_error)> m_on_error_cb;
+    io::detail::retiring_table<inproc_channel<Clock>> m_retiring;
+
+    // The count ends before the work runs, because a sink the work reaches may destroy the transport.
+    void post_counted(detail::move_only_function<void()> work)
+    {
+        m_ops.begin();
+        this->post(
+                [this, work = std::move(work)]() mutable
+                {
+                    m_ops.end();
+                    work();
+                });
+    }
+
+    void complete_dial(std::uint64_t id, const io::endpoint &ep)
+    {
+        if(std::erase_if(m_pending, [id](const pending_dial &d) { return d.id == id; }) == 0)
+            return;
+        std::unique_ptr<inproc_channel<Clock>> dialer;
+        if(!m_bus.accept(ep, [this, &dialer](auto &on_accepted) { dialer = this->connect_pair(on_accepted); }))
+            return this->report_dial_failed(ep, io::io_error::connection_refused);
+        m_retiring.deliver_or_retire(this->dialed_sink(), std::move(dialer), ep);
+    }
+
+    template<typename Match>
+    void settle_pending(Match match, io::io_error e)
+    {
+        for(auto it = m_pending.begin(); it != m_pending.end();)
+        {
+            if(!match(*it))
+            {
+                ++it;
+                continue;
+            }
+            post_counted([this, ep = std::move(it->target), e] { this->report_dial_failed(ep, e); });
+            it = m_pending.erase(it);
+        }
+    }
 
     template<typename Sink>
     std::unique_ptr<inproc_channel<Clock>> connect_pair(Sink &on_accepted)
@@ -121,16 +172,11 @@ private:
         return dialer;
     }
 
-    void report_dial_fail(const io::endpoint &ep, io::io_error e)
+    void withdraw_listeners() noexcept
     {
-        if(m_on_dial_failed_cb)
-            m_on_dial_failed_cb(ep, e);
-    }
-
-    void report_error(io::io_error e)
-    {
-        if(m_on_error_cb)
-            m_on_error_cb(e);
+        for(const std::uint64_t id : m_listen_ids)
+            m_bus.deregister_listener(id);
+        m_listen_ids.clear();
     }
 };
 
