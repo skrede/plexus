@@ -11,6 +11,10 @@ if(PLEXUS_ENABLE_CRYPTO_BACKEND)
     target_link_libraries(test_transport_dial_cancel PRIVATE plexus::crypto)
 endif()
 
+plexus_add_catch_test(test_stream_listen_result
+    SOURCES test_stream_listen_result.cpp
+    LINKS plexus::core plexus::wire plexus::asio)
+
 plexus_add_catch_test(test_dial_deadline_asio
     SOURCES test_dial_deadline_asio.cpp
     LINKS plexus::plexus plexus::asio plexus::discovery)

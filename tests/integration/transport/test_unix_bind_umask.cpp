@@ -5,6 +5,7 @@
 
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
+#include "plexus/io/bound_endpoint.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -165,7 +166,8 @@ TEST_CASE("unix_permissions: a target too long for the private bind path is refu
     std::int32_t errors = 0;
     pasio::unix_listener listener{io};
     listener.on_error([&](pio::io_error) { ++errors; });
-    listener.start(pio::endpoint{"unix", target});
-    CHECK(errors == 1);
+    const pio::listen_result started = listener.start(pio::endpoint{"unix", target});
+    CHECK_FALSE(started.has_value());
+    CHECK(errors == 0);
     CHECK(entries_of(dir).empty());
 }

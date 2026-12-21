@@ -27,21 +27,6 @@ void report(L &l, const std::error_code &ec)
         l.m_on_error_cb(detail::map_error(ec));
 }
 
-// Close the acceptor and unlink the socket file bind() created so a failed start leaks neither the
-// open acceptor nor the on-disk inode.
-template<typename L>
-void abort_start(L &l, const std::error_code &ec)
-{
-    std::error_code ignore;
-    (void)l.m_acceptor.close(ignore);
-    if(!l.m_bound_path.empty())
-    {
-        plexus::detail::remove_socket_path(l.m_bound_path);
-        l.m_bound_path.clear();
-    }
-    report(l, ec);
-}
-
 // A credential read failure is itself a refusal (fail-closed); a platform without peer creds defers
 // to the policy's accept-without-credentials verdict instead.
 template<typename L>
@@ -90,9 +75,11 @@ void rearm_accept(L &l)
 template<typename L>
 void do_accept(L &l)
 {
+    l.m_ops.begin();
     l.m_acceptor.async_accept(
             [&l](std::error_code ec, ::asio::local::stream_protocol::socket peer)
             {
+                l.m_ops.end();
                 if(ec)
                     return handle_accept_error(l.m_backoff, ec, l.m_running, [&l](const std::error_code &e) { report(l, e); }, [&l] { rearm_accept(l); });
                 l.m_backoff.reset();

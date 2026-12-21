@@ -4,6 +4,7 @@
 
 #include "plexus/io/io_error.h"
 #include "plexus/io/frame_router.h"
+#include "plexus/io/bound_endpoint.h"
 #include "plexus/io/message_forwarder.h"
 
 #include "plexus/io/security/peer_cred_policy.h"
@@ -183,14 +184,13 @@ TEST_CASE("a unix-domain listener fails closed under a no-credential peer policy
     std::optional<pio::io_error> reported;
     listener.on_error([&](pio::io_error e) { reported = e; });
 
-    listener.start({"unix", sock.path});
+    const pio::listen_result started = listener.start({"unix", sock.path});
     for(int i = 0; i < 64; ++i)
         io.poll_one();
 
     // Windows AF_UNIX carries no peer creds, so a non-accept-any policy is refused at listen
     // (operation_not_supported, folded to io_error::unknown). Elsewhere creds are judged at accept.
     if constexpr(!plexus::detail::peer_cred_supported)
-        REQUIRE(reported.has_value());
-    else
-        REQUIRE_FALSE(reported.has_value());
+        REQUIRE_FALSE(started.has_value());
+    REQUIRE_FALSE(reported.has_value());
 }

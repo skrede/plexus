@@ -13,14 +13,17 @@
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
 #include "plexus/io/congestion.h"
+#include "plexus/io/bound_endpoint.h"
 #include "plexus/io/egress_capacity.h"
 
+#include "plexus/io/detail/pending_ops.h"
 #include "plexus/io/detail/retiring_table.h"
 #include "plexus/io/detail/transport_congestion.h"
 
 #include "plexus/io/security/peer_cred_policy.h"
 
 #include "plexus/detail/compat.h"
+#include "plexus/detail/expected.h"
 #include "plexus/detail/socket_compat.h"
 
 #include <asio/io_context.hpp>
@@ -58,6 +61,7 @@ public:
                            const io::security::peer_cred_policy &policy = io::security::shared_accept_any_peer_cred(), io::congestion congestion = io::congestion::block,
                            io::egress_capacity egress = io::egress_capacity::bounded_default(), stream_socket_options socket_options = {})
             : m_io(io)
+            , m_ops()
             , m_retiring()
             , m_acceptor(io)
             , m_backoff(io)
@@ -89,30 +93,31 @@ public:
         stop();
     }
 
-    void start(const io::endpoint &bind_ep)
+    // Every failure is the returned error alone; on_error carries only the accept loop's errors.
+    io::listen_result start(const io::endpoint &bind_ep)
     {
         std::error_code ec;
         auto ep = detail::parse_unix(bind_ep.address, ec);
         if(ec)
-            return detail::report(*this, ec);
-        // Windows AF_UNIX exposes no peer credentials. A non-accept_any policy cannot be
-        // honored, so refuse at listen (fail-closed) rather than silently admit every peer.
+            return plexus::detail::unexpected(io::io_error::invalid_endpoint);
+        // Windows AF_UNIX exposes no peer credentials, so a policy that needs them is refused (fail-closed).
         if constexpr(!plexus::detail::peer_cred_supported)
         {
             if(!m_peer_policy->accepts_without_credentials())
-                return detail::report(*this, std::make_error_code(std::errc::operation_not_supported));
+                return plexus::detail::unexpected(detail::map_error(std::make_error_code(std::errc::operation_not_supported)));
         }
         m_acceptor.open(ep.protocol(), ec);
         if(ec)
-            return detail::report(*this, ec);
+            return plexus::detail::unexpected(detail::map_error(ec));
         if(!detail::bind_in_private_dir(m_acceptor, m_mode, bind_ep.address, ec))
-            return detail::abort_start(*this, ec);
+            return plexus::detail::unexpected(abort_start(ec));
         m_bound_path = bind_ep.address; // owned only once the socket is in place
         m_acceptor.listen(::asio::socket_base::max_listen_connections, ec);
         if(ec)
-            return detail::abort_start(*this, ec);
+            return plexus::detail::unexpected(abort_start(ec));
         m_running = true;
         detail::do_accept(*this);
+        return io::bound_endpoint{bind_ep, 0, false};
     }
 
     void stop()
@@ -127,13 +132,19 @@ public:
             plexus::detail::remove_socket_path(m_bound_path);
             m_bound_path.clear();
         }
+        m_backoff.hold(m_ops);
+        m_ops.close();
+    }
+
+    // The owner counts one operation until this listener is stopped and its accept and backoff waits have completed.
+    void hold(io::detail::pending_ops &owner)
+    {
+        io::detail::hold_until_settled(owner, m_ops);
     }
 
 private:
     template<typename L>
     friend void detail::report(L &, const std::error_code &);
-    template<typename L>
-    friend void detail::abort_start(L &, const std::error_code &);
     template<typename L>
     friend bool detail::admit_peer(const L &, ::asio::local::stream_protocol::socket &);
     template<typename L>
@@ -144,6 +155,7 @@ private:
     friend void detail::rearm_accept(L &);
 
     ::asio::io_context &m_io;
+    io::detail::pending_ops m_ops;
     io::detail::retiring_table<unix_channel> m_retiring;
     ::asio::local::stream_protocol::acceptor m_acceptor;
     detail::accept_backoff m_backoff;
@@ -157,6 +169,20 @@ private:
     plexus::detail::move_only_function<void(std::unique_ptr<unix_channel>)> m_on_accepted_cb;
     plexus::detail::move_only_function<void(io::io_error)> m_on_error_cb;
     bool m_running;
+
+    // Close the acceptor and unlink the socket file bind() created so a failed start leaks neither the
+    // open acceptor nor the on-disk inode.
+    io::io_error abort_start(const std::error_code &ec)
+    {
+        std::error_code ignore;
+        (void)m_acceptor.close(ignore);
+        if(!m_bound_path.empty())
+        {
+            plexus::detail::remove_socket_path(m_bound_path);
+            m_bound_path.clear();
+        }
+        return detail::map_error(ec);
+    }
 };
 
 }

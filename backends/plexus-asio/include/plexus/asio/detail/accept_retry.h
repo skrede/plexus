@@ -87,6 +87,7 @@ public:
 
     ~accept_backoff()
     {
+        m_waits->ops.on_settled(nullptr);
         cancel();
     }
 
@@ -118,6 +119,13 @@ public:
     {
         ++m_waits->generation;
         m_timer.cancel();
+    }
+
+    // The owner counts one operation until every wait armed so far has completed; a destroyed backoff ends nothing.
+    void hold(io::detail::pending_ops &owner)
+    {
+        io::detail::hold_until_settled(owner, m_waits->ops);
+        m_waits->ops.close();
     }
 
     std::size_t pending() const noexcept
