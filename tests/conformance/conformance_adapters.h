@@ -12,6 +12,10 @@
     #include "tls_adapter.h"
 #endif
 
+#if defined(PLEXUS_HAVE_ASIO) && !defined(_WIN32)
+    #include "serial_adapter.h"
+#endif
+
 #include <tuple>
 #include <utility>
 
@@ -31,7 +35,7 @@ using crypto_portable_adapters = std::tuple<>;
 #endif
 
 #if defined(PLEXUS_HAVE_ASIO) && !defined(_WIN32)
-using asio_posix_adapters = std::tuple<conformance_stream::unix_adapter>;
+using asio_posix_adapters = std::tuple<conformance_stream::unix_adapter, conformance_serial::serial_adapter>;
 #else
 using asio_posix_adapters = std::tuple<>;
 #endif

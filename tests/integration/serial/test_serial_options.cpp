@@ -34,7 +34,13 @@ std::size_t listened_frame_bytes(::asio::io_context &io, pasio::serial_transport
     transport.listen({"serial", std::string{::ttyname(pty.slave)} + "@115200"});
     plexus::testing::pump_until(io, [&] { return delivered != nullptr; });
     REQUIRE(delivered);
-    return delivered->max_frame_bytes();
+    const std::size_t bytes = delivered->max_frame_bytes();
+    bool closed             = false;
+    delivered->on_closed([&closed] { closed = true; });
+    transport.close();
+    delivered->close();
+    plexus::testing::pump_until(io, [&] { return closed; });
+    return bytes;
 }
 
 }

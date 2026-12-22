@@ -10,6 +10,10 @@ plexus_add_catch_test(test_transport_conformance
 if(PLEXUS_ENABLE_ASIO_BACKEND)
     target_link_libraries(test_transport_conformance PRIVATE plexus::asio)
     target_compile_definitions(test_transport_conformance PRIVATE PLEXUS_HAVE_ASIO)
+    # The serial adapter's pseudo-terminal comes from openpty(3), which lives in libutil and is POSIX-only.
+    if(NOT WIN32)
+        target_link_libraries(test_transport_conformance PRIVATE util)
+    endif()
     if(PLEXUS_ENABLE_CRYPTO_BACKEND)
         target_sources(test_transport_conformance PRIVATE $<TARGET_OBJECTS:plexus-crypto>)
         target_link_libraries(test_transport_conformance PRIVATE plexus::crypto)

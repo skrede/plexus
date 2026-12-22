@@ -55,8 +55,8 @@ TEST_CASE("serial relisten: a retired channel, a dialed channel and a channel cl
     {
         pasio::serial_transport transport{io};
         transport.listen(serial_endpoint(::ttyname(pty.slave)));
-        transport.on_accepted([&accepted](channel_ptr ch) { accepted.push_back(std::move(ch)); });
         settle(io, k_quiet);
+        transport.on_accepted([&accepted](channel_ptr ch) { accepted.push_back(std::move(ch)); });
         CHECK(accepted.empty());
     }
     pasio::serial_transport transport{io};

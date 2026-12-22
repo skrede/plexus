@@ -33,7 +33,8 @@ class serial_bootstrap
 
 public:
     serial_bootstrap()
-            : m_on_shutdown_cb()
+            : m_on_release_cb()
+            , m_on_shutdown_cb()
     {
     }
 
@@ -72,6 +73,13 @@ public:
 
     void reset() noexcept
     {
+        if(auto cb = std::exchange(m_on_release_cb, nullptr))
+            cb();
+    }
+
+    void on_release(plexus::detail::move_only_function<void()> cb)
+    {
+        m_on_release_cb = std::move(cb);
     }
 
     void on_shutdown(plexus::detail::move_only_function<void()> cb)
@@ -81,11 +89,13 @@ public:
 
     void shut_down()
     {
+        m_on_release_cb = nullptr;
         if(auto cb = std::exchange(m_on_shutdown_cb, nullptr))
             cb();
     }
 
 private:
+    plexus::detail::move_only_function<void()> m_on_release_cb;
     plexus::detail::move_only_function<void()> m_on_shutdown_cb;
 
     // The header and trailer share one heap node so they stay resident across the gather-write.

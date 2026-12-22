@@ -121,6 +121,12 @@ public:
         bootstrap().on_shutdown(std::move(cb));
     }
 
+    // Runs once from the destructor of a channel that was never closed, for the transport that delivered it.
+    void on_release(plexus::detail::move_only_function<void()> cb)
+    {
+        bootstrap().on_release(std::move(cb));
+    }
+
     // Idempotent: the adopt ctor arms the loop once; a later transport start_read() is a no-op.
     void start_read()
     {
