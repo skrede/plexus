@@ -4,8 +4,9 @@
 #include "plexus/tls/tls_channel.h"
 #include "plexus/tls/tls_credential.h"
 
+#include "plexus/tls/detail/accept_admission.h"
+
 #include "plexus/asio/detail/accept_retry.h"
-#include "plexus/asio/detail/dial_deadline.h"
 #include "plexus/asio/detail/asio_error_map.h"
 #include "plexus/asio/detail/asio_endpoint_parse.h"
 #include "plexus/asio/detail/listen_address_option.h"
@@ -15,8 +16,8 @@
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
 #include "plexus/io/congestion.h"
+#include "plexus/io/accept_config.h"
 #include "plexus/io/egress_capacity.h"
-#include "plexus/io/pending_dial_registry.h"
 
 #include "plexus/io/detail/transport_congestion.h"
 
@@ -50,9 +51,7 @@ public:
             , m_congestion(io::detail::checked_transport_congestion(congestion))
             , m_egress_capacity(egress)
             , m_socket_options(socket_options)
-            , m_accepting()
-            , m_handshake_timeout(0)
-            , m_handshake_deadline(io)
+            , m_admission(io)
             , m_running(false)
     {
     }
@@ -70,9 +69,16 @@ public:
         m_on_error_cb = std::move(cb);
     }
 
+    void set_accept_config(const io::accept_config &cfg) noexcept
+    {
+        m_admission.configure(cfg);
+    }
+
     void set_handshake_timeout(std::chrono::nanoseconds timeout) noexcept
     {
-        m_handshake_timeout = timeout;
+        io::accept_config cfg = m_admission.config();
+        cfg.handshake_timeout = timeout;
+        set_accept_config(cfg);
     }
 
     void start(const io::endpoint &bind_ep)
@@ -102,8 +108,7 @@ public:
         std::error_code ec;
         (void)m_acceptor.cancel(ec);
         (void)m_acceptor.close(ec);
-        m_handshake_deadline.cancel_all();
-        m_accepting.retire_accepted();
+        m_admission.retire_all();
     }
 
     std::uint16_t port() const
@@ -111,6 +116,11 @@ public:
         std::error_code ec;
         auto ep = m_acceptor.local_endpoint(ec);
         return ec ? 0u : ep.port();
+    }
+
+    std::size_t half_open_size() const noexcept
+    {
+        return m_admission.half_open_size();
     }
 
 private:
@@ -123,9 +133,7 @@ private:
     io::congestion m_congestion;
     io::egress_capacity m_egress_capacity;
     plexus::asio::stream_socket_options m_socket_options;
-    io::pending_dial_registry<tls_channel> m_accepting;
-    std::chrono::nanoseconds m_handshake_timeout;
-    plexus::asio::detail::dial_deadline<tls_channel> m_handshake_deadline;
+    detail::accept_admission m_admission;
     plexus::detail::move_only_function<void(std::unique_ptr<tls_channel>)> m_on_accepted_cb;
     plexus::detail::move_only_function<void(io::io_error)> m_on_error_cb;
     bool m_running;
@@ -159,22 +167,9 @@ private:
     void run_server_handshake(std::unique_ptr<tls_channel> ch)
     {
         auto *raw = ch.get();
-        m_accepting.insert_accepted(raw, std::move(ch));
-        m_handshake_deadline.arm(raw, m_handshake_timeout, [this, raw] { drop_accept(raw); });
-        raw->on_error([this, raw](io::io_error) { drop_accept(raw); });
-        raw->start_server_handshake([this, raw]() mutable { resolve_accept(raw); });
-    }
-
-    void resolve_accept(tls_channel *raw)
-    {
-        m_handshake_deadline.disarm(raw);
-        m_accepting.deliver_or_retire(m_on_accepted_cb, m_accepting.adopt_accepted(raw));
-    }
-
-    void drop_accept(tls_channel *raw)
-    {
-        m_handshake_deadline.disarm(raw);
-        m_accepting.fail_accepted(raw);
+        m_admission.admit(std::move(ch), [this, raw] { m_admission.drop(raw); });
+        raw->on_error([this, raw](io::io_error) { m_admission.drop(raw); });
+        raw->start_server_handshake([this, raw]() mutable { m_admission.deliver_or_retire(m_on_accepted_cb, m_admission.resolve(raw)); });
     }
 
     void rearm()

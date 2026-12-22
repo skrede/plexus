@@ -35,3 +35,7 @@ plexus_add_catch_test(test_tls_large_payload
 plexus_add_catch_test(test_tls_accept_deadline
     SOURCES test_tls_accept_deadline.cpp $<TARGET_OBJECTS:plexus-crypto>
     LINKS plexus::crypto plexus::plexus plexus::discovery)
+
+plexus_add_catch_test(test_tls_pending_cap
+    SOURCES test_tls_pending_cap.cpp $<TARGET_OBJECTS:plexus-crypto>
+    LINKS plexus::crypto)
