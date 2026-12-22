@@ -5,8 +5,6 @@
 #include "plexus/freertos/lwip_transport.h"
 #include "plexus/freertos/freertos_executor.h"
 
-#include "plexus/detail/node_internals.h"
-
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
 
@@ -35,24 +33,17 @@ struct dial_rig
 
     plexus::freertos::freertos_executor ex;
     transport_type transport;
-    std::chrono::steady_clock::time_point failed_at;
     std::vector<std::pair<plexus::io::endpoint, plexus::io::io_error>> failed;
     std::vector<std::pair<std::unique_ptr<channel_type>, plexus::io::endpoint>> dialed;
 
     dial_rig()
             : ex()
             , transport(ex)
-            , failed_at()
             , failed()
             , dialed()
     {
         transport.on_dialed([this](std::unique_ptr<channel_type> ch, const plexus::io::endpoint &ep) { dialed.emplace_back(std::move(ch), ep); });
-        transport.on_dial_failed(
-                [this](const plexus::io::endpoint &ep, plexus::io::io_error e)
-                {
-                    failed.emplace_back(ep, e);
-                    failed_at = std::chrono::steady_clock::now();
-                });
+        transport.on_dial_failed([this](const plexus::io::endpoint &ep, plexus::io::io_error e) { failed.emplace_back(ep, e); });
     }
 
     void pump()
@@ -73,30 +64,31 @@ const plexus::io::endpoint k_second{"tcp", "10.0.0.2:7000"};
 
 }
 
-TEST_CASE("lwip dial deadline: a dial still pending when the node's dial timeout elapses fails with timed_out and closes its socket", "[seam][lwip_dial]")
+TEST_CASE("lwip dial cancel: a canceled pending dial fails once with timed_out off the cancel call and closes its socket", "[seam][lwip_dial]")
 {
     g_dial_script = plexus::test::dial_script{};
     dial_rig<scripted_dial_socket> rig;
-    plexus::detail::apply_dial_timeout(rig.transport, 30ms);
 
-    const auto dialed_at = std::chrono::steady_clock::now();
     rig.transport.dial(k_first);
+    rig.pump();
     REQUIRE(rig.failed.empty());
-    REQUIRE(rig.pump_until([&rig] { return !rig.failed.empty(); }));
+    rig.transport.cancel_dial(k_first);
+    REQUIRE(rig.failed.empty());
+    CHECK(g_dial_script.closes == 1);
 
+    REQUIRE(rig.pump_until([&rig] { return !rig.failed.empty(); }));
+    rig.pump();
     REQUIRE(rig.failed.size() == 1);
     CHECK(rig.failed[0].first == k_first);
     CHECK(rig.failed[0].second == plexus::io::io_error::timed_out);
-    CHECK(rig.failed_at - dialed_at >= 30ms);
     CHECK(rig.dialed.empty());
     CHECK(g_dial_script.closes == 1);
 }
 
-TEST_CASE("lwip dial deadline: a dial timeout frees the pending slot for the next dial", "[seam][lwip_dial]")
+TEST_CASE("lwip dial cancel: a canceled dial frees the pending slot for the next dial", "[seam][lwip_dial]")
 {
     g_dial_script = plexus::test::dial_script{};
     dial_rig<scripted_dial_socket, 1> rig;
-    plexus::detail::apply_dial_timeout(rig.transport, 30ms);
 
     rig.transport.dial(k_first);
     rig.transport.dial(k_second);
@@ -105,6 +97,7 @@ TEST_CASE("lwip dial deadline: a dial timeout frees the pending slot for the nex
     CHECK(rig.failed[0].first == k_second);
     CHECK(rig.failed[0].second == plexus::io::io_error::would_block);
 
+    rig.transport.cancel_dial(k_first);
     REQUIRE(rig.pump_until([&rig] { return rig.failed.size() == 2; }));
     CHECK(rig.failed[1].first == k_first);
     CHECK(rig.failed[1].second == plexus::io::io_error::timed_out);
@@ -118,11 +111,10 @@ TEST_CASE("lwip dial deadline: a dial timeout frees the pending slot for the nex
     CHECK(g_dial_script.probes == probes + 1);
 }
 
-TEST_CASE("lwip dial deadline: a dial that resolves before its dial timeout is delivered", "[seam][lwip_dial]")
+TEST_CASE("lwip dial cancel: a cancel after the dial was delivered reports nothing and leaves its channel open", "[seam][lwip_dial]")
 {
     g_dial_script = plexus::test::dial_script{};
     dial_rig<scripted_dial_socket> rig;
-    plexus::detail::apply_dial_timeout(rig.transport, 2s);
 
     rig.transport.dial(k_first);
     for(std::uint32_t i = 0; i < 3; ++i)
@@ -134,30 +126,37 @@ TEST_CASE("lwip dial deadline: a dial that resolves before its dial timeout is d
     rig.pump();
     REQUIRE(rig.dialed.size() == 1);
     CHECK(rig.dialed[0].second == k_first);
+
+    rig.transport.cancel_dial(k_first);
+    rig.pump();
+    CHECK(rig.dialed.size() == 1);
     CHECK(rig.failed.empty());
+    CHECK(g_dial_script.closes == 0);
 }
 
-TEST_CASE("lwip dial deadline: a zero dial timeout leaves a dial pending", "[seam][lwip_dial]")
+TEST_CASE("lwip dial cancel: a dial never canceled stays pending across polls", "[seam][lwip_dial]")
 {
     g_dial_script = plexus::test::dial_script{};
-    dial_rig<scripted_dial_socket> rig;
-    plexus::detail::apply_dial_timeout(rig.transport, 30ms);
-    plexus::detail::apply_dial_timeout(rig.transport, 0ns);
+    dial_rig<scripted_dial_socket, 2> rig;
 
     rig.transport.dial(k_first);
+    rig.transport.dial(k_second);
+    rig.transport.cancel_dial(k_second);
     std::uint32_t polls = 0;
-    const bool reported = plexus::test::poll_until(
+    const bool settled  = plexus::test::poll_until(
             [&]
             {
                 rig.pump();
                 ++polls;
             },
-            [&rig] { return !rig.failed.empty() || !rig.dialed.empty(); }, 60ms);
+            [&rig] { return rig.failed.size() > 1 || !rig.dialed.empty(); }, 60ms);
 
-    CHECK_FALSE(reported);
+    CHECK_FALSE(settled);
+    REQUIRE(rig.failed.size() == 1);
+    CHECK(rig.failed[0].first == k_second);
     CHECK(polls > 0);
     CHECK(g_dial_script.probes == polls);
-    CHECK(g_dial_script.closes == 0);
+    CHECK(g_dial_script.closes == 1);
 }
 
 TEST_CASE("lwip dial errors: a connect lwIP aborted after its SYN retransmissions reports timed_out", "[seam][lwip_dial]")
