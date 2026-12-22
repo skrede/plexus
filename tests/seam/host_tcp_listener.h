@@ -20,6 +20,7 @@
 
     #include <arpa/inet.h>
 
+    #include <cerrno>
     #include <string>
     #include <cstdint>
     #include <optional>
@@ -50,19 +51,30 @@ public:
     std::error_code bind_and_listen(plexus::io::endpoint ep)
     {
         const auto [host, port] = split_host_port(ep.address);
-        m_fd                    = ::socket(AF_INET, SOCK_STREAM, 0);
-        if(m_fd < 0)
+        const int fd            = ::socket(AF_INET, SOCK_STREAM, 0);
+        if(fd < 0)
             return std::make_error_code(std::errc::too_many_files_open);
         sockaddr_in addr{};
         addr.sin_family      = AF_INET;
         addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
         addr.sin_port        = htons(port);
         socklen_t len        = sizeof(addr);
-        if(::bind(m_fd, reinterpret_cast<sockaddr *>(&addr), len) < 0 || ::listen(m_fd, 4) < 0 || ::getsockname(m_fd, reinterpret_cast<sockaddr *>(&addr), &len) < 0)
-            return std::make_error_code(std::errc::address_in_use);
+        if(::bind(fd, reinterpret_cast<sockaddr *>(&addr), len) < 0 || ::listen(fd, 4) < 0 || ::getsockname(fd, reinterpret_cast<sockaddr *>(&addr), &len) < 0)
+        {
+            const std::error_code ec{errno, std::generic_category()};
+            ::close(fd);
+            return ec;
+        }
+        close();
+        m_fd   = fd;
         m_port = ntohs(addr.sin_port);
         ::fcntl(m_fd, F_SETFL, ::fcntl(m_fd, F_GETFL, 0) | O_NONBLOCK);
         return {};
+    }
+
+    std::uint16_t bound_port() const
+    {
+        return m_port;
     }
 
     std::optional<host_tcp_socket> accept_one()

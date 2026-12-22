@@ -20,6 +20,11 @@ if(PLEXUS_ENABLE_ASIO_BACKEND)
         target_compile_definitions(test_transport_conformance PRIVATE PLEXUS_HAVE_CRYPTO)
     endif()
 endif()
+# The lwIP adapter runs over the seam tests' loopback sockets, which are POSIX-only.
+if(NOT WIN32)
+    target_link_libraries(test_transport_conformance PRIVATE plexus::freertos)
+    target_compile_definitions(test_transport_conformance PRIVATE PLEXUS_HAVE_LWIP_HOST_RIG)
+endif()
 
 plexus_add_catch_test(test_conformance_kit
     SOURCES test_conformance_kit.cpp

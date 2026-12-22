@@ -14,6 +14,7 @@
     #include "lwip/sockets.h"
 
     #include <cerrno>
+    #include <cstdint>
     #include <optional>
     #include <system_error>
 
@@ -39,20 +40,35 @@ public:
     lwip_acceptor(const lwip_acceptor &)            = delete;
     lwip_acceptor &operator=(const lwip_acceptor &) = delete;
 
+    // A failed call leaves the listener an earlier call opened in place; a successful one replaces it.
     std::error_code bind_and_listen(plexus::io::endpoint ep)
     {
-        const auto parsed = parse_host_port(ep.address);
-        m_fd              = ::lwip_socket(AF_INET, SOCK_STREAM, 0); // the BSD opener; the class name shadows it unqualified here
-        if(m_fd < 0)
+        const int fd = ::lwip_socket(AF_INET, SOCK_STREAM, 0); // the BSD opener; the class name shadows it unqualified here
+        if(fd < 0)
             return std::make_error_code(std::errc::too_many_files_open);
         sockaddr_in addr{};
         addr.sin_family      = AF_INET;
         addr.sin_addr.s_addr = INADDR_ANY;
-        addr.sin_port        = lwip_htons(parsed.port);
-        if(lwip_bind(m_fd, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) < 0 || lwip_listen(m_fd, k_backlog) < 0)
-            return std::make_error_code(std::errc::address_in_use);
+        addr.sin_port        = lwip_htons(parse_host_port(ep.address).port);
+        if(lwip_bind(fd, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) < 0 || lwip_listen(fd, k_backlog) < 0)
+        {
+            const std::error_code ec{errno, std::generic_category()};
+            lwip_close(fd);
+            return ec;
+        }
+        close();
+        m_fd = fd;
         set_nonblocking();
         return {};
+    }
+
+    std::uint16_t bound_port() const
+    {
+        sockaddr_in addr{};
+        socklen_t len = sizeof(addr);
+        if(lwip_getsockname(m_fd, reinterpret_cast<sockaddr *>(&addr), &len) < 0)
+            return 0;
+        return lwip_ntohs(addr.sin_port);
     }
 
     std::optional<lwip_socket> accept_one()

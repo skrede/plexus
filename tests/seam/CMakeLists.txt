@@ -82,6 +82,10 @@ if(NOT WIN32)
         SOURCES test_lwip_accept_seam.cpp
         LINKS plexus::core plexus::wire plexus::freertos)
 
+    plexus_add_catch_test(test_lwip_listen_result_seam
+        SOURCES test_lwip_listen_result_seam.cpp
+        LINKS plexus::core plexus::wire plexus::freertos)
+
     plexus_add_catch_test(test_lwip_dial_capacity_seam
         SOURCES test_lwip_dial_capacity_seam.cpp
         LINKS plexus::core plexus::wire plexus::freertos)

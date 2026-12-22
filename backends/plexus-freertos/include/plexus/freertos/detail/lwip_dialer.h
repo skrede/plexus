@@ -105,6 +105,21 @@ public:
         }
     }
 
+    void cancel(const plexus::io::endpoint &ep)
+    {
+        for(std::size_t i = 0; i < m_count;)
+        {
+            if(m_pending[i].ep != ep)
+            {
+                ++i;
+                continue;
+            }
+            pending canceled = take(i);
+            canceled.socket.close();
+            refuse(canceled.ep, plexus::io::io_error::timed_out);
+        }
+    }
+
     void abort_all()
     {
         for(std::size_t i = 0; i < m_count; ++i)

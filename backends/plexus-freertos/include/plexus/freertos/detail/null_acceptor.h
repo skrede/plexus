@@ -3,6 +3,7 @@
 
 #include "plexus/io/endpoint.h"
 
+#include <cstdint>
 #include <optional>
 #include <system_error>
 
@@ -22,6 +23,11 @@ struct null_acceptor
     std::optional<Socket> accept_one()
     {
         return std::nullopt;
+    }
+
+    std::uint16_t bound_port() const
+    {
+        return 0;
     }
 
     void close()

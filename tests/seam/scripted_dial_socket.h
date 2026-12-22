@@ -122,6 +122,11 @@ public:
         return {};
     }
 
+    std::uint16_t bound_port() const
+    {
+        return 0;
+    }
+
     std::optional<scripted_dial_socket> accept_one()
     {
         if(!std::exchange(g_dial_script.accept_ready, false))

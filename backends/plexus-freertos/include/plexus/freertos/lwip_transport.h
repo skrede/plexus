@@ -7,6 +7,7 @@
 #include "plexus/freertos/freertos_executor.h"
 
 #include "plexus/freertos/detail/lwip_dialer.h"
+#include "plexus/freertos/detail/lwip_errors.h"
 #include "plexus/freertos/detail/null_acceptor.h"
 #include "plexus/freertos/detail/lwip_channel_views.h"
 #include "plexus/freertos/detail/lwip_transport_adopt.h"
@@ -15,11 +16,15 @@
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
 #include "plexus/io/congestion.h"
+#include "plexus/io/accept_config.h"
+#include "plexus/io/bound_endpoint.h"
 #include "plexus/io/transport_backend.h"
 
+#include "plexus/io/detail/transport_sinks.h"
 #include "plexus/io/detail/transport_congestion.h"
 
 #include "plexus/detail/compat.h"
+#include "plexus/detail/expected.h"
 
 #include <array>
 #include <chrono>
@@ -28,6 +33,7 @@
 #include <utility>
 #include <optional>
 #include <string_view>
+#include <system_error>
 
 namespace plexus::freertos {
 
@@ -36,15 +42,18 @@ namespace plexus::freertos {
 // The Socket and Acceptor are the injection seams: lwip_socket/lwip_acceptor on hardware, the host's POSIX
 // socket/listener under test. The default null_acceptor never listens.
 template<plexus::stream::stream_socket Socket, typename Acceptor = detail::null_acceptor<Socket>, std::size_t MaxClients = 1>
-class lwip_transport
+class lwip_transport : protected plexus::io::detail::transport_sinks<lwip_channel<Socket>>
 {
+    using sinks_type = plexus::io::detail::transport_sinks<lwip_channel<Socket>>;
+
 public:
     using channel_type = lwip_channel<Socket>;
 
     explicit lwip_transport(freertos_executor &ex, std::size_t read_buffer = lwip_channel_limits::read_buffer_bytes, std::size_t max_message = lwip_channel_limits::max_message_bytes,
                             std::size_t reassembly_budget = lwip_channel_limits::reassembly_bytes, std::size_t egress_cap = lwip_channel_limits::egress_cap_bytes,
                             plexus::io::congestion congestion = plexus::io::congestion::block)
-            : m_executor(ex)
+            : sinks_type([&ex](plexus::detail::move_only_function<void()> fn) { ex.post(std::move(fn)); })
+            , m_executor(ex)
             , m_acceptor()
             , m_views()
             , m_dialer(ex)
@@ -52,12 +61,19 @@ public:
             , m_listening(false)
             , m_channel_settings{read_buffer, max_message, reassembly_budget, egress_cap, plexus::io::detail::checked_transport_congestion(congestion)}
     {
+        m_dialer.on_failed([this](const plexus::io::endpoint &ep, plexus::io::io_error e) { this->report_dial_failed(ep, e); });
     }
 
     lwip_transport(const lwip_transport &)            = delete;
     lwip_transport &operator=(const lwip_transport &) = delete;
 
     static constexpr std::array<std::string_view, 1> mux_schemes{"tcp"};
+
+    using sinks_type::on_accepted;
+    using sinks_type::on_closed;
+    using sinks_type::on_dial_failed;
+    using sinks_type::on_dialed;
+    using sinks_type::on_error;
 
     // Applies to channels adopted after the call. The task receives while the executor sends on the same socket, which
     // needs lwIP's LWIP_NETCONN_FULLDUPLEX (ESP-IDF enables it). A channel's close then completes when its task exits, so
@@ -68,29 +84,17 @@ public:
         m_rx_task = opts;
     }
 
-    void on_accepted(plexus::detail::move_only_function<void(std::unique_ptr<channel_type>)> cb)
+    // lwIP's acceptor binds every interface whatever host ep names, so a bind is always reported as a wildcard.
+    plexus::io::listen_result listen(const plexus::io::endpoint &ep)
     {
-        m_on_accepted_cb = std::move(cb);
+        if(const std::error_code ec = m_acceptor.bind_and_listen(ep); ec)
+            return plexus::detail::unexpected(detail::map_error(ec));
+        m_listening = true;
+        return plexus::io::bound_endpoint{ep, m_acceptor.bound_port(), true};
     }
 
-    void on_dialed(plexus::detail::move_only_function<void(std::unique_ptr<channel_type>, const plexus::io::endpoint &)> cb)
+    void set_accept_config(const plexus::io::accept_config &)
     {
-        m_on_dialed_cb = std::move(cb);
-    }
-
-    void on_dial_failed(plexus::detail::move_only_function<void(const plexus::io::endpoint &, plexus::io::io_error)> cb)
-    {
-        m_dialer.on_failed(std::move(cb));
-    }
-
-    void on_error(plexus::detail::move_only_function<void(plexus::io::io_error)> cb)
-    {
-        m_on_error_cb = std::move(cb);
-    }
-
-    void listen(const plexus::io::endpoint &ep)
-    {
-        m_listening = !m_acceptor.bind_and_listen(ep);
     }
 
     // Applies to later dials; zero leaves a dial to lwIP's SYN retransmission limit.
@@ -106,6 +110,11 @@ public:
         if(m_views.full())
             return m_dialer.refuse(ep, plexus::io::io_error::would_block);
         m_dialer.dial(ep);
+    }
+
+    void cancel_dial(const plexus::io::endpoint &ep)
+    {
+        m_dialer.cancel(ep);
     }
 
     // The views are non-owning and cleared on close, so poll-all never touches a dangling one. Every view is polled under
@@ -126,11 +135,13 @@ public:
         return total;
     }
 
+    // on_closed is posted behind every dial failure already posted, so it is the transport's last event.
     void close()
     {
         m_dialer.abort_all();
         m_acceptor.close();
         m_listening = false;
+        this->notify_closed();
     }
 
 private:
@@ -141,9 +152,6 @@ private:
     std::optional<rx_task_options> m_rx_task;
     bool m_listening;
     detail::lwip_channel_settings m_channel_settings;
-    plexus::detail::move_only_function<void(std::unique_ptr<channel_type>)> m_on_accepted_cb;
-    plexus::detail::move_only_function<void(std::unique_ptr<channel_type>, const plexus::io::endpoint &)> m_on_dialed_cb;
-    plexus::detail::move_only_function<void(plexus::io::io_error)> m_on_error_cb;
 
     template<typename T>
     friend void detail::accept_pending(T &);

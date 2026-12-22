@@ -16,6 +16,10 @@
     #include "serial_adapter.h"
 #endif
 
+#if defined(PLEXUS_HAVE_LWIP_HOST_RIG)
+    #include "lwip_adapter.h"
+#endif
+
 #include <tuple>
 #include <utility>
 
@@ -40,9 +44,15 @@ using asio_posix_adapters = std::tuple<conformance_stream::unix_adapter, conform
 using asio_posix_adapters = std::tuple<>;
 #endif
 
+#if defined(PLEXUS_HAVE_LWIP_HOST_RIG)
+using lwip_posix_adapters = std::tuple<conformance_lwip::lwip_adapter>;
+#else
+using lwip_posix_adapters = std::tuple<>;
+#endif
+
 // Catch2 names each instantiation by its index here, so adapters are only ever appended: the ones every platform
 // builds first, then the POSIX-only ones. A backend the build leaves out contributes an empty list.
 using in_tree_adapters = adapter_lists<std::tuple<conformance_model::model_adapter<conformance_model::model_flaw::none>, conformance_inproc::inproc_adapter>, asio_portable_adapters,
-                                       crypto_portable_adapters, asio_posix_adapters>;
+                                       crypto_portable_adapters, asio_posix_adapters, lwip_posix_adapters>;
 
 #endif

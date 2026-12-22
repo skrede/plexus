@@ -46,10 +46,10 @@ void accept_pending(Transport &t)
     auto socket = t.m_acceptor.accept_one();
     if(!socket)
         return;
-    if(t.m_views.full() || !t.m_on_accepted_cb)
+    if(t.m_views.full() || !t.accepted_sink())
         return;
     if(auto ch = detail::adopt(t, std::move(*socket), plexus::io::endpoint{"tcp", {}}))
-        t.m_on_accepted_cb(std::move(ch));
+        t.accepted_sink()(std::move(ch));
 }
 
 // The set can still fill while a connect is pending (an accept can fill it). A dialed channel past a full set
@@ -59,12 +59,12 @@ void deliver_dialed(Transport &t, Socket socket, const plexus::io::endpoint &ep)
 {
     if(t.m_views.full())
         return t.m_dialer.report(ep, plexus::io::io_error::would_block);
-    if(!t.m_on_dialed_cb)
+    if(!t.dialed_sink())
         return;
     auto ch = detail::adopt(t, std::move(socket), ep);
     if(!ch)
         return t.m_dialer.report(ep, plexus::io::io_error::unknown);
-    t.m_on_dialed_cb(std::move(ch), ep);
+    t.dialed_sink()(std::move(ch), ep);
 }
 
 }
