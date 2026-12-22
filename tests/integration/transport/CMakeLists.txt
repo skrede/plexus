@@ -15,6 +15,10 @@ plexus_add_catch_test(test_stream_listen_result
     SOURCES test_stream_listen_result.cpp
     LINKS plexus::core plexus::wire plexus::asio)
 
+plexus_add_catch_test(test_listen_address_in_use
+    SOURCES test_listen_address_in_use.cpp
+    LINKS plexus::core plexus::wire plexus::asio)
+
 plexus_add_catch_test(test_dial_deadline_asio
     SOURCES test_dial_deadline_asio.cpp
     LINKS plexus::plexus plexus::asio plexus::discovery)

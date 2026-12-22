@@ -8,6 +8,7 @@
 #include "plexus/asio/detail/dial_deadline.h"
 #include "plexus/asio/detail/asio_error_map.h"
 #include "plexus/asio/detail/asio_endpoint_parse.h"
+#include "plexus/asio/detail/listen_address_option.h"
 
 #include "plexus/stream/stream_inbound.h"
 
@@ -83,7 +84,7 @@ public:
         m_acceptor.open(ep.protocol(), ec);
         if(ec)
             return report(ec);
-        (void)m_acceptor.set_option(::asio::socket_base::reuse_address(true), ec);
+        plexus::asio::detail::set_listen_address_option(m_acceptor, ec);
         m_acceptor.bind(ep, ec);
         if(ec)
             return report(ec);

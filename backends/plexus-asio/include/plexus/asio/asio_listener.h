@@ -6,6 +6,7 @@
 #include "plexus/asio/detail/accept_retry.h"
 #include "plexus/asio/detail/asio_error_map.h"
 #include "plexus/asio/detail/asio_endpoint_parse.h"
+#include "plexus/asio/detail/listen_address_option.h"
 
 #include "plexus/stream/stream_inbound.h"
 
@@ -77,7 +78,7 @@ public:
         m_acceptor.open(ep.protocol(), ec);
         if(ec)
             return plexus::detail::unexpected(detail::map_error(ec));
-        (void)m_acceptor.set_option(::asio::socket_base::reuse_address(true), ec);
+        detail::set_listen_address_option(m_acceptor, ec);
         m_acceptor.bind(ep, ec);
         if(ec)
             return plexus::detail::unexpected(detail::map_error(ec));

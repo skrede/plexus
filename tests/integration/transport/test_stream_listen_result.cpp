@@ -128,7 +128,6 @@ TEST_CASE("stream listen and dial: a dial of an address that does not parse post
     CHECK(seen.dial_failures == std::vector<pio::io_error>{pio::io_error::invalid_endpoint});
 }
 
-#if !defined(_WIN32)
 TEST_CASE("stream listen on a port another transport is bound to returns address_in_use", "[integration][asio][listen]")
 {
     ::asio::io_context io;
@@ -146,4 +145,3 @@ TEST_CASE("stream listen on a port another transport is bound to returns address
     CHECK(first_seen.errors.empty());
     CHECK(second_seen.errors.empty());
 }
-#endif
