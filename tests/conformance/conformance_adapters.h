@@ -8,6 +8,10 @@
     #include "stream_adapters.h"
 #endif
 
+#if defined(PLEXUS_HAVE_CRYPTO)
+    #include "tls_adapter.h"
+#endif
+
 #include <tuple>
 #include <utility>
 
@@ -20,6 +24,12 @@ using asio_portable_adapters = std::tuple<conformance_stream::tcp_adapter>;
 using asio_portable_adapters = std::tuple<>;
 #endif
 
+#if defined(PLEXUS_HAVE_CRYPTO)
+using crypto_portable_adapters = std::tuple<conformance_tls::tls_adapter>;
+#else
+using crypto_portable_adapters = std::tuple<>;
+#endif
+
 #if defined(PLEXUS_HAVE_ASIO) && !defined(_WIN32)
 using asio_posix_adapters = std::tuple<conformance_stream::unix_adapter>;
 #else
@@ -29,6 +39,6 @@ using asio_posix_adapters = std::tuple<>;
 // Catch2 names each instantiation by its index here, so adapters are only ever appended: the ones every platform
 // builds first, then the POSIX-only ones. A backend the build leaves out contributes an empty list.
 using in_tree_adapters = adapter_lists<std::tuple<conformance_model::model_adapter<conformance_model::model_flaw::none>, conformance_inproc::inproc_adapter>, asio_portable_adapters,
-                                       asio_posix_adapters>;
+                                       crypto_portable_adapters, asio_posix_adapters>;
 
 #endif

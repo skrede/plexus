@@ -7,6 +7,7 @@
 #include "plexus/tls/tls_credential.h"
 
 #include "plexus/tls/detail/tls_context.h"
+#include "plexus/tls/detail/channel_mint.h"
 #include "plexus/tls/detail/tls_transport_accept.h"
 
 #include "plexus/asio/detail/dial_deadline.h"
@@ -18,16 +19,20 @@
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
 #include "plexus/io/congestion.h"
+#include "plexus/io/accept_config.h"
 #include "plexus/io/fragmentation.h"
+#include "plexus/io/bound_endpoint.h"
 #include "plexus/io/egress_capacity.h"
 #include "plexus/io/transport_backend.h"
 #include "plexus/io/transport_selector.h"
 #include "plexus/io/pending_dial_registry.h"
 
-#include "plexus/io/detail/transport_congestion.h"
+#include "plexus/io/detail/pending_ops.h"
+#include "plexus/io/detail/transport_sinks.h"
 
 #include "plexus/detail/compat.h"
 
+#include <asio/post.hpp>
 #include <asio/io_context.hpp>
 
 #include <array>
@@ -45,9 +50,13 @@ namespace plexus::tls {
 // listen + accept and adds an async-connect-then-client-handshake dial over the ssl::stream, handing the channel to
 // on_dialed only after the handshake (a verify-rejected peer never yields a live channel — fail-closed). The
 // credential is REQUIRED (non-defaultable, first after io); the dialed endpoint rides the async closure so on_dialed /
-// on_dial_failed carry it back for the engine's by-endpoint correlation.
-class tls_transport
+// on_dial_failed carry it back for the engine's by-endpoint correlation. Each closure the transport or its listener
+// queues is one of its operations, so on_closed, posted once the last has run after close(), tells the owner it may
+// destroy the transport.
+class tls_transport : protected io::detail::transport_sinks<tls_channel>
 {
+    using sinks_type = io::detail::transport_sinks<tls_channel>;
+
 public:
     // no_delay disables Nagle on every dialed + accepted TCP lowest layer (required-WITH-default
     // true). global_default is the per-MESSAGE receive ceiling and reassembly_budget the aggregate
@@ -56,25 +65,18 @@ public:
     tls_transport(::asio::io_context &io, const tls_credential &cred, stream::stream_inbound_options cfg = {}, bool no_delay = true, io::congestion congestion = io::congestion::block,
                   io::egress_capacity egress = io::egress_capacity::bounded_default(), plexus::asio::stream_socket_options socket_options = {},
                   std::size_t global_default = io::global_default_max_message_bytes, std::size_t reassembly_budget = io::reassembly_memory_budget)
-            : m_io(io)
-            , m_cred(cred)
+            : sinks_type([&io](plexus::detail::move_only_function<void()> fn) { ::asio::post(io, std::move(fn)); })
+            , m_ops()
             , m_listener(io, cred, stream::with_message_limits(cfg, global_default, reassembly_budget), no_delay, congestion, egress, socket_options)
-            , m_cfg(stream::with_message_limits(cfg, global_default, reassembly_budget))
-            , m_no_delay(no_delay)
-            , m_congestion(io::detail::checked_transport_congestion(congestion))
-            , m_egress_capacity(egress)
-            , m_socket_options(socket_options)
+            , m_mint(io, cred, stream::with_message_limits(cfg, global_default, reassembly_budget), no_delay, congestion, egress, socket_options)
             , m_pending()
             , m_dial_timeout(0)
             , m_deadline(io)
+            , m_counted_dial_failed_cb([this](const io::endpoint &ep, io::io_error e) { counted_dial_failed(ep, e); })
     {
-        m_listener.on_accepted([this](std::unique_ptr<tls_channel> ch) { m_pending.deliver_or_retire(m_on_accepted_cb, std::move(ch)); });
-        m_listener.on_error(
-                [this](io::io_error e)
-                {
-                    if(m_on_error_cb)
-                        m_on_error_cb(e);
-                });
+        m_ops.on_settled([this] { this->notify_closed(); });
+        m_listener.on_accepted([this](std::unique_ptr<tls_channel> ch) { m_pending.deliver_or_retire(this->accepted_sink(), std::move(ch)); });
+        m_listener.on_error([this](io::io_error e) { this->report_error(e); });
     }
 
     tls_transport(const tls_transport &)            = delete;
@@ -86,29 +88,18 @@ public:
     static constexpr std::array<std::string_view, 1> mux_schemes{"tls"};
     static constexpr io::transport_kind mux_tier = io::transport_kind::remote;
 
-    void on_accepted(plexus::detail::move_only_function<void(std::unique_ptr<tls_channel>)> cb)
-    {
-        m_on_accepted_cb = std::move(cb);
-    }
+    using sinks_type::on_accepted;
+    using sinks_type::on_closed;
+    using sinks_type::on_dial_failed;
+    using sinks_type::on_dialed;
+    using sinks_type::on_error;
 
-    void on_dialed(plexus::detail::move_only_function<void(std::unique_ptr<tls_channel>, const io::endpoint &)> cb)
+    io::listen_result listen(const io::endpoint &ep)
     {
-        m_on_dialed_cb = std::move(cb);
-    }
-
-    void on_dial_failed(plexus::detail::move_only_function<void(const io::endpoint &, io::io_error)> cb)
-    {
-        m_on_dial_failed_cb = std::move(cb);
-    }
-
-    void on_error(plexus::detail::move_only_function<void(io::io_error)> cb)
-    {
-        m_on_error_cb = std::move(cb);
-    }
-
-    void listen(const io::endpoint &ep)
-    {
-        m_listener.start(ep);
+        io::listen_result bound = m_listener.start(ep);
+        if(bound)
+            m_listener.hold(m_ops);
+        return bound;
     }
 
     uint16_t port() const
@@ -128,30 +119,51 @@ public:
         m_listener.set_handshake_timeout(timeout);
     }
 
+    void set_accept_config(const io::accept_config &cfg) noexcept
+    {
+        m_listener.set_accept_config(cfg);
+    }
+
     void dial(const io::endpoint &ep)
     {
         std::error_code pec;
         auto target = plexus::asio::detail::parse(ep.address, pec);
         if(pec)
-            return detail::tls_report_dial_fail(*this, ep, plexus::asio::detail::map_error(pec));
-        auto ch   = std::make_unique<tls_channel>(m_io, m_cred, m_cfg, m_congestion, m_egress_capacity, m_socket_options);
+        {
+            m_ops.begin();
+            return this->post([this, ep] { m_counted_dial_failed_cb(ep, io::io_error::invalid_endpoint); });
+        }
+        auto ch   = m_mint.dialing();
         auto *raw = ch.get();
         m_pending.insert(raw, std::move(ch), ep);
         m_deadline.arm(raw, m_dial_timeout, [this, ep, raw] { detail::tls_fail_dial(*this, ep, raw, io::io_error::timed_out); });
         raw->begin_op();
+        m_ops.begin();
         raw->socket().async_connect(target, [this, ep, raw](std::error_code ec) { detail::tls_finish_connect(*this, ep, raw, ec); });
+    }
+
+    void cancel_dial(const io::endpoint &ep)
+    {
+        m_pending.cancel(ep, m_counted_dial_failed_cb,
+                         [this](tls_channel *raw)
+                         {
+                             m_deadline.disarm(raw);
+                             m_ops.begin();
+                         });
     }
 
     void close()
     {
         m_deadline.cancel_all();
-        m_pending.retire_all(m_on_dial_failed_cb);
+        for(std::size_t n = m_pending.pending_size(); n > 0; --n)
+            m_ops.begin();
+        m_pending.retire_all(m_counted_dial_failed_cb);
         m_listener.stop();
+        m_deadline.hold(m_ops);
+        m_ops.close();
     }
 
 private:
-    template<typename U>
-    friend void detail::tls_report_dial_fail(U &, const io::endpoint &, io::io_error);
     template<typename U>
     friend void detail::tls_resolve_dial(U &, const io::endpoint &, tls_channel *);
     template<typename U>
@@ -161,21 +173,21 @@ private:
     template<typename U>
     friend void detail::tls_finish_connect(U &, const io::endpoint &, tls_channel *, std::error_code);
 
-    ::asio::io_context &m_io;
-    const tls_credential &m_cred;
+    // Declared before the listener and the dial table, whose destruction can end its operations.
+    io::detail::pending_ops m_ops;
     tls_listener m_listener;
-    stream::stream_inbound_options m_cfg;
-    bool m_no_delay;
-    io::congestion m_congestion;
-    io::egress_capacity m_egress_capacity;
-    plexus::asio::stream_socket_options m_socket_options;
-    io::pending_dial_registry<tls_channel> m_pending; // transport-owned half-open dials
+    detail::channel_mint m_mint;
+    io::pending_dial_registry<tls_channel> m_pending;
     std::chrono::nanoseconds m_dial_timeout;
     plexus::asio::detail::dial_deadline<tls_channel> m_deadline;
-    plexus::detail::move_only_function<void(std::unique_ptr<tls_channel>)> m_on_accepted_cb;
-    plexus::detail::move_only_function<void(std::unique_ptr<tls_channel>, const io::endpoint &)> m_on_dialed_cb;
-    plexus::detail::move_only_function<void(const io::endpoint &, io::io_error)> m_on_dial_failed_cb;
-    plexus::detail::move_only_function<void(io::io_error)> m_on_error_cb;
+    plexus::detail::move_only_function<void(const io::endpoint &, io::io_error)> m_counted_dial_failed_cb;
+
+    // A posted refusal, or a retired dial the registry reports in its channel's close notification, ends its operation.
+    void counted_dial_failed(const io::endpoint &ep, io::io_error e)
+    {
+        m_ops.end();
+        this->report_dial_failed(ep, e);
+    }
 };
 
 }

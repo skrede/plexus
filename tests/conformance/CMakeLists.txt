@@ -10,6 +10,11 @@ plexus_add_catch_test(test_transport_conformance
 if(PLEXUS_ENABLE_ASIO_BACKEND)
     target_link_libraries(test_transport_conformance PRIVATE plexus::asio)
     target_compile_definitions(test_transport_conformance PRIVATE PLEXUS_HAVE_ASIO)
+    if(PLEXUS_ENABLE_CRYPTO_BACKEND)
+        target_sources(test_transport_conformance PRIVATE $<TARGET_OBJECTS:plexus-crypto>)
+        target_link_libraries(test_transport_conformance PRIVATE plexus::crypto)
+        target_compile_definitions(test_transport_conformance PRIVATE PLEXUS_HAVE_CRYPTO)
+    endif()
 endif()
 
 plexus_add_catch_test(test_conformance_kit

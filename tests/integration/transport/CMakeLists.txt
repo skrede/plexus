@@ -18,6 +18,11 @@ plexus_add_catch_test(test_stream_listen_result
 plexus_add_catch_test(test_listen_address_in_use
     SOURCES test_listen_address_in_use.cpp
     LINKS plexus::core plexus::wire plexus::asio)
+if(PLEXUS_ENABLE_CRYPTO_BACKEND)
+    target_sources(test_listen_address_in_use PRIVATE $<TARGET_OBJECTS:plexus-crypto>)
+    target_link_libraries(test_listen_address_in_use PRIVATE plexus::crypto)
+    target_compile_definitions(test_listen_address_in_use PRIVATE PLEXUS_HAVE_CRYPTO)
+endif()
 
 plexus_add_catch_test(test_dial_deadline_asio
     SOURCES test_dial_deadline_asio.cpp

@@ -96,6 +96,42 @@ inline void hold_until_settled(pending_ops &owner, pending_ops &component)
     component.on_settled([&owner] { owner.end(); });
 }
 
+// One operation held by a closure that the owner's own state stores. It ends when end() is called or when the closure
+// is destroyed, whichever comes first, so a closure that never runs still settles the owner. A handler queued on an
+// executor never holds one: the executor may destroy it after the owner.
+class op_ticket
+{
+public:
+    explicit op_ticket(pending_ops &ops) noexcept
+            : m_ops(&ops)
+    {
+        ops.begin();
+    }
+
+    op_ticket(op_ticket &&other) noexcept
+            : m_ops(std::exchange(other.m_ops, nullptr))
+    {
+    }
+
+    ~op_ticket()
+    {
+        end();
+    }
+
+    op_ticket(const op_ticket &)            = delete;
+    op_ticket &operator=(const op_ticket &) = delete;
+    op_ticket &operator=(op_ticket &&)      = delete;
+
+    void end()
+    {
+        if(pending_ops *ops = std::exchange(m_ops, nullptr))
+            ops->end();
+    }
+
+private:
+    pending_ops *m_ops;
+};
+
 }
 
 #endif

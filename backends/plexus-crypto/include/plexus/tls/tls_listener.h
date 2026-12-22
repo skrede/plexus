@@ -4,6 +4,7 @@
 #include "plexus/tls/tls_channel.h"
 #include "plexus/tls/tls_credential.h"
 
+#include "plexus/tls/detail/channel_mint.h"
 #include "plexus/tls/detail/accept_admission.h"
 
 #include "plexus/asio/detail/accept_retry.h"
@@ -17,11 +18,13 @@
 #include "plexus/io/io_error.h"
 #include "plexus/io/congestion.h"
 #include "plexus/io/accept_config.h"
+#include "plexus/io/bound_endpoint.h"
 #include "plexus/io/egress_capacity.h"
 
-#include "plexus/io/detail/transport_congestion.h"
+#include "plexus/io/detail/pending_ops.h"
 
 #include "plexus/detail/compat.h"
+#include "plexus/detail/expected.h"
 
 #include <asio/io_context.hpp>
 
@@ -42,15 +45,10 @@ class tls_listener
 public:
     tls_listener(::asio::io_context &io, const tls_credential &cred, stream::stream_inbound_options cfg = {}, bool no_delay = true, io::congestion congestion = io::congestion::block,
                  io::egress_capacity egress = io::egress_capacity::bounded_default(), plexus::asio::stream_socket_options socket_options = {})
-            : m_io(io)
+            : m_ops()
             , m_acceptor(io)
             , m_backoff(io)
-            , m_cred(cred)
-            , m_cfg(cfg)
-            , m_no_delay(no_delay)
-            , m_congestion(io::detail::checked_transport_congestion(congestion))
-            , m_egress_capacity(egress)
-            , m_socket_options(socket_options)
+            , m_mint(io, cred, cfg, no_delay, congestion, egress, socket_options)
             , m_admission(io)
             , m_running(false)
     {
@@ -81,24 +79,29 @@ public:
         set_accept_config(cfg);
     }
 
-    void start(const io::endpoint &bind_ep)
+    // Every failure is the returned error alone; on_error carries only the accept loop's errors.
+    io::listen_result start(const io::endpoint &bind_ep)
     {
         std::error_code ec;
         auto ep = plexus::asio::detail::parse(bind_ep.address, ec);
         if(ec)
-            return report(ec);
+            return plexus::detail::unexpected(io::io_error::invalid_endpoint);
         m_acceptor.open(ep.protocol(), ec);
         if(ec)
-            return report(ec);
+            return plexus::detail::unexpected(plexus::asio::detail::map_error(ec));
         plexus::asio::detail::set_listen_address_option(m_acceptor, ec);
         m_acceptor.bind(ep, ec);
         if(ec)
-            return report(ec);
+            return plexus::detail::unexpected(plexus::asio::detail::map_error(ec));
         m_acceptor.listen(::asio::socket_base::max_listen_connections, ec);
         if(ec)
-            return report(ec);
+            return plexus::detail::unexpected(plexus::asio::detail::map_error(ec));
+        const ::asio::ip::tcp::endpoint local = m_acceptor.local_endpoint(ec);
+        if(ec)
+            return plexus::detail::unexpected(plexus::asio::detail::map_error(ec));
         m_running = true;
         do_accept();
+        return io::bound_endpoint{{bind_ep.scheme, local.address().to_string() + ":" + std::to_string(local.port())}, local.port(), local.address().is_unspecified()};
     }
 
     void stop()
@@ -109,6 +112,15 @@ public:
         (void)m_acceptor.cancel(ec);
         (void)m_acceptor.close(ec);
         m_admission.retire_all();
+        m_backoff.hold(m_ops);
+        m_ops.close();
+    }
+
+    // The owner counts one operation until this listener is stopped and its accepts, server handshakes and backoff
+    // waits have completed.
+    void hold(io::detail::pending_ops &owner)
+    {
+        io::detail::hold_until_settled(owner, m_ops);
     }
 
     std::uint16_t port() const
@@ -124,52 +136,49 @@ public:
     }
 
 private:
-    ::asio::io_context &m_io;
+    io::detail::pending_ops m_ops;
     ::asio::ip::tcp::acceptor m_acceptor;
     plexus::asio::detail::accept_backoff m_backoff;
-    const tls_credential &m_cred;
-    stream::stream_inbound_options m_cfg;
-    bool m_no_delay;
-    io::congestion m_congestion;
-    io::egress_capacity m_egress_capacity;
-    plexus::asio::stream_socket_options m_socket_options;
+    detail::channel_mint m_mint;
     detail::accept_admission m_admission;
     plexus::detail::move_only_function<void(std::unique_ptr<tls_channel>)> m_on_accepted_cb;
     plexus::detail::move_only_function<void(io::io_error)> m_on_error_cb;
     bool m_running;
 
-    // The closure captures the listener, which its owner stops and drains before destroying, so a success queued before
-    // stop() finds it alive and stopped and drops the socket. A retry queued before stop() never reaches it: stop()
-    // cancels the backoff, whose generation then drops the retry.
+    // A success queued before stop() finds the listener stopped and drops the socket. A retry queued before stop()
+    // never reaches it: stop() cancels the backoff, whose generation then drops the retry.
     void do_accept()
     {
+        m_ops.begin();
         m_acceptor.async_accept(
                 [this](std::error_code ec, ::asio::ip::tcp::socket peer)
                 {
+                    m_ops.end();
                     if(ec)
                         return plexus::asio::detail::handle_accept_error(m_backoff, ec, m_running, [this](const std::error_code &e) { report(e); }, [this] { rearm(); });
                     m_backoff.reset();
                     if(!m_running)
                         return;
-                    if(m_no_delay)
-                    {
-                        std::error_code nec;
-                        (void)peer.set_option(::asio::ip::tcp::no_delay(true), nec);
-                    }
-                    run_server_handshake(std::make_unique<tls_channel>(m_io, std::move(peer), m_cred, m_cfg, m_congestion, m_egress_capacity, m_socket_options));
+                    run_server_handshake(m_mint.accepted(std::move(peer)));
                     if(m_running)
                         do_accept();
                 });
     }
 
     // The accepted channel stays in the registry across the server handshake, so a verify reject never reaches the
-    // consumer (fail-closed, symmetric with the dial side's post-handshake delivery).
+    // consumer (fail-closed, symmetric with the dial side's post-handshake delivery). The readiness closure holds the
+    // handshake's operation, so a channel dropped or retired before it completes ends it when the channel is destroyed.
     void run_server_handshake(std::unique_ptr<tls_channel> ch)
     {
         auto *raw = ch.get();
         m_admission.admit(std::move(ch), [this, raw] { m_admission.drop(raw); });
         raw->on_error([this, raw](io::io_error) { m_admission.drop(raw); });
-        raw->start_server_handshake([this, raw]() mutable { m_admission.deliver_or_retire(m_on_accepted_cb, m_admission.resolve(raw)); });
+        raw->start_server_handshake(
+                [this, raw, handshake = io::detail::op_ticket(m_ops)]() mutable
+                {
+                    handshake.end();
+                    m_admission.deliver_or_retire(m_on_accepted_cb, m_admission.resolve(raw));
+                });
     }
 
     void rearm()
