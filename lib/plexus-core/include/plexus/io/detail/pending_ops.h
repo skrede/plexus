@@ -6,6 +6,8 @@
 
 #include <cstddef>
 #include <utility>
+#include <optional>
+#include <functional>
 
 namespace plexus::io::detail {
 
@@ -103,13 +105,13 @@ class op_ticket
 {
 public:
     explicit op_ticket(pending_ops &ops) noexcept
-            : m_ops(&ops)
+            : m_ops(ops)
     {
         ops.begin();
     }
 
     op_ticket(op_ticket &&other) noexcept
-            : m_ops(std::exchange(other.m_ops, nullptr))
+            : m_ops(std::exchange(other.m_ops, std::nullopt))
     {
     }
 
@@ -124,12 +126,12 @@ public:
 
     void end()
     {
-        if(pending_ops *ops = std::exchange(m_ops, nullptr))
-            ops->end();
+        if(auto ops = std::exchange(m_ops, std::nullopt))
+            ops->get().end();
     }
 
 private:
-    pending_ops *m_ops;
+    std::optional<std::reference_wrapper<pending_ops>> m_ops;
 };
 
 }
