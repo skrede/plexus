@@ -140,22 +140,27 @@ TEST_CASE("udp dial: a malformed port fails closed via on_dial_failed, never thr
 
     std::optional<plexus::io::io_error> dial_error;
     client.on_dial_failed([&](const plexus::io::endpoint &, plexus::io::io_error e) { dial_error = e; });
+    const auto reported = [&dial_error] { return dial_error.has_value(); };
 
     // A non-numeric / empty / overflowing port must NOT throw out of dial(): the parser
     // is fail-closed (from_chars, not stoul), so each routes to on_dial_failed.
     REQUIRE_NOTHROW(client.dial({"udp", "127.0.0.1:not-a-port"}));
+    plexus::testing::pump_until(io, reported);
     REQUIRE(dial_error.has_value());
 
     dial_error.reset();
     REQUIRE_NOTHROW(client.dial({"udp", "127.0.0.1:"}));
+    plexus::testing::pump_until(io, reported);
     REQUIRE(dial_error.has_value());
 
     dial_error.reset();
     REQUIRE_NOTHROW(client.dial({"udp", "127.0.0.1:70000"})); // > 65535
+    plexus::testing::pump_until(io, reported);
     REQUIRE(dial_error.has_value());
 
     dial_error.reset();
     REQUIRE_NOTHROW(client.dial({"udp", "127.0.0.1:80junk"})); // trailing junk
+    plexus::testing::pump_until(io, reported);
     REQUIRE(dial_error.has_value());
 }
 
