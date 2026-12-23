@@ -36,8 +36,11 @@ template<typename Policy, typename Transport, typename Clock, typename PeerStora
     requires plexus::Policy<Policy> && transport_backend<Transport, Policy>
 routing_engine<Policy, Transport, Clock, PeerStorage, TopicStorage, LivelinessStorage, GraphChangeLog, PeerReportEmitter, ForwardSplice>::~routing_engine()
 {
-    // close() detached first, and the transport it closed may since carry another owner's sinks.
-    if(!m_ops.closing())
+    // close() detached first, and a transport that has reported its close may since carry another owner's sinks. One that
+    // still owes the report holds the engine's handler, which is withdrawn.
+    if(m_ops.closing())
+        m_links.withdraw_closed();
+    else
         m_links.detach_transport();
 }
 
@@ -50,8 +53,8 @@ void routing_engine<Policy, Transport, Clock, PeerStorage, TopicStorage, Livelin
         return;
     // The sequence is itself one operation, so nothing it completes synchronously settles the engine before it ends, and a
     // completion that closes again finds the engine closing. With its callbacks detached first, whatever the closing
-    // transport still completes or fails reaches no slot: the transport retires it. The liveliness tick, the pending calls
-    // and each slot count as one operation of the engine until they hold nothing.
+    // transport still completes or fails reaches no slot: the transport retires it. The liveliness tick, the pending
+    // calls, each slot and the transport's close count as one operation of the engine until they hold nothing.
     m_ops.begin();
     m_ops.close();
     m_links.detach_transport();
@@ -61,7 +64,7 @@ void routing_engine<Policy, Transport, Clock, PeerStorage, TopicStorage, Livelin
     m_procedures.close();
     m_upgrade.cancel_retry();
     m_sessions.registry().close(m_ops);
-    m_links.close_transport();
+    m_links.close_transport(m_ops);
     m_ops.end();
 }
 

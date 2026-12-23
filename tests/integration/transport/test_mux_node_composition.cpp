@@ -23,6 +23,7 @@
 
 #include <asio/io_context.hpp>
 
+#include <memory>
 #include <cstddef>
 #include <type_traits>
 
@@ -51,4 +52,19 @@ TEST_CASE("a variadic node composes a unix+tcp node from its borrowed leaves", "
     leaf_multi_node node{io, disc, id, local, remote, plexus::node_options{}};
 
     SUCCEED("node<asio_policy, unix_transport, asio_transport> instantiated and constructed");
+}
+
+TEST_CASE("a listening variadic node destroyed inside its own on_closed is not reached by its transports' closes", "[integration][mux][node]")
+{
+    ::asio::io_context io;
+    plexus::discovery::static_discovery disc{{}};
+    pasio::unix_transport local{io};
+    pasio::asio_transport remote{io};
+    auto node = std::make_unique<leaf_multi_node>(io, disc, plexus::node_id{std::byte{0x2B}}, local, remote, plexus::node_options{});
+    node->listen({"tcp", "127.0.0.1:0"});
+
+    node->on_closed([&node] { node.reset(); });
+    node->close();
+    io.run();
+    CHECK_FALSE(node);
 }

@@ -85,7 +85,7 @@ TEST_CASE("transport_sinks posts an installed on_closed once however often the t
     REQUIRE(r.closes == 1);
 }
 
-TEST_CASE("transport_sinks posts an on_closed installed after the transport settled, once", "[io][transport_sinks]")
+TEST_CASE("transport_sinks posts every on_closed installed after the transport settled, once each", "[io][transport_sinks]")
 {
     rig r;
     r.owner.notify_closed();
@@ -97,8 +97,8 @@ TEST_CASE("transport_sinks posts an on_closed installed after the transport sett
     r.install_on_closed();
     r.owner.notify_closed();
     r.ex.drain();
-    REQUIRE(r.posts == 1);
-    REQUIRE(r.closes == 1);
+    REQUIRE(r.posts == 2);
+    REQUIRE(r.closes == 2);
 }
 
 TEST_CASE("transport_sinks settles with no on_closed installed and posts nothing", "[io][transport_sinks]")

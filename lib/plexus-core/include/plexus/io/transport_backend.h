@@ -3,6 +3,8 @@
 
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
+#include "plexus/io/accept_config.h"
+#include "plexus/io/bound_endpoint.h"
 
 #include "plexus/policy.h"
 
@@ -22,16 +24,22 @@ using post_fn = plexus::detail::move_only_function<void(plexus::detail::move_onl
 // on_accepted carries no endpoint (an inbound channel is not correlated to a dial).
 // A handler may close or destroy its transport, but must not touch the transport or its own captures afterwards: the
 // transport invokes the stored handler in place, so destroying the transport destroys the running handler.
+// on_closed is posted, never invoked in place: once when everything close() ended has completed, and once for each
+// handler installed after that.
 template<typename T, typename Channel>
 concept transport_verbs = requires(T &t, const io::endpoint &ep, plexus::detail::move_only_function<void(std::unique_ptr<Channel>)> on_acc,
                                    plexus::detail::move_only_function<void(std::unique_ptr<Channel>, const io::endpoint &)> on_ch,
-                                   plexus::detail::move_only_function<void(const io::endpoint &, io_error)> on_dfail, plexus::detail::move_only_function<void(io_error)> on_err) {
-    t.listen(ep);
+                                   plexus::detail::move_only_function<void(const io::endpoint &, io_error)> on_dfail, plexus::detail::move_only_function<void(io_error)> on_err,
+                                   plexus::detail::move_only_function<void()> on_closed, const io::accept_config &cfg) {
+    { t.listen(ep) } -> std::same_as<io::listen_result>;
     t.on_accepted(std::move(on_acc));
     { t.dial(ep) } -> std::same_as<void>;
     t.on_dialed(std::move(on_ch));
     t.on_dial_failed(std::move(on_dfail));
     t.on_error(std::move(on_err));
+    t.cancel_dial(ep);
+    t.set_accept_config(cfg);
+    t.on_closed(std::move(on_closed));
     { t.close() } -> std::same_as<void>;
 };
 

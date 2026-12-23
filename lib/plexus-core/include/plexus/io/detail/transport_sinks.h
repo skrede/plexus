@@ -14,8 +14,8 @@
 
 namespace plexus::io::detail {
 
-// A transport's completion sinks. notify_closed() settles the transport, after which its on_closed handler is posted
-// once through the transport's post function, a handler installed after the settle included.
+// A transport's completion sinks. notify_closed() settles the transport: the on_closed handler it holds is posted once
+// through the transport's post function, and so is each one installed after that, so every later owner hears of the close.
 template<typename Channel>
 class transport_sinks
 {
@@ -56,9 +56,9 @@ public:
 
     void on_closed(plexus::detail::move_only_function<void()> cb)
     {
+        if(m_settled && cb)
+            return m_post(std::move(cb));
         m_closed.install(std::move(cb));
-        if(m_settled)
-            m_closed.notify(m_post);
     }
 
 protected:

@@ -1,6 +1,7 @@
 #ifndef HPP_GUARD_PLEXUS_IO_DETAIL_PEER_LINKS_H
 #define HPP_GUARD_PLEXUS_IO_DETAIL_PEER_LINKS_H
 
+#include "plexus/io/detail/pending_ops.h"
 #include "plexus/io/detail/observation_sinks.h"
 
 #include "plexus/io/endpoint.h"
@@ -27,6 +28,7 @@ class peer_links
 public:
     peer_links(Transport &transport, Registry &registry, const Routes &routes, observation_sinks<Policy> &sinks, message_forwarder<Policy> &messages, bool dial_eagerly)
             : m_dial_eagerly(dial_eagerly)
+            , m_transport_closing(false)
             , m_registry(registry)
             , m_routes(routes)
             , m_transport(transport)
@@ -47,8 +49,16 @@ public:
         m_transport.listen(ep);
     }
 
-    void close_transport()
+    void close_transport(pending_ops &owner)
     {
+        owner.begin();
+        m_transport_closing = true;
+        m_transport.on_closed(
+                [this, &owner]
+                {
+                    m_transport_closing = false;
+                    owner.end();
+                });
         m_transport.close();
     }
 
@@ -57,6 +67,14 @@ public:
         m_transport.on_accepted(nullptr);
         m_transport.on_dialed(nullptr);
         m_transport.on_dial_failed(nullptr);
+        m_transport.on_closed(nullptr);
+    }
+
+    // Once the transport has reported its close, it may carry a later owner's handler.
+    void withdraw_closed()
+    {
+        if(m_transport_closing)
+            m_transport.on_closed(nullptr);
     }
 
     void reach_peer(const node_id &id)
@@ -98,6 +116,7 @@ public:
 
 private:
     bool m_dial_eagerly;
+    bool m_transport_closing;
     Registry &m_registry;
     const Routes &m_routes;
     Transport &m_transport;
