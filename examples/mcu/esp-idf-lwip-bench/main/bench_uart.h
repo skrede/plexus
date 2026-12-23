@@ -78,36 +78,36 @@ public:
 
     void on_accepted(plexus::detail::move_only_function<void(std::unique_ptr<plexus::freertos::uart_channel>)> cb)
     {
-        m_on_accepted = std::move(cb);
+        m_on_accepted_cb = std::move(cb);
     }
 
     void on_dialed(plexus::detail::move_only_function<void(std::unique_ptr<plexus::freertos::uart_channel>, const plexus::io::endpoint &)> cb)
     {
-        m_on_dialed = std::move(cb);
+        m_on_dialed_cb = std::move(cb);
     }
 
     void on_dial_failed(plexus::detail::move_only_function<void(const plexus::io::endpoint &, plexus::io::io_error)> cb)
     {
-        m_on_dial_failed = std::move(cb);
+        m_on_dial_failed_cb = std::move(cb);
     }
 
     void on_error(plexus::detail::move_only_function<void(plexus::io::io_error)> cb)
     {
-        m_on_error = std::move(cb);
+        m_on_error_cb = std::move(cb);
     }
 
     void listen(const plexus::io::endpoint &)
     {
         open_driver();
-        if(m_on_accepted)
-            m_on_accepted(mint_channel());
+        if(m_on_accepted_cb)
+            m_on_accepted_cb(mint_channel());
     }
 
     void dial(const plexus::io::endpoint &ep)
     {
         open_driver();
-        if(m_on_dialed)
-            m_on_dialed(mint_channel(), ep);
+        if(m_on_dialed_cb)
+            m_on_dialed_cb(mint_channel(), ep);
     }
 
     void poll()
@@ -139,10 +139,10 @@ private:
     plexus::freertos::freertos_executor &m_ex;
     bool m_installed;
     plexus::freertos::uart_channel *m_channel;
-    plexus::detail::move_only_function<void(std::unique_ptr<plexus::freertos::uart_channel>)> m_on_accepted;
-    plexus::detail::move_only_function<void(std::unique_ptr<plexus::freertos::uart_channel>, const plexus::io::endpoint &)> m_on_dialed;
-    plexus::detail::move_only_function<void(const plexus::io::endpoint &, plexus::io::io_error)> m_on_dial_failed;
-    plexus::detail::move_only_function<void(plexus::io::io_error)> m_on_error;
+    plexus::detail::move_only_function<void(std::unique_ptr<plexus::freertos::uart_channel>)> m_on_accepted_cb;
+    plexus::detail::move_only_function<void(std::unique_ptr<plexus::freertos::uart_channel>, const plexus::io::endpoint &)> m_on_dialed_cb;
+    plexus::detail::move_only_function<void(const plexus::io::endpoint &, plexus::io::io_error)> m_on_dial_failed_cb;
+    plexus::detail::move_only_function<void(plexus::io::io_error)> m_on_error_cb;
 
     std::unique_ptr<plexus::freertos::uart_channel> mint_channel()
     {

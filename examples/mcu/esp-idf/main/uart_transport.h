@@ -66,22 +66,22 @@ public:
 
     void on_accepted(plexus::detail::move_only_function<void(std::unique_ptr<plexus::freertos::uart_channel>)> cb)
     {
-        m_on_accepted = std::move(cb);
+        m_on_accepted_cb = std::move(cb);
     }
 
     void on_dialed(plexus::detail::move_only_function<void(std::unique_ptr<plexus::freertos::uart_channel>, const plexus::io::endpoint &)> cb)
     {
-        m_on_dialed = std::move(cb);
+        m_on_dialed_cb = std::move(cb);
     }
 
     void on_dial_failed(plexus::detail::move_only_function<void(const plexus::io::endpoint &, plexus::io::io_error)> cb)
     {
-        m_on_dial_failed = std::move(cb);
+        m_on_dial_failed_cb = std::move(cb);
     }
 
     void on_error(plexus::detail::move_only_function<void(plexus::io::io_error)> cb)
     {
-        m_on_error = std::move(cb);
+        m_on_error_cb = std::move(cb);
     }
 
     // A listen opens the port with no acceptor: each channel arrives via on_accepted.
@@ -89,8 +89,8 @@ public:
     {
         m_listening = true;
         open_driver();
-        if(m_on_accepted)
-            m_on_accepted(mint_channel());
+        if(m_on_accepted_cb)
+            m_on_accepted_cb(mint_channel());
     }
 
     // A dial delivers the same single channel, carrying the endpoint back as the engine's
@@ -98,8 +98,8 @@ public:
     void dial(const plexus::io::endpoint &ep)
     {
         open_driver();
-        if(m_on_dialed)
-            m_on_dialed(mint_channel(), ep);
+        if(m_on_dialed_cb)
+            m_on_dialed_cb(mint_channel(), ep);
     }
 
     // The cooperative RX step the super-loop drives once per iteration. The engine owns the
@@ -110,8 +110,8 @@ public:
     // channel's shutdown hook clears the handle at close, before the engine destroys it.
     void poll()
     {
-        if(!m_channel && m_listening && m_on_accepted)
-            m_on_accepted(mint_channel());
+        if(!m_channel && m_listening && m_on_accepted_cb)
+            m_on_accepted_cb(mint_channel());
         if(m_channel)
             m_channel->poll();
     }
@@ -137,11 +137,11 @@ private:
     uart_port_t m_port;
     bool m_installed;
     bool m_listening;
-    plexus::freertos::uart_channel *m_channel; // non-owning poll handle; engine owns it
-    plexus::detail::move_only_function<void(std::unique_ptr<plexus::freertos::uart_channel>)> m_on_accepted;
-    plexus::detail::move_only_function<void(std::unique_ptr<plexus::freertos::uart_channel>, const plexus::io::endpoint &)> m_on_dialed;
-    plexus::detail::move_only_function<void(const plexus::io::endpoint &, plexus::io::io_error)> m_on_dial_failed;
-    plexus::detail::move_only_function<void(plexus::io::io_error)> m_on_error;
+    plexus::freertos::uart_channel *m_channel;
+    plexus::detail::move_only_function<void(std::unique_ptr<plexus::freertos::uart_channel>)> m_on_accepted_cb;
+    plexus::detail::move_only_function<void(std::unique_ptr<plexus::freertos::uart_channel>, const plexus::io::endpoint &)> m_on_dialed_cb;
+    plexus::detail::move_only_function<void(const plexus::io::endpoint &, plexus::io::io_error)> m_on_dial_failed_cb;
+    plexus::detail::move_only_function<void(plexus::io::io_error)> m_on_error_cb;
 
     // Construct a channel, record a non-owning handle for poll(), then hand ownership to the
     // caller (the engine moves it into a session). The raw handle never owns.
