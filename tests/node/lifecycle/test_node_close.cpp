@@ -54,7 +54,7 @@ TEST_CASE("node_close a closed composed node leaves no callback of its own on it
 {
     inproc_bus<> bus;
     inproc_executor<> ex{bus};
-    plexus::io::intra_node_transport<inproc_policy> self;
+    plexus::io::intra_node_transport<inproc_policy> self{ex};
     recording_member member;
     counting_discovery disc;
     composed_node node{ex, disc, make_id(0x0C), self, member, make_opts()};

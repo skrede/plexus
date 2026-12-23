@@ -26,7 +26,7 @@ class loopback_host
 {
 public:
     loopback_host(typename Policy::executor_type executor, discovery::discovery &disc, const node_id &id, const node_options &opts = {})
-            : m_leaf()
+            : m_leaf(executor)
             , m_node(executor, disc, id, m_leaf, opts)
     {
     }

@@ -114,7 +114,7 @@ struct mixed_net
     inproc_executor<> ex{bus};
     static_discovery disc{{}};
 
-    plexus::io::intra_node_transport<inproc_policy> a_self;
+    plexus::io::intra_node_transport<inproc_policy> a_self{ex};
     remote_bus_member a_remote{ex, bus};
     inproc_transport<> tb{ex, bus};
 

@@ -179,7 +179,7 @@ TEST_CASE("security refusal: credentials on a channel that can neither seal nor 
 TEST_CASE("security refusal: credentials on a multi-transport node are refused at construction", "[node][security]")
 {
     host h;
-    plexus::io::intra_node_transport<inproc_policy> self;
+    plexus::io::intra_node_transport<inproc_policy> self{h.ex};
     inert_member remote;
     const fake_credentials creds = make_creds();
 

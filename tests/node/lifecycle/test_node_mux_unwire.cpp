@@ -133,7 +133,7 @@ struct host
     host()
             : bus()
             , ex(bus)
-            , self()
+            , self(ex)
             , remote(ex, bus)
             , dialer(ex, bus)
             , disc({})

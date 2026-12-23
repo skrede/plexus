@@ -18,6 +18,8 @@
 #include "plexus/io/io_error.h"
 #include "plexus/io/congestion.h"
 #include "plexus/io/reliability.h"
+#include "plexus/io/accept_config.h"
+#include "plexus/io/bound_endpoint.h"
 #include "plexus/io/same_host_geometry.h"
 #include "plexus/io/transport_selector.h"
 #include "plexus/io/multiplexing_transport.h"
@@ -28,6 +30,7 @@
 #include "plexus/node_id.h"
 
 #include "plexus/detail/compat.h"
+#include "plexus/detail/expected.h"
 
 #include <array>
 #include <memory>
@@ -75,13 +78,18 @@ public:
     shm_mux_member &operator=(const shm_mux_member &) = delete;
 
     using sinks_type::on_accepted;
+    using sinks_type::on_closed;
     using sinks_type::on_dial_failed;
     using sinks_type::on_dialed;
     using sinks_type::on_error;
 
-    void listen(const io::endpoint &ep)
+    io::listen_result listen(const io::endpoint &ep)
     {
-        m_retiring.deliver_or_retire(this->accepted_sink(), detail::mux_open(*this, ep, ring_role::both));
+        auto ch = detail::mux_open(*this, ep, ring_role::both);
+        if(!ch)
+            return plexus::detail::unexpected(io::io_error::connection_refused);
+        m_retiring.deliver_or_retire(this->accepted_sink(), std::move(ch));
+        return io::bound_endpoint{ep, 0, false};
     }
 
     void dial(const io::endpoint &ep)
@@ -92,8 +100,18 @@ public:
         m_retiring.deliver_or_retire(this->dialed_sink(), std::move(ch), ep);
     }
 
+    // A dial settles on the call, so none is ever pending.
+    void cancel_dial(const io::endpoint &)
+    {
+    }
+
+    void set_accept_config(const io::accept_config &)
+    {
+    }
+
     void close()
     {
+        this->notify_closed();
     }
 
     // A successful probe LEAVES the ring acquired so the following dial reuses the SAME ring with no churn; if the hook
