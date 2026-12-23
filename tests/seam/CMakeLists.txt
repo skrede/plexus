@@ -72,11 +72,9 @@ if(NOT WIN32)
         SOURCES test_lwip_dial_seam.cpp
         LINKS plexus::core plexus::wire plexus::freertos)
 
-    # The node's dial timeout reaches the lwIP dialer through the same probe the node runs, so the deadline cases link
-    # the API layer.
     plexus_add_catch_test(test_lwip_dial_deadline_seam
         SOURCES test_lwip_dial_deadline_seam.cpp
-        LINKS plexus::core plexus::wire plexus::freertos plexus::plexus plexus::discovery)
+        LINKS plexus::core plexus::wire plexus::freertos)
 
     plexus_add_catch_test(test_lwip_accept_seam
         SOURCES test_lwip_accept_seam.cpp
