@@ -129,3 +129,55 @@ TEST_CASE("uart transport: a dialed channel's teardown and a closed transport de
 
     CHECK(kept.size() == 2);
 }
+
+TEST_CASE("uart transport: a channel closed after its transport is destroyed never reaches it", "[seam]")
+{
+    plexus::test::reset_uart_driver_fixture();
+    freertos_executor ex;
+    std::vector<channel_ptr> kept;
+    auto transport = std::make_unique<example::uart_transport>(ex);
+    transport->on_accepted([&kept](channel_ptr ch) { kept.push_back(std::move(ch)); });
+    transport->on_dialed([&kept](channel_ptr ch, const plexus::io::endpoint &) { kept.push_back(std::move(ch)); });
+    transport->listen({"serial", ""});
+    transport->dial({"serial", ""});
+    REQUIRE(kept.size() == 2);
+
+    transport.reset();
+    close_and_drain(ex, *kept.front());
+    close_and_drain(ex, *kept.back());
+}
+
+TEST_CASE("uart transport: a channel destroyed unclosed is polled no more and a listen delivers its successor", "[seam]")
+{
+    plexus::test::reset_uart_driver_fixture();
+    freertos_executor ex;
+    example::uart_transport transport{ex};
+    std::vector<channel_ptr> accepted;
+    transport.on_accepted([&accepted](channel_ptr ch) { accepted.push_back(std::move(ch)); });
+    transport.listen({"serial", ""});
+    REQUIRE(accepted.size() == 1);
+
+    accepted.front().reset();
+    transport.poll();
+
+    CHECK(accepted.size() == 2);
+}
+
+TEST_CASE("uart transport: a listen returns its endpoint and closing posts one on_closed", "[seam]")
+{
+    plexus::test::reset_uart_driver_fixture();
+    freertos_executor ex;
+    example::uart_transport transport{ex};
+    std::int32_t closed = 0;
+    transport.on_closed([&closed] { ++closed; });
+    const plexus::io::listen_result bound = transport.listen({"serial", "uart0"});
+    REQUIRE(bound.has_value());
+    CHECK(bound->local == plexus::io::endpoint{"serial", "uart0"});
+
+    transport.close();
+    transport.close();
+    CHECK(closed == 0);
+    ex.drain();
+
+    CHECK(closed == 1);
+}

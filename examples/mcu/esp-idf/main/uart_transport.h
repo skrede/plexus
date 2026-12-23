@@ -15,9 +15,12 @@
 #include "plexus/freertos/freertos_executor.h"
 
 #include "plexus/io/endpoint.h"
-#include "plexus/io/io_error.h"
+#include "plexus/io/accept_config.h"
+#include "plexus/io/bound_endpoint.h"
 #include "plexus/io/transport_backend.h"
 #include "plexus/io/transport_selector.h"
+
+#include "plexus/io/detail/transport_sinks.h"
 
 #include "plexus/detail/compat.h"
 
@@ -49,11 +52,13 @@ inline constexpr int k_uart0_rx_gpio = 3;
 // time that channel closes, dial once via on_dialed carrying the endpoint. By
 // convention the dialing end drives the handshake request; this device listens and the
 // host gate dials. close() stops the re-delivery and releases the driver.
-class uart_transport
+class uart_transport : protected plexus::io::detail::transport_sinks<plexus::freertos::uart_channel>
 {
 public:
     explicit uart_transport(plexus::freertos::freertos_executor &ex, uart_port_t port = UART_NUM_0)
-        : m_ex(ex)
+        : transport_sinks([&ex](plexus::detail::move_only_function<void()> fn)
+                          { ex.post(std::move(fn)); })
+        , m_ex(ex)
         , m_port(port)
         , m_installed(false)
         , m_listening(false)
@@ -64,33 +69,25 @@ public:
     uart_transport(const uart_transport &)            = delete;
     uart_transport &operator=(const uart_transport &) = delete;
 
-    void on_accepted(plexus::detail::move_only_function<void(std::unique_ptr<plexus::freertos::uart_channel>)> cb)
+    ~uart_transport()
     {
-        m_on_accepted_cb = std::move(cb);
+        unlink();
     }
 
-    void on_dialed(plexus::detail::move_only_function<void(std::unique_ptr<plexus::freertos::uart_channel>, const plexus::io::endpoint &)> cb)
-    {
-        m_on_dialed_cb = std::move(cb);
-    }
-
-    void on_dial_failed(plexus::detail::move_only_function<void(const plexus::io::endpoint &, plexus::io::io_error)> cb)
-    {
-        m_on_dial_failed_cb = std::move(cb);
-    }
-
-    void on_error(plexus::detail::move_only_function<void(plexus::io::io_error)> cb)
-    {
-        m_on_error_cb = std::move(cb);
-    }
+    using transport_sinks::on_accepted;
+    using transport_sinks::on_closed;
+    using transport_sinks::on_dial_failed;
+    using transport_sinks::on_dialed;
+    using transport_sinks::on_error;
 
     // A listen opens the port with no acceptor: each channel arrives via on_accepted.
-    void listen(const plexus::io::endpoint &)
+    plexus::io::listen_result listen(const plexus::io::endpoint &ep)
     {
         m_listening = true;
         open_driver();
-        if(m_on_accepted_cb)
-            m_on_accepted_cb(mint_channel());
+        if(accepted_sink())
+            accepted_sink()(mint_channel());
+        return plexus::io::bound_endpoint{ep, 0, false};
     }
 
     // A dial delivers the same single channel, carrying the endpoint back as the engine's
@@ -98,8 +95,17 @@ public:
     void dial(const plexus::io::endpoint &ep)
     {
         open_driver();
-        if(m_on_dialed_cb)
-            m_on_dialed_cb(mint_channel(), ep);
+        if(dialed_sink())
+            dialed_sink()(mint_channel(), ep);
+    }
+
+    // A dial completes inside dial(), so there is never one to cancel.
+    void cancel_dial(const plexus::io::endpoint &)
+    {
+    }
+
+    void set_accept_config(const plexus::io::accept_config &)
+    {
     }
 
     // The cooperative RX step the super-loop drives once per iteration. The engine owns the
@@ -107,11 +113,11 @@ public:
     // — uart_read_bytes(...,0) -> decorator.feed -> on_data -> engine — is a same-task step
     // the generic engine does not arm (the host channels self-arm async reads). So the
     // transport keeps a NON-OWNING handle to the channel it minted and forwards the poll. The
-    // channel's shutdown hook clears the handle at close, before the engine destroys it.
+    // channel's shutdown hook clears the handle when the channel closes or is destroyed unclosed.
     void poll()
     {
-        if(!m_channel && m_listening && m_on_accepted_cb)
-            m_on_accepted_cb(mint_channel());
+        if(!m_channel && m_listening && accepted_sink())
+            accepted_sink()(mint_channel());
         if(m_channel)
             m_channel->poll();
     }
@@ -125,6 +131,7 @@ public:
             uart_driver_delete(m_port);
             m_installed = false;
         }
+        notify_closed();
     }
 
     // The scheme + locality tier: a directly-attached point-to-point UART is the most-local
@@ -138,15 +145,12 @@ private:
     bool m_installed;
     bool m_listening;
     plexus::freertos::uart_channel *m_channel;
-    plexus::detail::move_only_function<void(std::unique_ptr<plexus::freertos::uart_channel>)> m_on_accepted_cb;
-    plexus::detail::move_only_function<void(std::unique_ptr<plexus::freertos::uart_channel>, const plexus::io::endpoint &)> m_on_dialed_cb;
-    plexus::detail::move_only_function<void(const plexus::io::endpoint &, plexus::io::io_error)> m_on_dial_failed_cb;
-    plexus::detail::move_only_function<void(plexus::io::io_error)> m_on_error_cb;
 
     // Construct a channel, record a non-owning handle for poll(), then hand ownership to the
     // caller (the engine moves it into a session). The raw handle never owns.
     std::unique_ptr<plexus::freertos::uart_channel> mint_channel()
     {
+        unlink();
         auto ch   = std::make_unique<plexus::freertos::uart_channel>(m_port, m_ex, k_gate_link_max_payload, k_rx_ring_bytes);
         m_channel = ch.get();
         ch->on_shutdown(
@@ -156,6 +160,12 @@ private:
                     m_channel = nullptr;
             });
         return ch;
+    }
+
+    void unlink()
+    {
+        if(m_channel)
+            m_channel->on_shutdown(nullptr);
     }
 
     // Install the ISR-fed RX ring (above the 128-byte hw FIFO) and apply 8N1 @115200 with

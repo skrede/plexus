@@ -9,9 +9,12 @@
 #include "plexus/freertos/freertos_executor.h"
 
 #include "plexus/io/endpoint.h"
-#include "plexus/io/io_error.h"
+#include "plexus/io/accept_config.h"
+#include "plexus/io/bound_endpoint.h"
 #include "plexus/io/transport_backend.h"
 #include "plexus/io/transport_selector.h"
+
+#include "plexus/io/detail/transport_sinks.h"
 
 #include "plexus/policy.h"
 #include "plexus/executor_verbs.h"
@@ -63,11 +66,13 @@ inline constexpr int k_link_rx_gpio = 4;
 // transport_backend directly, both verbs collapsing to install-driver-and-deliver-ONE-channel. The
 // device is the handshake initiator (its bench drive() dials "serial:uart1"); the host echo peer is
 // the responder (it listens on the second adapter).
-class bench_uart_transport
+class bench_uart_transport : protected plexus::io::detail::transport_sinks<plexus::freertos::uart_channel>
 {
 public:
     explicit bench_uart_transport(plexus::freertos::freertos_executor &ex)
-        : m_ex(ex)
+        : transport_sinks([&ex](plexus::detail::move_only_function<void()> fn)
+                          { ex.post(std::move(fn)); })
+        , m_ex(ex)
         , m_installed(false)
         , m_channel(nullptr)
     {
@@ -76,38 +81,39 @@ public:
     bench_uart_transport(const bench_uart_transport &)            = delete;
     bench_uart_transport &operator=(const bench_uart_transport &) = delete;
 
-    void on_accepted(plexus::detail::move_only_function<void(std::unique_ptr<plexus::freertos::uart_channel>)> cb)
+    ~bench_uart_transport()
     {
-        m_on_accepted_cb = std::move(cb);
+        unlink();
     }
 
-    void on_dialed(plexus::detail::move_only_function<void(std::unique_ptr<plexus::freertos::uart_channel>, const plexus::io::endpoint &)> cb)
-    {
-        m_on_dialed_cb = std::move(cb);
-    }
+    using transport_sinks::on_accepted;
+    using transport_sinks::on_closed;
+    using transport_sinks::on_dial_failed;
+    using transport_sinks::on_dialed;
+    using transport_sinks::on_error;
 
-    void on_dial_failed(plexus::detail::move_only_function<void(const plexus::io::endpoint &, plexus::io::io_error)> cb)
-    {
-        m_on_dial_failed_cb = std::move(cb);
-    }
-
-    void on_error(plexus::detail::move_only_function<void(plexus::io::io_error)> cb)
-    {
-        m_on_error_cb = std::move(cb);
-    }
-
-    void listen(const plexus::io::endpoint &)
+    plexus::io::listen_result listen(const plexus::io::endpoint &ep)
     {
         open_driver();
-        if(m_on_accepted_cb)
-            m_on_accepted_cb(mint_channel());
+        if(accepted_sink())
+            accepted_sink()(mint_channel());
+        return plexus::io::bound_endpoint{ep, 0, false};
     }
 
     void dial(const plexus::io::endpoint &ep)
     {
         open_driver();
-        if(m_on_dialed_cb)
-            m_on_dialed_cb(mint_channel(), ep);
+        if(dialed_sink())
+            dialed_sink()(mint_channel(), ep);
+    }
+
+    // A dial completes inside dial(), so there is never one to cancel.
+    void cancel_dial(const plexus::io::endpoint &)
+    {
+    }
+
+    void set_accept_config(const plexus::io::accept_config &)
+    {
     }
 
     void poll()
@@ -130,6 +136,7 @@ public:
             uart_driver_delete(k_link_uart);
             m_installed = false;
         }
+        notify_closed();
     }
 
     static constexpr std::array<std::string_view, 1> mux_schemes{"serial"};
@@ -139,13 +146,10 @@ private:
     plexus::freertos::freertos_executor &m_ex;
     bool m_installed;
     plexus::freertos::uart_channel *m_channel;
-    plexus::detail::move_only_function<void(std::unique_ptr<plexus::freertos::uart_channel>)> m_on_accepted_cb;
-    plexus::detail::move_only_function<void(std::unique_ptr<plexus::freertos::uart_channel>, const plexus::io::endpoint &)> m_on_dialed_cb;
-    plexus::detail::move_only_function<void(const plexus::io::endpoint &, plexus::io::io_error)> m_on_dial_failed_cb;
-    plexus::detail::move_only_function<void(plexus::io::io_error)> m_on_error_cb;
 
     std::unique_ptr<plexus::freertos::uart_channel> mint_channel()
     {
+        unlink();
         auto ch   = std::make_unique<plexus::freertos::uart_channel>(k_link_uart, m_ex, k_bench_link_max_payload, k_uart_rx_ring);
         m_channel = ch.get();
         ch->on_shutdown(
@@ -155,6 +159,12 @@ private:
                     m_channel = nullptr;
             });
         return ch;
+    }
+
+    void unlink()
+    {
+        if(m_channel)
+            m_channel->on_shutdown(nullptr);
     }
 
     void open_driver()

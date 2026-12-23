@@ -21,8 +21,9 @@ namespace plexus::io::detail {
 // The member order encodes the destruction discipline: session is destroyed first, so the record (whose channel/epoch
 // it borrows), the retired cell and the driver outlive every incarnation. A rebuild waits in parked until the old
 // session's waits have completed and retired is empty. posts counts the resumes queued against the slot, so an erase
-// waits until none is queued. The slot's behavior owners, which the closures held here capture, are destroyed before
-// this state, so no member may invoke a stored closure from its destructor.
+// waits until none is queued. The slot's behavior owners, which the closures installed here capture, are destroyed before
+// this state, so no member may invoke one of those from its destructor. A channel's destructor may run the hook its
+// transport installed to hear of its end: it reaches only the transport, which outlives the slot.
 template<typename Policy, typename Transport, typename Clock>
 struct slot_state
 {

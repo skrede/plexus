@@ -41,3 +41,24 @@ TEST_CASE("uart transport: the bench transport's poll after a destroyed dialed c
     CHECK(delivered.size() == 1);
     CHECK(dropped == 0);
 }
+
+TEST_CASE("uart transport: the bench transport and its channel are destroyed unclosed in either order", "[seam]")
+{
+    plexus::test::reset_uart_driver_fixture();
+    freertos_executor ex;
+    std::unique_ptr<uart_channel> kept;
+    auto transport = std::make_unique<example::bench_uart_transport>(ex);
+    transport->on_dialed([&kept](std::unique_ptr<uart_channel> ch, const plexus::io::endpoint &) { kept = std::move(ch); });
+
+    transport->dial({"serial", "uart1"});
+    REQUIRE(kept);
+    kept.reset();
+    transport->poll();
+    CHECK(transport->dropped() == 0);
+
+    transport->dial({"serial", "uart1"});
+    REQUIRE(kept);
+    transport.reset();
+    kept->close();
+    ex.drain();
+}

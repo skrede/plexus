@@ -38,7 +38,14 @@ public:
             , m_decorator(max_payload)
             , m_scratch()
     {
-        wire_decorator();
+        m_decorator.on_match([this](std::span<const std::byte> f) { deliver(f); });
+        m_decorator.on_drop([this](plexus::wire::close_cause cause) { drop(cause); });
+    }
+
+    // The transport that polls this channel holds a non-owning handle to it, which its shutdown hook clears.
+    ~uart_channel()
+    {
+        m_close.shut_down();
     }
 
     void send(std::span<const std::byte> bytes)
@@ -150,12 +157,6 @@ private:
     plexus::detail::move_only_function<void(plexus::wire::close_cause)> m_on_frame_dropped_cb;
     plexus::detail::move_only_function<void(plexus::wire::close_cause)> m_on_protocol_close_cb;
     plexus::detail::move_only_function<void(const plexus::io::detail::drop_event &)> m_on_drop_cb;
-
-    void wire_decorator()
-    {
-        m_decorator.on_match([this](std::span<const std::byte> f) { deliver(f); });
-        m_decorator.on_drop([this](plexus::wire::close_cause cause) { drop(cause); });
-    }
 
     void drop(plexus::wire::close_cause cause)
     {
