@@ -113,12 +113,7 @@ public:
         m_dial_timeout = timeout;
     }
 
-    // Applies to later accepts and covers the server handshake; zero leaves an accept unbounded.
-    void set_handshake_timeout(std::chrono::nanoseconds timeout) noexcept
-    {
-        m_listener.set_handshake_timeout(timeout);
-    }
-
+    // Applies to later accepts; the timeout covers the server handshake.
     void set_accept_config(const io::accept_config &cfg) noexcept
     {
         m_listener.set_accept_config(cfg);

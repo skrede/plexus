@@ -46,6 +46,9 @@ struct node_options
 
     std::chrono::nanoseconds handshake_timeout{std::chrono::seconds(5)};
 
+    // The half-open accepts a listener holds before it drops the oldest for a newcomer; zero leaves them unbounded.
+    std::uint32_t pending_accept_cap{100};
+
     // Bounds a stream transport's whole dial; zero leaves it to the OS.
     std::chrono::nanoseconds dial_timeout{std::chrono::seconds(5)};
 

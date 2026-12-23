@@ -9,6 +9,7 @@
 #include "plexus/io/endpoint.h"
 #include "plexus/io/observer.h"
 #include "plexus/io/message_info.h"
+#include "plexus/io/accept_config.h"
 #include "plexus/io/object_carrier.h"
 #include "plexus/io/subscriber_qos.h"
 #include "plexus/io/observation_events.h"
@@ -55,12 +56,12 @@ void apply_dial_timeout(Transport &t, std::chrono::nanoseconds timeout)
 }
 
 template<typename Transport>
-void apply_handshake_timeout(Transport &t, std::chrono::nanoseconds timeout)
+void apply_accept_config(Transport &t, const io::accept_config &cfg)
 {
-    if constexpr(requires { t.set_handshake_timeout(timeout); })
-        t.set_handshake_timeout(timeout);
-    else if constexpr(requires { t.for_each_member([](auto &) {}); })
-        t.for_each_member([timeout](auto &m) { apply_handshake_timeout(m, timeout); });
+    if constexpr(requires { t.for_each_member([](auto &) {}); })
+        t.for_each_member([&cfg](auto &m) { apply_accept_config(m, cfg); });
+    else
+        t.set_accept_config(cfg);
 }
 
 // A peer-ready edge re-fans every standing demand toward that peer; remember_demand dedups per

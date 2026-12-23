@@ -30,7 +30,6 @@
 
 #include <asio/ip/tcp.hpp>
 
-#include <chrono>
 #include <memory>
 #include <string>
 #include <cstddef>
@@ -70,13 +69,6 @@ public:
     void set_accept_config(const io::accept_config &cfg) noexcept
     {
         m_admission.configure(cfg);
-    }
-
-    void set_handshake_timeout(std::chrono::nanoseconds timeout) noexcept
-    {
-        io::accept_config cfg = m_admission.config();
-        cfg.handshake_timeout = timeout;
-        set_accept_config(cfg);
     }
 
     // Every failure is the returned error alone; on_error carries only the accept loop's errors.

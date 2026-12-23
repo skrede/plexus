@@ -94,11 +94,6 @@ struct timed_transport : plain_transport
         dial_timeout = timeout;
     }
 
-    void set_handshake_timeout(std::chrono::nanoseconds timeout) noexcept
-    {
-        handshake_timeout = timeout;
-    }
-
     void set_accept_config(const plexus::io::accept_config &cfg)
     {
         handshake_timeout = cfg.handshake_timeout;
@@ -114,7 +109,7 @@ template<typename T>
 concept takes_dial_timeout = requires(T &t, std::chrono::nanoseconds timeout) { t.set_dial_timeout(timeout); };
 
 template<typename T>
-concept takes_handshake_timeout = requires(T &t, std::chrono::nanoseconds timeout) { t.set_handshake_timeout(timeout); };
+concept takes_accept_config = requires(T &t, const plexus::io::accept_config &cfg) { t.set_accept_config(cfg); };
 
 template<typename T>
 concept reports_port = requires(const T &t) {
@@ -139,9 +134,9 @@ static_assert(!takes_dial_timeout<plain_transport> && !reports_port<plain_transp
 static_assert(takes_dial_timeout<timed_capture>);
 static_assert(reports_port<timed_capture>);
 static_assert(!takes_dial_timeout<plain_capture>);
-static_assert(takes_handshake_timeout<timed_transport> && !takes_handshake_timeout<plain_transport>);
-static_assert(takes_handshake_timeout<timed_capture>);
-static_assert(!takes_handshake_timeout<plain_capture>);
+static_assert(takes_accept_config<plain_capture>);
+static_assert(takes_accept_config<timed_capture>);
+static_assert(takes_accept_config<nested_capture>);
 static_assert(!reports_port<plain_capture>);
 static_assert(std::ranges::equal(timed_capture::mux_schemes, timed_transport::mux_schemes));
 static_assert(!declares_schemes<plain_capture>);
@@ -164,7 +159,7 @@ TEST_CASE("io.decorating_transport forwards the handshake timeout to an inner tr
     timed_transport inner;
     timed_capture capture{inner};
 
-    capture.set_handshake_timeout(std::chrono::milliseconds{300});
+    capture.set_accept_config(plexus::io::accept_config{.handshake_timeout = std::chrono::milliseconds{300}});
 
     REQUIRE(inner.handshake_timeout == std::chrono::nanoseconds{std::chrono::milliseconds{300}});
 }

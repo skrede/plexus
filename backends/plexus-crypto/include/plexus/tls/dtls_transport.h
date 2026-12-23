@@ -115,12 +115,6 @@ public:
         return plexus::asio::detail::start_listening(m_server, ep.scheme, bind_ep);
     }
 
-    // Applies to later accepts and covers the server handshake; zero arms no deadline, so the retransmit budget alone bounds an accept.
-    void set_handshake_timeout(std::chrono::nanoseconds timeout) noexcept
-    {
-        m_handshake_timeout = timeout;
-    }
-
     void dial(const io::endpoint &ep)
     {
         std::error_code pec;
@@ -149,6 +143,7 @@ public:
         m_registry.cancel(ep, m_dial_failed_cb, [](channel_type *) {});
     }
 
+    // Applies to later accepts. The timeout covers the server handshake; zero arms no deadline, so the retransmit budget alone bounds an accept.
     void set_accept_config(const io::accept_config &cfg) noexcept
     {
         m_handshake_timeout = cfg.handshake_timeout;
