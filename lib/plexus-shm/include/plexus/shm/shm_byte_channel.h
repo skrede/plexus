@@ -14,6 +14,7 @@
 
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
+#include "plexus/io/transport_backend.h"
 
 #include "plexus/io/detail/scheduler_key.h"
 #include "plexus/io/detail/close_notification.h"
@@ -32,7 +33,7 @@
 namespace plexus::shm {
 
 // Hands one closure to the executor the channels of a mux member run on.
-using post_fn = plexus::detail::move_only_function<void(plexus::detail::move_only_function<void()>)>;
+using post_fn = io::post_fn;
 
 // The per-topic byte_channel the shm mux member hands up, wrapping ONE live ring behind the
 // byte_channel verbs the multiplexer erases. close() releases the role it acquired (the last

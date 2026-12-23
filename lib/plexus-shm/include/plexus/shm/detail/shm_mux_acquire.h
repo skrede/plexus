@@ -41,8 +41,9 @@ struct shm_resolved_geometry
 template<typename Member>
 shm_resolved_geometry mux_resolve(const Member &m, const std::string &fqn, shm::ring_direction direction)
 {
-    auto it = m.m_geometry.find(fqn);
-    if(it == m.m_geometry.end())
+    const auto &geometry = m.topic_geometry();
+    auto it              = geometry.find(fqn);
+    if(it == geometry.end())
         return {shm::upgrade_ring_max_payload(direction, 0), io::ring_geometry_mode::reliable_preserving, 0};
     const auto &p = it->second;
     return {shm::upgrade_ring_max_payload(direction, p.max_payload), p.mode, p.consumer_capacity};

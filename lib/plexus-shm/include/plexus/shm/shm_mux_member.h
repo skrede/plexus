@@ -3,7 +3,6 @@
 
 #include "plexus/shm/region_naming.h"
 #include "plexus/shm/ring_geometry.h"
-#include "plexus/shm/shm_selection.h"
 #include "plexus/shm/notifier_concept.h"
 #include "plexus/shm/shm_byte_channel.h"
 #include "plexus/shm/shm_topic_registry.h"
@@ -13,18 +12,18 @@
 
 #include "plexus/shm/detail/shm_companion.h"
 #include "plexus/shm/detail/shm_mux_acquire.h"
-#include "plexus/shm/detail/shm_topic_geometry.h"
+#include "plexus/shm/detail/shm_member_geometry.h"
 
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
 #include "plexus/io/congestion.h"
 #include "plexus/io/reliability.h"
-#include "plexus/io/byte_channel.h"
 #include "plexus/io/same_host_geometry.h"
 #include "plexus/io/transport_selector.h"
 #include "plexus/io/multiplexing_transport.h"
 
 #include "plexus/io/detail/retiring_table.h"
+#include "plexus/io/detail/transport_sinks.h"
 
 #include "plexus/node_id.h"
 
@@ -45,15 +44,16 @@ namespace plexus::shm {
 // It owns the registry and the post its channels notify through, and borrows the broker; no POSIX or asio header.
 template<typename Broker, typename Notifier>
     requires region_broker<Broker> && notifier<Notifier>
-class shm_mux_member
+class shm_mux_member : public detail::shm_member_geometry<shm_topic_registry<Broker, Notifier>>, protected io::detail::transport_sinks<shm_byte_channel<Broker, Notifier>>
 {
+    using geometry_type = detail::shm_member_geometry<shm_topic_registry<Broker, Notifier>>;
+    using sinks_type    = io::detail::transport_sinks<shm_byte_channel<Broker, Notifier>>;
+
 public:
     using channel_type    = shm_byte_channel<Broker, Notifier>;
     using registry_type   = shm_topic_registry<Broker, Notifier>;
     using consumer_type   = shm_companion_consumer<Broker, Notifier>;
     using notifier_binder = typename registry_type::notifier_binder;
-
-    using resolved_topic_geometry = detail::shm_route_geometry;
 
     static constexpr std::array<std::string_view, 1> mux_schemes{"shm"};
     static constexpr io::transport_kind mux_tier = io::transport_kind::local;
@@ -62,48 +62,34 @@ public:
     // A distinct region_ns isolates this application's same-host rings from unrelated apps; empty shares them.
     shm_mux_member(Broker &broker, post_fn post, io::reliability rel, io::congestion cong, notifier_binder bind_notifier = registry_type::default_notifier_binder(),
                    std::string region_ns = {}) noexcept
-            : m_registry(broker, rel, cong, std::move(bind_notifier), k_max_ring_slab_bytes, std::move(region_ns))
+            : geometry_type(m_registry)
+            , sinks_type([this](plexus::detail::move_only_function<void()> fn) { m_post(std::move(fn)); })
+            , m_registry(broker, rel, cong, std::move(bind_notifier), k_max_ring_slab_bytes, std::move(region_ns))
             , m_post(std::move(post))
             , m_self()
             , m_retiring()
-            , m_upgrade_policy(&default_upgrade_policy)
     {
     }
 
     shm_mux_member(const shm_mux_member &)            = delete;
     shm_mux_member &operator=(const shm_mux_member &) = delete;
 
-    void on_accepted(plexus::detail::move_only_function<void(std::unique_ptr<channel_type>)> cb)
-    {
-        m_on_accepted_cb = std::move(cb);
-    }
-
-    void on_dialed(plexus::detail::move_only_function<void(std::unique_ptr<channel_type>, const io::endpoint &)> cb)
-    {
-        m_on_dialed_cb = std::move(cb);
-    }
-
-    void on_dial_failed(plexus::detail::move_only_function<void(const io::endpoint &, io::io_error)> cb)
-    {
-        m_on_dial_failed_cb = std::move(cb);
-    }
-
-    void on_error(plexus::detail::move_only_function<void(io::io_error)> cb)
-    {
-        m_on_error_cb = std::move(cb);
-    }
+    using sinks_type::on_accepted;
+    using sinks_type::on_dial_failed;
+    using sinks_type::on_dialed;
+    using sinks_type::on_error;
 
     void listen(const io::endpoint &ep)
     {
-        m_retiring.deliver_or_retire(m_on_accepted_cb, detail::mux_open(*this, ep, ring_role::both));
+        m_retiring.deliver_or_retire(this->accepted_sink(), detail::mux_open(*this, ep, ring_role::both));
     }
 
     void dial(const io::endpoint &ep)
     {
         auto ch = detail::mux_open(*this, ep, ring_role::both);
         if(!ch)
-            return report_dial_fail(ep, io::io_error::connection_refused);
-        m_retiring.deliver_or_retire(m_on_dialed_cb, std::move(ch), ep);
+            return this->report_dial_failed(ep, io::io_error::connection_refused);
+        m_retiring.deliver_or_retire(this->dialed_sink(), std::move(ch), ep);
     }
 
     void close()
@@ -135,10 +121,9 @@ public:
         return detail::companion_send(*this, fqn, std::move(lost));
     }
 
-    // The receive half of the companion model: attach the publisher's request-direction ring as a CONSUMER and install
-    // on_frame as the entry's consumer sink. Returns an RAII handle whose destruction clears the sink and releases its hold
-    // (the last release unmaps); nullptr when no ring exists yet or on a broker failure. The framed bytes are header-on, so
-    // the caller feeds them into the SAME receive entry the wire session feeds. lost runs if the ring's waiter is lost.
+    // The receive half of the companion model: attach the publisher's request-direction ring as a CONSUMER; nullptr when no
+    // ring exists yet or on a broker failure. The framed bytes are header-on, so the caller feeds them into the SAME receive
+    // entry the wire session feeds. lost runs if the ring's waiter is lost.
     std::unique_ptr<consumer_type> mint_receive_companion(const std::string &fqn, const node_id &publisher, waiter_loss::lost_fn lost)
     {
         return detail::companion_receive(*this, fqn, publisher, std::move(lost));
@@ -168,22 +153,9 @@ public:
         return m_registry;
     }
 
-    // Why the last companion mint or receive attach on this member was declined.
     io::fallback_reason last_fallback_reason() const noexcept
     {
         return detail::fallback_of(m_registry.last_acquire_failure());
-    }
-
-    // The declaring publisher records its topic's effective per-message size + geometry here,
-    // BEFORE the dial/listen that mints the ring.
-    void set_topic_geometry(const std::string &fqn, std::size_t effective_bytes, io::same_host_geometry geom)
-    {
-        detail::topic_set_geometry(m_geometry, fqn, effective_bytes, geom);
-    }
-
-    resolved_topic_geometry resolved_geometry_for(const std::string &fqn) const
-    {
-        return detail::topic_route_geometry(m_geometry, fqn);
     }
 
     // The runtime-acquire selection hook this member contributes to a multi-candidate local tier: prefer the ring when it
@@ -191,38 +163,6 @@ public:
     io::selection_hook companion_selection_hook()
     {
         return prefer_upgradeable_hook(*this);
-    }
-
-    // The per-message route a co-host (peer, topic) pair runs: a message rides the ring when the
-    // resolved mode and capacity route it to shm.
-    plexus::detail::move_only_function<bool(std::size_t)> companion_route(const std::string &fqn)
-    {
-        return detail::topic_companion_route(m_geometry, fqn);
-    }
-
-    // Raises the slab ceiling above the registry's k_max_ring_slab_bytes default, for a larger reliable ring.
-    void set_max_ring_slab_bytes(std::uint64_t bytes) noexcept
-    {
-        m_registry.set_max_ring_slab_bytes(bytes);
-    }
-
-    // The transport-default ring geometry a publisher with no per-topic override resolves against;
-    // the default lives on the transport that owns the rings, not on node_options.
-    io::same_host_geometry default_geometry() const noexcept
-    {
-        return m_default_geometry;
-    }
-
-    // The upgrade policy the medium coordinator consults on a co-host demand edge. The default
-    // engages the upgrade; a deployment supplies a stricter predicate to disable it.
-    void set_upgrade_policy(upgrade_policy_fn policy) noexcept
-    {
-        m_upgrade_policy = policy;
-    }
-
-    upgrade_policy_fn upgrade_policy() const noexcept
-    {
-        return m_upgrade_policy;
     }
 
 private:
@@ -235,19 +175,6 @@ private:
     post_fn m_post;
     node_id m_self;
     io::detail::retiring_table<channel_type> m_retiring;
-    detail::shm_geometry_map m_geometry;
-    io::same_host_geometry m_default_geometry;
-    upgrade_policy_fn m_upgrade_policy;
-    plexus::detail::move_only_function<void(std::unique_ptr<channel_type>)> m_on_accepted_cb;
-    plexus::detail::move_only_function<void(std::unique_ptr<channel_type>, const io::endpoint &)> m_on_dialed_cb;
-    plexus::detail::move_only_function<void(const io::endpoint &, io::io_error)> m_on_dial_failed_cb;
-    plexus::detail::move_only_function<void(io::io_error)> m_on_error_cb;
-
-    void report_dial_fail(const io::endpoint &ep, io::io_error e)
-    {
-        if(m_on_dial_failed_cb)
-            m_on_dial_failed_cb(ep, e);
-    }
 };
 
 }
