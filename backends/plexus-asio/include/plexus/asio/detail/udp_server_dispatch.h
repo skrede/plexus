@@ -3,16 +3,21 @@
 
 #include "plexus/asio/detail/asio_error_map.h"
 
+#include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
 #include "plexus/io/congestion.h"
+#include "plexus/io/bound_endpoint.h"
 
 #include "plexus/datagram/detail/send_queue.h"
+
+#include "plexus/detail/expected.h"
 
 #include <asio/ip/udp.hpp>
 
 #include <asio/socket_base.hpp>
 
 #include <span>
+#include <string>
 #include <cstddef>
 #include <utility>
 #include <system_error>
@@ -24,6 +29,28 @@ namespace plexus::asio::detail {
 inline bool transient_send_error(const std::error_code &ec) noexcept
 {
     return ec != ::asio::error::bad_descriptor && ec != ::asio::error::operation_not_supported && ec != ::asio::error::network_down;
+}
+
+// A socket left open by a failed bind would refuse every later open.
+inline std::error_code abandon_socket(::asio::ip::udp::socket &socket, std::error_code cause)
+{
+    std::error_code ignored;
+    (void)socket.close(ignored);
+    return cause;
+}
+
+// The address and port are read from the bound socket, so a port-0 request reports the port the OS chose.
+template<typename S>
+io::listen_result start_listening(S &s, const std::string &scheme, const typename S::endpoint_type &bind_ep)
+{
+    std::error_code ec = s.start(bind_ep);
+    if(ec)
+        return plexus::detail::unexpected(map_error(ec));
+    const typename S::endpoint_type local = s.local_endpoint(ec);
+    if(ec)
+        return plexus::detail::unexpected(map_error(ec));
+    const std::string address = local.address().to_string() + ":" + std::to_string(local.port());
+    return io::bound_endpoint{{scheme, address}, local.port(), local.address().is_unspecified()};
 }
 
 template<typename S>

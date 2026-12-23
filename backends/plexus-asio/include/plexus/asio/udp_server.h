@@ -29,9 +29,8 @@
 
 namespace plexus::asio {
 
-// The shared bound UDP socket: ONE ::asio::ip::udp::socket per node-port, bound at start(), shared across every
-// logical peer (UDP is connectionless). Its owner closes the channels first, then the server, and destroys it only
-// once the executor drained its receive and send operations (outstanding_ops() reads zero).
+// Its owner closes the channels first, then the server, and destroys it only once the executor drained its receive and
+// send operations (outstanding_ops() reads zero).
 class udp_server
 {
 public:
@@ -70,22 +69,22 @@ public:
         close();
     }
 
-    // Fail-closed: a bind error is reported through on_error and the loop is never armed.
-    void start(const endpoint_type &bind_ep)
+    std::error_code start(const endpoint_type &bind_ep)
     {
         std::error_code ec;
         m_socket.open(bind_ep.protocol(), ec);
         if(ec)
-            return detail::server_report(*this, ec);
+            return ec;
         // The idle fast path issues a synchronous send_to on the io thread; non-blocking mode makes a full socket
         // buffer return would_block (the enqueue fallback) instead of stalling the thread.
         (void)m_socket.non_blocking(true, ec);
         detail::apply_socket_buffers(*this);
         m_socket.bind(bind_ep, ec);
         if(ec)
-            return detail::server_report(*this, ec);
+            return detail::abandon_socket(m_socket, ec);
         m_open = true;
         detail::do_receive(*this);
+        return {};
     }
 
     void send_to(std::span<const std::byte> bytes, const endpoint_type &dest)
@@ -96,10 +95,8 @@ public:
             detail::on_send_queue_full(*this);
     }
 
-    // A whole small message: when the outbound queue is idle a SYNCHRONOUS send_to hands the datagram to the kernel
-    // during the call (the small-datagram latency win). It fires ONLY when idle so it can never reorder ahead of
-    // queued bytes; a would_block falls through to the async queue. NOT for a fragment burst (use send_to): an
-    // unpaced synchronous blast overruns the receiver and loses the whole best-effort message.
+    // The synchronous send fires ONLY when idle so it can never reorder ahead of queued bytes. NOT for a fragment burst
+    // (use send_to): an unpaced synchronous blast overruns the receiver and loses the whole best-effort message.
     void send_standalone_to(std::span<const std::byte> bytes, const endpoint_type &dest)
     {
         if(!m_open)
@@ -131,6 +128,11 @@ public:
     {
         std::error_code ec;
         return m_socket.local_endpoint(ec).port();
+    }
+
+    endpoint_type local_endpoint(std::error_code &ec) const
+    {
+        return m_socket.local_endpoint(ec);
     }
 
     bool is_open() const noexcept
@@ -168,15 +170,11 @@ public:
         return m_dropped;
     }
 
-    // Transient per-datagram send failures (unreachable destination, momentary buffer-full): best-effort UDP loss NOT
-    // surfaced through on_error, so an unreachable port cannot storm the owner.
     std::size_t send_error_count() const noexcept
     {
         return m_send_errors;
     }
 
-    // Spurious connection_reset on the recv path (a Windows ICMP port-unreachable surfacing as a
-    // reset on the next recv): re-armed silently, NOT surfaced through on_error.
     std::size_t recv_reset_count() const noexcept
     {
         return m_recv_resets;

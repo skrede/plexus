@@ -16,28 +16,16 @@
 #include <vector>
 #include <cstddef>
 #include <utility>
+#include <system_error>
 
 namespace plexus::tls::detail {
 
 template<typename T>
-void report_dial_fail(T &t, const io::endpoint &ep, io::io_error e)
+std::error_code ensure_bound(T &t, const ::asio::ip::udp &proto)
 {
-    if(t.m_on_dial_failed_cb)
-        t.m_on_dial_failed_cb(ep, e);
-}
-
-template<typename T>
-void report_error(T &t, io::io_error e)
-{
-    if(t.m_on_error_cb)
-        t.m_on_error_cb(e);
-}
-
-template<typename T>
-void ensure_bound(T &t, const ::asio::ip::udp &proto)
-{
-    if(!t.m_server.is_open())
-        t.m_server.start(typename T::endpoint_type(proto, 0));
+    if(t.m_server.is_open())
+        return {};
+    return t.m_server.start(typename T::endpoint_type(proto, 0));
 }
 
 // The borrow-vs-own teardown seam: the demux keeps a non-owning ref, so the channel's dtor drops
@@ -54,7 +42,7 @@ template<typename T>
 void resolve_accept(T &t, dtls_channel *raw)
 {
     t.m_accept_deadline.disarm(raw);
-    t.m_registry.deliver_or_retire(t.m_on_accepted_cb, t.m_registry.adopt_accepted(raw));
+    t.m_registry.deliver_or_retire(t.accepted_sink(), t.m_registry.adopt_accepted(raw));
 }
 
 // An accept-side handshake that failed or missed its window: drop it fail-closed (the source never
@@ -110,7 +98,7 @@ template<typename T>
 void resolve_dial(T &t, const io::endpoint &ep, dtls_channel *raw)
 {
     const io::endpoint dialed = ep;
-    t.m_registry.deliver_or_retire(t.m_on_dialed_cb, t.m_registry.resolve(raw), dialed);
+    t.m_registry.deliver_or_retire(t.dialed_sink(), t.m_registry.resolve(raw), dialed);
 }
 
 // COPY ep AND erase the demux ref before fail() erases the entry (fail() fired from inside raw's own
@@ -123,7 +111,7 @@ void fail_dial(T &t, const io::endpoint &ep, dtls_channel *raw, io::io_error e)
     const io::endpoint failed = ep;
     t.m_demux.erase(raw->dest());
     t.m_registry.fail(raw);
-    report_dial_fail(t, failed, e);
+    t.report_dial_failed(failed, e);
 }
 
 }

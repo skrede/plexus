@@ -20,30 +20,18 @@
 #include <cstddef>
 #include <cstdint>
 #include <utility>
+#include <system_error>
 
 namespace plexus::asio::detail {
-
-template<typename T>
-void report_dial_fail(T &t, const io::endpoint &ep, io::io_error e)
-{
-    if(t.m_on_dial_failed_cb)
-        t.m_on_dial_failed_cb(ep, e);
-}
-
-template<typename T>
-void report_error(T &t, io::io_error e)
-{
-    if(t.m_on_error_cb)
-        t.m_on_error_cb(e);
-}
 
 // A dial-only transport still needs a bound source port, so bind an ephemeral local endpoint if
 // listen() has not already bound the shared socket.
 template<typename T>
-void ensure_bound(T &t, const ::asio::ip::udp &proto)
+std::error_code ensure_bound(T &t, const ::asio::ip::udp &proto)
 {
-    if(!t.m_server.is_open())
-        t.m_server.start(typename T::endpoint_type(proto, 0));
+    if(t.m_server.is_open())
+        return {};
+    return t.m_server.start(typename T::endpoint_type(proto, 0));
 }
 
 template<typename T>
@@ -68,7 +56,7 @@ template<typename T>
 void resolve_dial(T &t, const io::endpoint &ep, udp_channel *raw)
 {
     const io::endpoint dialed = ep;
-    t.m_dials.deliver_or_retire(t.m_on_dialed_cb, t.m_dials.resolve(raw), dialed);
+    t.m_dials.deliver_or_retire(t.dialed_sink(), t.m_dials.resolve(raw), dialed);
 }
 
 // The registry keeps a failed dial's channel, and with it the closure ep is bound to, until its own close
@@ -77,7 +65,7 @@ template<typename T>
 void fail_dial(T &t, const io::endpoint &ep, udp_channel *raw)
 {
     t.m_dials.fail(raw);
-    report_dial_fail(t, ep, io::io_error::timed_out);
+    t.report_dial_failed(ep, io::io_error::timed_out);
 }
 
 // ONLY a handshake request synthesizes an accept from a never-seen source (bare data is not
@@ -99,7 +87,7 @@ void accept_new_peer(T &t, const typename T::endpoint_type &from, std::span<cons
     wire_teardown(t, *raw, from);
     t.m_dials.insert_accepted(raw, std::move(ch));
     send_handshake(t, from, T::hs_type::response, hs->mode, hs->initial_seq);
-    t.m_dials.deliver_or_retire(t.m_on_accepted_cb, t.m_dials.adopt_accepted(raw));
+    t.m_dials.deliver_or_retire(t.accepted_sink(), t.m_dials.adopt_accepted(raw));
 }
 
 template<typename T>

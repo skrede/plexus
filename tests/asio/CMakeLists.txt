@@ -40,6 +40,10 @@ if(PLEXUS_ENABLE_CRYPTO_BACKEND)
     target_compile_definitions(test_udp_transport PRIVATE PLEXUS_HAVE_TLS_MUX)
 endif()
 
+plexus_add_catch_test(test_udp_listen_result
+    SOURCES test_udp_listen_result.cpp
+    LINKS plexus::asio)
+
 plexus_add_catch_test(test_udp_handshake_arq
     SOURCES test_udp_handshake_arq.cpp test_udp_handshake_arq_component.cpp
     LINKS plexus::asio)

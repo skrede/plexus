@@ -57,3 +57,15 @@ plexus_add_catch_test(test_dtls_accept_deadline
 plexus_add_catch_test(test_dtls_cookie_gate
     SOURCES test_dtls_cookie_gate.cpp $<TARGET_OBJECTS:plexus-crypto>
     LINKS plexus::crypto)
+
+plexus_add_catch_test(test_dtls_cookie_flood
+    SOURCES test_dtls_cookie_flood.cpp $<TARGET_OBJECTS:plexus-crypto>
+    LINKS plexus::crypto)
+
+plexus_add_catch_test(test_dtls_cancel_dial
+    SOURCES test_dtls_cancel_dial.cpp $<TARGET_OBJECTS:plexus-crypto>
+    LINKS plexus::crypto)
+
+plexus_add_catch_test(test_dtls_transport_verbs
+    SOURCES test_dtls_transport_verbs.cpp $<TARGET_OBJECTS:plexus-crypto>
+    LINKS plexus::crypto)

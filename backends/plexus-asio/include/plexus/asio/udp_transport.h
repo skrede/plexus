@@ -14,10 +14,13 @@
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
 #include "plexus/io/congestion.h"
+#include "plexus/io/accept_config.h"
+#include "plexus/io/bound_endpoint.h"
 #include "plexus/io/transport_backend.h"
 #include "plexus/io/transport_selector.h"
 #include "plexus/io/pending_dial_registry.h"
 
+#include "plexus/io/detail/transport_sinks.h"
 #include "plexus/io/detail/transport_congestion.h"
 
 #include "plexus/datagram/mtu_budget.h"
@@ -25,7 +28,9 @@
 #include "plexus/datagram/detail/udp_handshake_frame.h"
 
 #include "plexus/detail/compat.h"
+#include "plexus/detail/expected.h"
 
+#include <asio/post.hpp>
 #include <asio/io_context.hpp>
 
 #include <asio/ip/udp.hpp>
@@ -46,14 +51,13 @@
 
 namespace plexus::asio {
 
-// The connectionless UDP transport_backend: owns the ONE bound udp_server, the inbound demux
-// (sender host:port -> channel), the half-open dial table, and every minted udp_channel; a
-// dialed channel carries its own handshake ARQ. It mints logical channels over the shared socket
-// (NO acceptor). A MISS from a never-seen source synthesizes an accept ONLY from a handshake
-// request — the source endpoint is not trusted as identity. close() retires every held channel
-// before it drops the demux and closes the shared socket; the destructor notifies nothing.
-class udp_transport
+// A MISS from a never-seen source synthesizes an accept ONLY from a handshake request — the source endpoint is not
+// trusted as identity. close() retires every held channel before it drops the demux and closes the shared socket; the
+// destructor notifies nothing.
+class udp_transport : protected io::detail::transport_sinks<udp_channel>
 {
+    using sinks_type = io::detail::transport_sinks<udp_channel>;
+
 public:
     using endpoint_type = ::asio::ip::udp::endpoint;
     using arq_type      = udp_channel::handshake_type;
@@ -66,7 +70,8 @@ public:
                            std::size_t global_default = io::global_default_max_message_bytes, std::size_t reassembly_budget = io::reassembly_memory_budget,
                            std::size_t backpressure_bytes               = udp_channel::default_backpressure_bytes,
                            std::chrono::milliseconds reassembly_timeout = udp_channel::reassembler_type::config{}.per_message_timeout)
-            : m_io(io)
+            : sinks_type([&io](plexus::detail::move_only_function<void()> fn) { ::asio::post(io, std::move(fn)); })
+            , m_io(io)
             , m_server(io, congestion, send_queue_bytes, so_sndbuf, so_rcvbuf)
             , m_max_peers(max_peers)
             , m_demux(max_peers)
@@ -79,6 +84,7 @@ public:
             , m_arq_cfg(arq_cfg)
             , m_congestion(io::detail::checked_transport_congestion(congestion))
             , m_dials()
+            , m_dial_failed_cb([this](const io::endpoint &ep, io::io_error e) { report_dial_failed(ep, e); })
     {
         wire_server_sinks();
     }
@@ -92,20 +98,11 @@ public:
     static constexpr std::array<std::string_view, 2> mux_schemes{"udp", "udpr"};
     static constexpr io::transport_kind mux_tier = io::transport_kind::remote;
 
-    void on_accepted(plexus::detail::move_only_function<void(std::unique_ptr<udp_channel>)> cb)
-    {
-        m_on_accepted_cb = std::move(cb);
-    }
-
-    void on_dialed(plexus::detail::move_only_function<void(std::unique_ptr<udp_channel>, const io::endpoint &)> cb)
-    {
-        m_on_dialed_cb = std::move(cb);
-    }
-
-    void on_dial_failed(plexus::detail::move_only_function<void(const io::endpoint &, io::io_error)> cb)
-    {
-        m_on_dial_failed_cb = std::move(cb);
-    }
+    using sinks_type::on_accepted;
+    using sinks_type::on_closed;
+    using sinks_type::on_dial_failed;
+    using sinks_type::on_dialed;
+    using sinks_type::on_error;
 
     // An inbound flood refused by the per-peer demux cap emits demux_refused here. The sink POSTS,
     // so the spoof-flood refusal site never fires the observer synchronously.
@@ -114,31 +111,23 @@ public:
         m_on_drop_cb = std::move(cb);
     }
 
-    void on_error(plexus::detail::move_only_function<void(io::io_error)> cb)
-    {
-        m_on_error_cb = std::move(cb);
-    }
-
-    void listen(const io::endpoint &ep)
+    io::listen_result listen(const io::endpoint &ep)
     {
         std::error_code pec;
         auto bind_ep = detail::parse_udp(ep.address, pec);
         if(pec)
-            return detail::report_error(*this, detail::map_error(pec));
-        m_server.start(bind_ep);
+            return plexus::detail::unexpected(io::io_error::invalid_endpoint);
+        return detail::start_listening(m_server, ep.scheme, bind_ep);
     }
 
-    // Fires on_dialed on the ARQ RESOLVING (the paired hs_response arriving), NOT immediately. ep
-    // rides through the ARQ closures so the engine correlates the completion by endpoint.
     void dial(const io::endpoint &ep)
     {
         std::error_code pec;
         auto dest = detail::parse_udp(ep.address, pec);
         if(pec)
-            return detail::report_dial_fail(*this, ep, detail::map_error(pec));
-
-        // A dial-only transport still needs a socket.
-        detail::ensure_bound(*this, dest.protocol());
+            return post_dial_failed(ep, io::io_error::invalid_endpoint);
+        if(auto ec = detail::ensure_bound(*this, dest.protocol()))
+            return post_dial_failed(ep, detail::map_error(ec));
 
         const auto mode         = mode_of_scheme(ep.scheme);
         const std::uint16_t isn = next_isn();
@@ -156,11 +145,21 @@ public:
         arq.start();
     }
 
+    void cancel_dial(const io::endpoint &ep)
+    {
+        m_dials.cancel(ep, m_dial_failed_cb, [](channel_type *) {});
+    }
+
+    void set_accept_config(const io::accept_config &)
+    {
+    }
+
     void close()
     {
-        m_dials.retire_all(m_on_dial_failed_cb);
+        m_dials.retire_all(m_dial_failed_cb);
         m_demux = detail::udp_inbound_demux{m_max_peers};
         m_server.close();
+        notify_closed();
     }
 
     std::uint16_t port() const
@@ -186,11 +185,13 @@ private:
     std::random_device m_isn_rng;
     std::vector<std::byte> m_hs_scratch;
     dial_registry m_dials; // the half-open dial table + the accepted table
-    plexus::detail::move_only_function<void(std::unique_ptr<udp_channel>)> m_on_accepted_cb;
-    plexus::detail::move_only_function<void(std::unique_ptr<udp_channel>, const io::endpoint &)> m_on_dialed_cb;
+    plexus::detail::move_only_function<void(const io::endpoint &, io::io_error)> m_dial_failed_cb;
     plexus::detail::move_only_function<void(const io::detail::drop_event &)> m_on_drop_cb;
-    plexus::detail::move_only_function<void(const io::endpoint &, io::io_error)> m_on_dial_failed_cb;
-    plexus::detail::move_only_function<void(io::io_error)> m_on_error_cb;
+
+    void post_dial_failed(const io::endpoint &ep, io::io_error e)
+    {
+        post([this, ep, e] { report_dial_failed(ep, e); });
+    }
 
     static datagram::detail::udp_channel_mode mode_of_scheme(const std::string &scheme) noexcept
     {
@@ -206,12 +207,7 @@ private:
     void wire_server_sinks()
     {
         m_server.on_datagram([this](const endpoint_type &from, std::span<const std::byte> bytes) { detail::on_datagram(*this, from, bytes); });
-        m_server.on_error(
-                [this](io::io_error e)
-                {
-                    if(m_on_error_cb)
-                        m_on_error_cb(e);
-                });
+        m_server.on_error([this](io::io_error e) { report_error(e); });
     }
 
     // Draw a per-session ISN (RFC 6528 lineage) DIRECTLY from std::random_device, the OS CSPRNG: a shared
@@ -226,11 +222,7 @@ private:
     }
 
     template<typename U>
-    friend void detail::report_dial_fail(U &, const io::endpoint &, io::io_error);
-    template<typename U>
-    friend void detail::report_error(U &, io::io_error);
-    template<typename U>
-    friend void detail::ensure_bound(U &, const ::asio::ip::udp &);
+    friend std::error_code detail::ensure_bound(U &, const ::asio::ip::udp &);
     template<typename U>
     friend void detail::send_handshake(U &, const typename U::endpoint_type &, typename U::hs_type, datagram::detail::udp_channel_mode, std::uint16_t);
     template<typename U>
