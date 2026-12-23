@@ -5,6 +5,8 @@
 
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
+#include "plexus/io/accept_config.h"
+#include "plexus/io/bound_endpoint.h"
 #include "plexus/io/transport_selector.h"
 #include "plexus/io/intra_node_transport.h"
 #include "plexus/io/multiplexing_transport.h"
@@ -20,6 +22,7 @@
 #include "plexus/detail/compat.h"
 
 #include "plexus/testing/pump.h"
+#include "plexus/testing/closed_once.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -58,12 +61,13 @@ public:
 
     bus_member(inproc_executor<> &ex, inproc_bus<> &bus)
             : m_inner(ex, bus)
+            , m_closed()
     {
     }
 
-    void listen(const endpoint &ep)
+    plexus::io::listen_result listen(const endpoint &ep)
     {
-        m_inner.listen(ep);
+        return m_inner.listen(ep);
     }
 
     void dial(const endpoint &ep)
@@ -71,9 +75,25 @@ public:
         m_inner.dial(ep);
     }
 
+    void cancel_dial(const endpoint &ep)
+    {
+        m_inner.cancel_dial(ep);
+    }
+
     void close()
     {
         m_inner.close();
+        m_closed.fire();
+    }
+
+    void set_accept_config(const plexus::io::accept_config &cfg)
+    {
+        m_inner.set_accept_config(cfg);
+    }
+
+    void on_closed(move_only_function<void()> cb)
+    {
+        m_closed.install(std::move(cb));
     }
 
     void on_accepted(move_only_function<void(std::unique_ptr<channel_type>)> cb)
@@ -103,6 +123,7 @@ public:
 
 private:
     inproc_transport<> m_inner;
+    plexus::testing::closed_once m_closed;
 };
 
 using mux_node = plexus::node<inproc_policy, plexus::io::intra_node_transport<inproc_policy>, bus_member>;

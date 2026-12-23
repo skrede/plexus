@@ -5,12 +5,16 @@
 
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
+#include "plexus/io/accept_config.h"
+#include "plexus/io/bound_endpoint.h"
 #include "plexus/io/object_carrier.h"
 
 #include "plexus/wire/frame.h"
 #include "plexus/wire/frame_codec.h"
 
 #include "plexus/detail/compat.h"
+
+#include "plexus/testing/closed_once.h"
 
 #include <span>
 #include <memory>
@@ -112,6 +116,7 @@ public:
     tapping_transport(inproc_executor<manual_clock> &ex, inproc_bus<manual_clock> &bus)
             : m_ex(ex)
             , m_mode(mute::none)
+            , m_closed()
             , m_inner(ex, bus)
             , m_relays()
     {
@@ -137,9 +142,9 @@ public:
         m_inner.on_error(std::move(cb));
     }
 
-    void listen(const endpoint &ep)
+    plexus::io::listen_result listen(const endpoint &ep)
     {
-        m_inner.listen(ep);
+        return m_inner.listen(ep);
     }
 
     void dial(const endpoint &ep)
@@ -147,9 +152,25 @@ public:
         m_inner.dial(ep);
     }
 
+    void cancel_dial(const endpoint &ep)
+    {
+        m_inner.cancel_dial(ep);
+    }
+
     void close()
     {
         m_inner.close();
+        m_closed.fire();
+    }
+
+    void set_accept_config(const plexus::io::accept_config &cfg)
+    {
+        m_inner.set_accept_config(cfg);
+    }
+
+    void on_closed(plexus::detail::move_only_function<void()> cb)
+    {
+        m_closed.install(std::move(cb));
     }
 
     void silence(mute m) noexcept
@@ -170,6 +191,7 @@ public:
 private:
     inproc_executor<manual_clock> &m_ex;
     mute m_mode;
+    plexus::testing::closed_once m_closed;
     inproc_transport<manual_clock> m_inner;
     std::vector<std::unique_ptr<relay>> m_relays;
 

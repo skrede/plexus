@@ -9,6 +9,8 @@
 
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
+#include "plexus/io/accept_config.h"
+#include "plexus/io/bound_endpoint.h"
 #include "plexus/io/fixed_peer_storage.h"
 
 #include "plexus/graph/fixed_topic_storage.h"
@@ -16,6 +18,7 @@
 #include "plexus/detail/compat.h"
 
 #include "plexus/testing/inspect.h"
+#include "plexus/testing/closed_once.h"
 
 #include <span>
 #include <array>
@@ -87,16 +90,33 @@ struct dummy_member
     static constexpr std::array<std::string_view, 1> mux_schemes{"tcp"};
     static constexpr pio::transport_kind mux_tier = pio::transport_kind::remote;
 
-    void listen(const pio::endpoint &)
+    plexus::testing::closed_once closed;
+
+    pio::listen_result listen(const pio::endpoint &ep)
     {
+        return pio::bound_endpoint{ep, 0, false};
     }
 
     void dial(const pio::endpoint &)
     {
     }
 
+    void cancel_dial(const pio::endpoint &)
+    {
+    }
+
     void close()
     {
+        closed.fire();
+    }
+
+    void set_accept_config(const pio::accept_config &)
+    {
+    }
+
+    void on_closed(plexus::detail::move_only_function<void()> cb)
+    {
+        closed.install(std::move(cb));
     }
 
     void on_accepted(plexus::detail::move_only_function<void(std::unique_ptr<dummy_channel>)>)

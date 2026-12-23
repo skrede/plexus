@@ -3,6 +3,8 @@
 
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
+#include "plexus/io/accept_config.h"
+#include "plexus/io/bound_endpoint.h"
 #include "plexus/io/transport_selector.h"
 
 #include "plexus/inproc/inproc_bus.h"
@@ -11,6 +13,8 @@
 #include "plexus/inproc/inproc_transport.h"
 
 #include "plexus/detail/compat.h"
+
+#include "plexus/testing/closed_once.h"
 
 #include <span>
 #include <array>
@@ -21,6 +25,7 @@
 namespace node_close_fixture {
 
 using plexus::io::endpoint;
+using plexus::testing::closed_once;
 using plexus::inproc::inproc_bus;
 using plexus::inproc::inproc_channel;
 using plexus::inproc::inproc_executor;
@@ -32,14 +37,15 @@ class deferred_dial_transport
 {
 public:
     deferred_dial_transport(inproc_executor<> &ex, inproc_bus<> &bus)
-            : m_ex(ex)
+            : m_closed()
+            , m_ex(ex)
             , m_inner(ex, bus)
     {
     }
 
-    void listen(const endpoint &ep)
+    plexus::io::listen_result listen(const endpoint &ep)
     {
-        m_inner.listen(ep);
+        return m_inner.listen(ep);
     }
 
     void dial(const endpoint &ep)
@@ -47,9 +53,25 @@ public:
         m_ex.post([this, ep] { m_inner.dial(ep); });
     }
 
+    void cancel_dial(const endpoint &ep)
+    {
+        m_inner.cancel_dial(ep);
+    }
+
     void close()
     {
         m_inner.close();
+        m_closed.fire();
+    }
+
+    void set_accept_config(const plexus::io::accept_config &cfg)
+    {
+        m_inner.set_accept_config(cfg);
+    }
+
+    void on_closed(move_only_function<void()> cb)
+    {
+        m_closed.install(std::move(cb));
     }
 
     void on_accepted(move_only_function<void(std::unique_ptr<inproc_channel<>>)> cb)
@@ -73,6 +95,7 @@ public:
     }
 
 private:
+    closed_once m_closed;
     inproc_executor<> &m_ex;
     inproc_transport<> m_inner;
 };
@@ -88,23 +111,39 @@ public:
     static constexpr plexus::io::transport_kind mux_tier = plexus::io::transport_kind::remote;
 
     recording_member()
-            : m_accepted_cb()
+            : m_closed()
+            , m_accepted_cb()
             , m_dialed_cb()
             , m_dial_failed_cb()
             , m_error_cb()
     {
     }
 
-    void listen(const endpoint &)
+    plexus::io::listen_result listen(const endpoint &ep)
     {
+        return plexus::io::bound_endpoint{ep, 0, false};
     }
 
     void dial(const endpoint &)
     {
     }
 
+    void cancel_dial(const endpoint &)
+    {
+    }
+
     void close()
     {
+        m_closed.fire();
+    }
+
+    void set_accept_config(const plexus::io::accept_config &)
+    {
+    }
+
+    void on_closed(move_only_function<void()> cb)
+    {
+        m_closed.install(std::move(cb));
     }
 
     void on_accepted(move_only_function<void(std::unique_ptr<channel_type>)> cb)
@@ -133,6 +172,7 @@ public:
     }
 
 private:
+    closed_once m_closed;
     move_only_function<void(std::unique_ptr<channel_type>)> m_accepted_cb;
     move_only_function<void(std::unique_ptr<channel_type>, const endpoint &)> m_dialed_cb;
     move_only_function<void(const endpoint &, plexus::io::io_error)> m_dial_failed_cb;

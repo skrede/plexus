@@ -4,6 +4,8 @@
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
 #include "plexus/io/byte_channel.h"
+#include "plexus/io/accept_config.h"
+#include "plexus/io/bound_endpoint.h"
 #include "plexus/io/transport_selector.h"
 
 #include "plexus/io/detail/scheduler_key.h"
@@ -12,11 +14,14 @@
 
 #include "plexus/detail/compat.h"
 
+#include "plexus/testing/closed_once.h"
+
 #include <span>
 #include <array>
 #include <memory>
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 #include <string_view>
 
 namespace plexus::testing {
@@ -77,9 +82,11 @@ struct local_stream_member
     static constexpr plexus::io::transport_kind mux_tier = plexus::io::transport_kind::local;
 
     bool dialed = false;
+    plexus::testing::closed_once closed;
 
-    void listen(const plexus::io::endpoint &)
+    plexus::io::listen_result listen(const plexus::io::endpoint &ep)
     {
+        return plexus::io::bound_endpoint{ep, 0, false};
     }
 
     void dial(const plexus::io::endpoint &)
@@ -87,8 +94,22 @@ struct local_stream_member
         dialed = true;
     }
 
+    void cancel_dial(const plexus::io::endpoint &)
+    {
+    }
+
     void close()
     {
+        closed.fire();
+    }
+
+    void set_accept_config(const plexus::io::accept_config &)
+    {
+    }
+
+    void on_closed(plexus::detail::move_only_function<void()> cb)
+    {
+        closed.install(std::move(cb));
     }
 
     void on_accepted(plexus::detail::move_only_function<void(std::unique_ptr<local_stream_channel>)>)

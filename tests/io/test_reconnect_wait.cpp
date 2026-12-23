@@ -23,6 +23,10 @@ struct counting_transport
         ++dials;
     }
 
+    void cancel_dial(const plexus::io::endpoint &)
+    {
+    }
+
     std::int32_t dials;
 };
 

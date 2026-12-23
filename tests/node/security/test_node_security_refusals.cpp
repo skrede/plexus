@@ -6,6 +6,8 @@
 
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
+#include "plexus/io/accept_config.h"
+#include "plexus/io/bound_endpoint.h"
 #include "plexus/io/transport_selector.h"
 #include "plexus/io/decorating_transport.h"
 #include "plexus/io/intra_node_transport.h"
@@ -23,6 +25,8 @@
 
 #include "plexus/detail/compat.h"
 
+#include "plexus/testing/closed_once.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <catch2/matchers/catch_matchers.hpp>
@@ -30,6 +34,7 @@
 #include <span>
 #include <array>
 #include <memory>
+#include <utility>
 #include <string_view>
 
 namespace {
@@ -50,16 +55,31 @@ class inert_transport
 public:
     using channel_type = inproc_channel<>;
 
-    void listen(const endpoint &)
+    plexus::io::listen_result listen(const endpoint &ep)
     {
+        return plexus::io::bound_endpoint{ep, 0, false};
     }
 
     void dial(const endpoint &)
     {
     }
 
+    void cancel_dial(const endpoint &)
+    {
+    }
+
     void close()
     {
+        m_closed.fire();
+    }
+
+    void set_accept_config(const plexus::io::accept_config &)
+    {
+    }
+
+    void on_closed(move_only_function<void()> cb)
+    {
+        m_closed.install(std::move(cb));
     }
 
     void on_accepted(move_only_function<void(std::unique_ptr<channel_type>)>)
@@ -77,6 +97,9 @@ public:
     void on_error(move_only_function<void(plexus::io::io_error)>)
     {
     }
+
+private:
+    plexus::testing::closed_once m_closed;
 };
 
 class inert_member : public inert_transport

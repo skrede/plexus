@@ -6,7 +6,9 @@
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
 #include "plexus/io/observer.h"
+#include "plexus/io/accept_config.h"
 #include "plexus/io/handshake_fsm.h"
+#include "plexus/io/bound_endpoint.h"
 #include "plexus/io/message_forwarder.h"
 #include "plexus/io/reconnect_options.h"
 #include "plexus/io/procedure_forwarder.h"
@@ -16,6 +18,8 @@
 #include "plexus/log/logger.h"
 
 #include "plexus/detail/compat.h"
+
+#include "plexus/testing/closed_once.h"
 
 #include "support/race_timer.h"
 
@@ -38,16 +42,33 @@ struct race_policy : plexus::executor_verbs<race_executor>
 
 struct dial_transport
 {
-    void listen(const io::endpoint &)
+    closed_once closed;
+
+    io::listen_result listen(const io::endpoint &ep)
     {
+        return io::bound_endpoint{ep, 0, false};
     }
 
     void dial(const io::endpoint &)
     {
     }
 
+    void cancel_dial(const io::endpoint &)
+    {
+    }
+
     void close()
     {
+        closed.fire();
+    }
+
+    void set_accept_config(const io::accept_config &)
+    {
+    }
+
+    void on_closed(plexus::detail::move_only_function<void()> cb)
+    {
+        closed.install(std::move(cb));
     }
 
     void on_accepted(plexus::detail::move_only_function<void(std::unique_ptr<slot_channel>)>)

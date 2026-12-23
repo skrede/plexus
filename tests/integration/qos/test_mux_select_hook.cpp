@@ -1,10 +1,14 @@
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
+#include "plexus/io/accept_config.h"
+#include "plexus/io/bound_endpoint.h"
 #include "plexus/io/transport_selector.h"
 #include "plexus/io/multiplexing_transport.h"
 #include "plexus/io/polymorphic_byte_channel.h"
 
 #include "plexus/detail/compat.h"
+
+#include "plexus/testing/closed_once.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -83,10 +87,12 @@ struct dummy_member
 
     bool dialed   = false;
     bool listened = false;
+    plexus::testing::closed_once closed;
 
-    void listen(const pio::endpoint &)
+    pio::listen_result listen(const pio::endpoint &ep)
     {
         listened = true;
+        return pio::bound_endpoint{ep, 0, false};
     }
 
     void dial(const pio::endpoint &)
@@ -94,8 +100,22 @@ struct dummy_member
         dialed = true;
     }
 
+    void cancel_dial(const pio::endpoint &)
+    {
+    }
+
     void close()
     {
+        closed.fire();
+    }
+
+    void set_accept_config(const pio::accept_config &)
+    {
+    }
+
+    void on_closed(plexus::detail::move_only_function<void()> cb)
+    {
+        closed.install(std::move(cb));
     }
 
     void on_accepted(plexus::detail::move_only_function<void(std::unique_ptr<dummy_channel>)>)

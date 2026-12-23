@@ -17,10 +17,14 @@
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
 #include "plexus/io/byte_channel.h"
+#include "plexus/io/accept_config.h"
+#include "plexus/io/bound_endpoint.h"
 #include "plexus/io/transport_backend.h"
 #include "plexus/io/same_host_geometry.h"
 
 #include "plexus/wire/close_cause.h"
+
+#include "plexus/testing/closed_once.h"
 
 #include <span>
 #include <deque>
@@ -154,16 +158,31 @@ struct uart_policy : plexus::executor_verbs<uart_executor>
 class uart_transport
 {
 public:
-    void listen(const pio::endpoint &)
+    pio::listen_result listen(const pio::endpoint &ep)
     {
+        return pio::bound_endpoint{ep, 0, false};
     }
 
     void dial(const pio::endpoint &)
     {
     }
 
+    void cancel_dial(const pio::endpoint &)
+    {
+    }
+
     void close()
     {
+        m_closed.fire();
+    }
+
+    void set_accept_config(const pio::accept_config &)
+    {
+    }
+
+    void on_closed(plexus::detail::move_only_function<void()> cb)
+    {
+        m_closed.install(std::move(cb));
     }
 
     void on_accepted(plexus::detail::move_only_function<void(std::unique_ptr<uart_channel>)> cb)
@@ -187,6 +206,7 @@ public:
     }
 
 private:
+    plexus::testing::closed_once m_closed;
     plexus::detail::move_only_function<void(std::unique_ptr<uart_channel>)> m_on_accepted_cb;
     plexus::detail::move_only_function<void(std::unique_ptr<uart_channel>, const pio::endpoint &)> m_on_dialed_cb;
     plexus::detail::move_only_function<void(const pio::endpoint &, pio::io_error)> m_on_dial_failed_cb;

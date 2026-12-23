@@ -1,9 +1,13 @@
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
+#include "plexus/io/accept_config.h"
+#include "plexus/io/bound_endpoint.h"
 #include "plexus/io/polymorphic_byte_channel.h"
 #include "plexus/io/wire_capturing_transport.h"
 
 #include "plexus/detail/compat.h"
+
+#include "plexus/testing/closed_once.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -11,6 +15,7 @@
 #include <chrono>
 #include <memory>
 #include <cstdint>
+#include <utility>
 #include <concepts>
 #include <optional>
 #include <algorithm>
@@ -30,6 +35,8 @@ struct channel_policy
 
 struct plain_transport
 {
+    plexus::testing::closed_once closed;
+
     void on_accepted(move_only_function<void(std::unique_ptr<polymorphic_byte_channel>)>)
     {
     }
@@ -46,16 +53,31 @@ struct plain_transport
     {
     }
 
-    void listen(const endpoint &)
+    plexus::io::listen_result listen(const endpoint &ep)
     {
+        return plexus::io::bound_endpoint{ep, 0, false};
     }
 
     void dial(const endpoint &)
     {
     }
 
+    void cancel_dial(const endpoint &)
+    {
+    }
+
     void close()
     {
+        closed.fire();
+    }
+
+    void set_accept_config(const plexus::io::accept_config &)
+    {
+    }
+
+    void on_closed(move_only_function<void()> cb)
+    {
+        closed.install(std::move(cb));
     }
 };
 
@@ -75,6 +97,11 @@ struct timed_transport : plain_transport
     void set_handshake_timeout(std::chrono::nanoseconds timeout) noexcept
     {
         handshake_timeout = timeout;
+    }
+
+    void set_accept_config(const plexus::io::accept_config &cfg)
+    {
+        handshake_timeout = cfg.handshake_timeout;
     }
 
     std::uint16_t port() const
