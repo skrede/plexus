@@ -3,6 +3,9 @@
 
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
+#include "plexus/io/accept_config.h"
+#include "plexus/io/bound_endpoint.h"
+#include "plexus/io/transport_backend.h"
 
 #include "plexus/detail/compat.h"
 
@@ -78,6 +81,7 @@ public:
     explicit decorating_transport(InnerTransport &inner)
             : m_inner(inner)
     {
+        static_assert(transport_verbs<InnerTransport, inner_channel_type>, "decorating_transport's inner transport must satisfy transport_verbs over the channel the decorator wraps");
     }
 
     decorating_transport(const decorating_transport &)            = delete;
@@ -115,9 +119,14 @@ public:
         m_inner.on_error(std::move(cb));
     }
 
-    void listen(const endpoint &ep)
+    void on_closed(plexus::detail::move_only_function<void()> cb)
     {
-        m_inner.listen(ep);
+        m_inner.on_closed(std::move(cb));
+    }
+
+    listen_result listen(const endpoint &ep)
+    {
+        return m_inner.listen(ep);
     }
 
     void dial(const endpoint &ep)
@@ -125,9 +134,19 @@ public:
         m_inner.dial(ep);
     }
 
+    void cancel_dial(const endpoint &ep)
+    {
+        m_inner.cancel_dial(ep);
+    }
+
     void close()
     {
         m_inner.close();
+    }
+
+    void set_accept_config(const accept_config &cfg)
+    {
+        m_inner.set_accept_config(cfg);
     }
 
     // The node probes for set_dial_timeout and set_handshake_timeout and silently skips a transport without one, so a
