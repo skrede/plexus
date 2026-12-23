@@ -2,14 +2,20 @@
 #define HPP_GUARD_PLEXUS_IO_MULTIPLEXING_TRANSPORT_H
 
 #include "plexus/io/endpoint.h"
+#include "plexus/io/io_error.h"
+#include "plexus/io/accept_config.h"
 #include "plexus/io/mux_selection.h"
+#include "plexus/io/bound_endpoint.h"
 #include "plexus/io/transport_backend.h"
 #include "plexus/io/transport_selector.h"
 #include "plexus/io/polymorphic_byte_channel.h"
 
+#include "plexus/io/detail/mux_settle.h"
 #include "plexus/io/detail/mux_dispatch.h"
 #include "plexus/io/detail/retiring_table.h"
 #include "plexus/io/detail/transport_sinks.h"
+
+#include "plexus/detail/expected.h"
 
 #include <span>
 #include <array>
@@ -25,6 +31,7 @@ namespace plexus::io {
 // its OWN concrete channel (M::channel_type — NOT the erased polymorphic_byte_channel, so it does
 // NOT satisfy transport_backend against the multiplexer's policy) plus listen/dial/close, and
 // advertises the schemes it serves and its locality tier so the multiplexer routes over the pack.
+// A member that declares `static constexpr bool mux_dialable = false` is kept out of dial, listen and cancel routing.
 template<typename M>
 concept mux_member = transport_verbs<M, typename M::channel_type> && requires {
     { M::mux_schemes } -> std::convertible_to<std::span<const std::string_view>>;
@@ -48,13 +55,14 @@ public:
 
     explicit multiplexing_transport(io::post_fn post, Members &...members, transport_selector selector = {}, selection_hook hook = first_candidate{})
             : sinks_type(std::move(post))
-            , m_closed(false)
             , m_selector(selector)
             , m_members(members...)
             , m_hook(std::move(hook))
+            , m_settle([this] { this->notify_closed(); })
             , m_retiring()
     {
         std::apply([this](auto &...m) { (detail::wire_member(*this, m), ...); }, m_members);
+        detail::mux_watch_closed(m_settle, m_members, std::index_sequence_for<Members...>{});
     }
 
     multiplexing_transport(const multiplexing_transport &)            = delete;
@@ -63,30 +71,53 @@ public:
     // close() unwired first, and the members it closed may since carry another owner's sinks.
     ~multiplexing_transport()
     {
-        if(!m_closed)
+        if(!m_settle.pending().closing())
             std::apply([](auto &...m) { (detail::unwire_member(m), ...); }, m_members);
+        detail::mux_withdraw_closed(m_settle, m_members, std::index_sequence_for<Members...>{});
     }
 
     using sinks_type::on_accepted;
+    using sinks_type::on_closed;
     using sinks_type::on_dial_failed;
     using sinks_type::on_dialed;
     using sinks_type::on_error;
 
-    void listen(const endpoint &ep)
+    listen_result listen(const endpoint &ep)
     {
-        dispatch(route_of(ep), [&](auto &m) { m.listen(ep); });
+        listen_result bound = plexus::detail::unexpected(io_error::unsupported);
+        dispatch(route_of(ep), [&](auto &m) { bound = m.listen(ep); });
+        return bound;
     }
 
     void dial(const endpoint &ep)
     {
-        dispatch(route_of(ep), [&](auto &m) { m.dial(ep); });
+        const std::size_t route = route_of(ep);
+        if(route >= sizeof...(Members))
+            return refuse_dial(ep);
+        dispatch(route, [&](auto &m) { m.dial(ep); });
     }
 
-    // A member detached first retires whatever it still completes into its own table.
+    // Never routed: the selection hook may acquire a medium, or pick another member than the one that dialed.
+    void cancel_dial(const endpoint &ep)
+    {
+        std::apply([&](auto &...m) { (detail::mux_cancel_dial(m, ep), ...); }, m_members);
+    }
+
+    void set_accept_config(const accept_config &cfg)
+    {
+        for_each_member([&cfg](auto &m) { m.set_accept_config(cfg); });
+    }
+
+    // A member detached first retires whatever it still completes into its own table. The close is itself one
+    // operation, so a member that reports from inside its own close() settles nothing before the last one is closed.
     void close()
     {
-        m_closed = true;
+        if(m_settle.pending().closing())
+            return;
+        m_settle.pending().begin();
+        m_settle.pending().close();
         std::apply([](auto &...m) { ((detail::unwire_member(m), m.close()), ...); }, m_members);
+        m_settle.pending().end();
     }
 
     // Apply fn to each borrowed member by reference (cold-path): the caller selects the member it
@@ -98,10 +129,10 @@ public:
     }
 
 private:
-    bool m_closed;
     transport_selector m_selector;
     std::tuple<Members &...> m_members;
     selection_hook m_hook;
+    detail::mux_settle<sizeof...(Members)> m_settle;
     detail::retiring_table<polymorphic_byte_channel> m_retiring;
 
     template<typename Mux, typename M>
@@ -117,7 +148,7 @@ private:
     }
 
     // Search the pack for the members serving ep.scheme within its tier, then let the selection hook
-    // pick one. A scheme no member advertises in its tier resolves to no candidate (dispatch no-ops).
+    // pick one. A scheme no dialable member advertises in its tier resolves to no index of the pack.
     std::size_t route_of(const endpoint &ep) noexcept
     {
         const transport_kind tier = tier_of(ep);
@@ -127,6 +158,18 @@ private:
         if(count == 0)
             return sizeof...(Members);
         return m_hook(ep, {candidates.data(), count});
+    }
+
+    // The count ends before the report runs, because the sink it reaches may destroy the multiplexer.
+    void refuse_dial(const endpoint &ep)
+    {
+        m_settle.pending().begin();
+        this->post(
+                [this, ep]
+                {
+                    m_settle.pending().end();
+                    this->report_dial_failed(ep, io_error::unsupported);
+                });
     }
 
     template<typename F>

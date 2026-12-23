@@ -12,6 +12,7 @@
 #include <memory>
 #include <cstddef>
 #include <utility>
+#include <algorithm>
 #include <string_view>
 #include <type_traits>
 
@@ -42,18 +43,47 @@ void unwire_member(M &m)
     m.on_error(nullptr);
 }
 
+template<typename Settle, typename Members, std::size_t... I>
+void mux_watch_closed(Settle &settle, Members &members, std::index_sequence<I...>)
+{
+    (std::get<I>(members).on_closed([&settle] { settle.report(I); }), ...);
+}
+
+// A member that has reported no longer holds the multiplexer's handler, and may carry a later owner's.
+template<typename Settle, typename Members, std::size_t... I>
+void mux_withdraw_closed(const Settle &settle, Members &members, std::index_sequence<I...>)
+{
+    ((settle.reported(I) ? (void)0 : std::get<I>(members).on_closed(nullptr)), ...);
+}
+
+template<typename M>
+constexpr bool mux_dialable() noexcept
+{
+    if constexpr(requires { M::mux_dialable; })
+        return M::mux_dialable;
+    else
+        return true;
+}
+
+template<typename M>
+bool mux_serves(const endpoint &ep)
+{
+    return mux_dialable<M>() && std::ranges::find(M::mux_schemes, std::string_view(ep.scheme)) != std::ranges::end(M::mux_schemes);
+}
+
+template<typename M>
+void mux_cancel_dial(M &m, const endpoint &ep)
+{
+    if(mux_serves<M>(ep))
+        m.cancel_dial(ep);
+}
+
 template<typename Mux, std::size_t I, typename Candidates>
 void mux_consider(const Mux &, const endpoint &ep, transport_kind tier, Candidates &out, std::size_t &count)
 {
     using M = typename Mux::template member_type<I>;
-    if(M::mux_tier != tier)
-        return;
-    for(std::string_view scheme : M::mux_schemes)
-        if(scheme == ep.scheme)
-        {
-            out[count++] = mux_candidate{I, Mux::template member_prefers_local_fast_v<M>};
-            return;
-        }
+    if(M::mux_tier == tier && mux_serves<M>(ep))
+        out[count++] = mux_candidate{I, Mux::template member_prefers_local_fast_v<M>};
 }
 
 template<typename Members, typename F, std::size_t... I>

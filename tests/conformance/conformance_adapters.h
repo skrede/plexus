@@ -1,6 +1,7 @@
 #ifndef HPP_GUARD_TESTS_CONFORMANCE_CONFORMANCE_ADAPTERS_H
 #define HPP_GUARD_TESTS_CONFORMANCE_CONFORMANCE_ADAPTERS_H
 
+#include "mux_adapter.h"
 #include "model_adapter.h"
 #include "inproc_adapter.h"
 #include "decorator_adapter.h"
@@ -43,6 +44,7 @@ using sealing_portable_adapters = std::tuple<>;
 #endif
 
 using decorator_portable_adapters = std::tuple<conformance_decorator::decorator_adapter>;
+using mux_portable_adapters       = std::tuple<conformance_mux::mux_adapter>;
 
 #if defined(PLEXUS_HAVE_ASIO) && !defined(_WIN32)
 using asio_posix_adapters = std::tuple<conformance_stream::unix_adapter, conformance_serial::serial_adapter>;
@@ -58,7 +60,8 @@ using lwip_posix_adapters = std::tuple<>;
 
 // Catch2 names each instantiation by its index here, so adapters are only ever appended: the ones every platform
 // builds first, then the POSIX-only ones. A backend the build leaves out contributes an empty list.
-using in_tree_adapters = adapter_lists<std::tuple<conformance_model::model_adapter<conformance_model::model_flaw::none>, conformance_inproc::inproc_adapter>, asio_portable_adapters,
-                                       crypto_portable_adapters, decorator_portable_adapters, sealing_portable_adapters, asio_posix_adapters, lwip_posix_adapters>;
+using in_tree_adapters =
+        adapter_lists<std::tuple<conformance_model::model_adapter<conformance_model::model_flaw::none>, conformance_inproc::inproc_adapter>, asio_portable_adapters,
+                      crypto_portable_adapters, decorator_portable_adapters, sealing_portable_adapters, mux_portable_adapters, asio_posix_adapters, lwip_posix_adapters>;
 
 #endif
