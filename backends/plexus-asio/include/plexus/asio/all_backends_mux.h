@@ -19,16 +19,18 @@
 
 #include "plexus/muxify.h"
 
+#include <utility>
+
 namespace plexus::asio {
 
 using all_backends_mux = io::multiplexing_transport<unix_transport, asio_transport, tls::tls_transport, udp_transport, tls::dtls_transport>;
 
 // The members are BORROWED (held by reference) and MUST outlive the returned object — the
 // owner sequences teardown so the mux is destroyed before any member fires a late completion.
-inline all_backends_mux make_all_backends_mux(unix_transport &local, asio_transport &remote, tls::tls_transport &secure, udp_transport &datagram, tls::dtls_transport &secure_datagram,
-                                              io::transport_selector selector = {})
+inline all_backends_mux make_all_backends_mux(io::post_fn post, unix_transport &local, asio_transport &remote, tls::tls_transport &secure, udp_transport &datagram,
+                                              tls::dtls_transport &secure_datagram, io::transport_selector selector = {})
 {
-    return all_backends_mux{local, remote, secure, datagram, secure_datagram, selector};
+    return all_backends_mux{std::move(post), local, remote, secure, datagram, secure_datagram, selector};
 }
 
 }

@@ -146,7 +146,7 @@ TEST_CASE("unclaimed_retire a multiplexing transport with no consumer keeps an a
 {
     ::asio::io_context io;
     pasio::asio_transport member{io};
-    pio::multiplexing_transport<pasio::asio_transport> mux{member};
+    pio::multiplexing_transport<pasio::asio_transport> mux{[&io](auto fn) { pasio::asio_policy::post(io, std::move(fn)); }, member};
     mux.listen({"tcp", "127.0.0.1:0"});
 
     CHECK(peer_sees_close<tcp::socket>(io, tcp::endpoint{::asio::ip::make_address("127.0.0.1"), member.port()}));
@@ -156,7 +156,7 @@ TEST_CASE("unclaimed_retire a multiplexing transport with no consumer keeps a di
 {
     ::asio::io_context io;
     pasio::asio_transport member{io};
-    pio::multiplexing_transport<pasio::asio_transport> mux{member};
+    pio::multiplexing_transport<pasio::asio_transport> mux{[&io](auto fn) { pasio::asio_policy::post(io, std::move(fn)); }, member};
 
     CHECK(tcp_dial_sees_close(io, mux));
 }

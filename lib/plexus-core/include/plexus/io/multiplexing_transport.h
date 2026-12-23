@@ -2,7 +2,6 @@
 #define HPP_GUARD_PLEXUS_IO_MULTIPLEXING_TRANSPORT_H
 
 #include "plexus/io/endpoint.h"
-#include "plexus/io/io_error.h"
 #include "plexus/io/mux_selection.h"
 #include "plexus/io/transport_backend.h"
 #include "plexus/io/transport_selector.h"
@@ -10,13 +9,11 @@
 
 #include "plexus/io/detail/mux_dispatch.h"
 #include "plexus/io/detail/retiring_table.h"
-
-#include "plexus/detail/compat.h"
+#include "plexus/io/detail/transport_sinks.h"
 
 #include <span>
 #include <array>
 #include <tuple>
-#include <memory>
 #include <cstddef>
 #include <utility>
 #include <string_view>
@@ -39,16 +36,19 @@ concept mux_member = transport_verbs<M, typename M::channel_type> && requires {
 // the engine drives unchanged. On dial/listen it resolves ONE member by scheme over the pack
 // (locality wins first). The borrowed members MUST outlive this object; the owner sequences teardown.
 template<mux_member... Members>
-class multiplexing_transport
+class multiplexing_transport : protected detail::transport_sinks<polymorphic_byte_channel>
 {
+    using sinks_type = detail::transport_sinks<polymorphic_byte_channel>;
+
 public:
     template<std::size_t I>
     using member_type = std::remove_reference_t<std::tuple_element_t<I, std::tuple<Members...>>>;
     template<typename M>
     static constexpr bool member_prefers_local_fast_v = member_prefers_local_fast<M>::value;
 
-    explicit multiplexing_transport(Members &...members, transport_selector selector = {}, selection_hook hook = first_candidate{})
-            : m_closed(false)
+    explicit multiplexing_transport(io::post_fn post, Members &...members, transport_selector selector = {}, selection_hook hook = first_candidate{})
+            : sinks_type(std::move(post))
+            , m_closed(false)
             , m_selector(selector)
             , m_members(members...)
             , m_hook(std::move(hook))
@@ -67,25 +67,10 @@ public:
             std::apply([](auto &...m) { (detail::unwire_member(m), ...); }, m_members);
     }
 
-    void on_accepted(plexus::detail::move_only_function<void(std::unique_ptr<polymorphic_byte_channel>)> cb)
-    {
-        m_on_accepted_cb = std::move(cb);
-    }
-
-    void on_dialed(plexus::detail::move_only_function<void(std::unique_ptr<polymorphic_byte_channel>, const endpoint &)> cb)
-    {
-        m_on_dialed_cb = std::move(cb);
-    }
-
-    void on_dial_failed(plexus::detail::move_only_function<void(const endpoint &, io_error)> cb)
-    {
-        m_on_dial_failed_cb = std::move(cb);
-    }
-
-    void on_error(plexus::detail::move_only_function<void(io_error)> cb)
-    {
-        m_on_error_cb = std::move(cb);
-    }
+    using sinks_type::on_accepted;
+    using sinks_type::on_dial_failed;
+    using sinks_type::on_dialed;
+    using sinks_type::on_error;
 
     void listen(const endpoint &ep)
     {
@@ -118,10 +103,6 @@ private:
     std::tuple<Members &...> m_members;
     selection_hook m_hook;
     detail::retiring_table<polymorphic_byte_channel> m_retiring;
-    plexus::detail::move_only_function<void(io_error)> m_on_error_cb;
-    plexus::detail::move_only_function<void(const endpoint &, io_error)> m_on_dial_failed_cb;
-    plexus::detail::move_only_function<void(std::unique_ptr<polymorphic_byte_channel>)> m_on_accepted_cb;
-    plexus::detail::move_only_function<void(std::unique_ptr<polymorphic_byte_channel>, const endpoint &)> m_on_dialed_cb;
 
     template<typename Mux, typename M>
     friend void detail::wire_member(Mux &, M &);

@@ -67,7 +67,7 @@ struct remote_dial_link
             , secure(io, no_tls)
             , datagram(io)
             , secure_datagram(io, no_tls)
-            , mux{local, remote, secure, datagram, secure_datagram}
+            , mux{[this](auto fn) { pasio::asio_policy::post(io, std::move(fn)); }, local, remote, secure, datagram, secure_datagram}
     {
         mux.on_dialed(
                 [this](std::unique_ptr<pio::polymorphic_byte_channel> ch, const pio::endpoint &ep)

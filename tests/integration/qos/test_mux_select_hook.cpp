@@ -150,7 +150,7 @@ TEST_CASE("mux_select_hook: the DEFAULT hook routes the dial to the FIRST candid
         // The members are borrowed by reference and MUST outlive the mux (non-movable).
         dummy_member<0> first;
         dummy_member<1> second;
-        mux_t mux{first, second};
+        mux_t mux{[](auto) {}, first, second};
 
         mux.dial({"tcp", "host:1"});
 
@@ -176,7 +176,7 @@ TEST_CASE("mux_select_hook: an INJECTED hook routes the dial to the SECOND candi
         // hardcoded first-candidate choice. This is the behavioral substitutability the
         // multi-candidate selection seam requires.
         pio::selection_hook pick_last = [](const pio::endpoint &, std::span<const pio::mux_candidate> candidates) -> std::size_t { return candidates.back().index; };
-        mux_t mux{first, second, {}, std::move(pick_last)};
+        mux_t mux{[](auto) {}, first, second, {}, std::move(pick_last)};
 
         mux.dial({"tcp", "host:1"});
 
@@ -194,7 +194,7 @@ TEST_CASE("mux_select_hook: the injected hook also governs listen", "[integratio
     dummy_member<0> first;
     dummy_member<1> second;
     pio::selection_hook pick_last = [](const pio::endpoint &, std::span<const pio::mux_candidate> candidates) -> std::size_t { return candidates.back().index; };
-    mux_t mux{first, second, {}, std::move(pick_last)};
+    mux_t mux{[](auto) {}, first, second, {}, std::move(pick_last)};
 
     mux.listen({"tcp", "host:1"});
 

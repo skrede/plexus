@@ -136,7 +136,7 @@ TEST_CASE("tls node accept config: the cap reaches a member of a multiplexer the
 {
     ::asio::io_context io;
     listening_side side{io};
-    composed_mux mux{side.transport};
+    composed_mux mux{[&io](auto fn) { tls_policy::post(io, std::move(fn)); }, side.transport};
     mux_node node{io, side.disc, side.id, mux, capped_at_two()};
     node.listen({"tls", "127.0.0.1:0"});
 

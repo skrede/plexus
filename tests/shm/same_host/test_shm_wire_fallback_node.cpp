@@ -83,7 +83,7 @@ std::string route_for_mode(const std::string &fqn, pcore::ring_geometry_mode mod
     member.set_topic_geometry(fqn, 4 * k_kib, pcore::same_host_geometry{2u, mode});
 
     plexus::testing::local_stream_member stream;
-    mux_t mux{member, stream, {}, plexus::shm::prefer_upgradeable_hook(member)};
+    mux_t mux{posted.post(), member, stream, {}, plexus::shm::prefer_upgradeable_hook(member)};
 
     std::string dialed_scheme;
     mux.on_dialed([&](std::unique_ptr<pcore::polymorphic_byte_channel> ch, const endpoint &) { dialed_scheme = ch->remote_endpoint().scheme; });

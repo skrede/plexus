@@ -25,7 +25,7 @@ basic_node<Profile, Transports...>::basic_node(executor_type executor, discovery
         , m_close_sequence(executor)
         // The leaves are borrowed, never consumed: resolve_hook captures them by reference and engine_leaf reads
         // them again, so the mux constructor must not move from them.
-        , m_glue(transports..., io::transport_selector{}, detail::resolve_hook(transports...))
+        , m_glue([this](auto fn) { policy_type::post(m_executor, std::move(fn)); }, transports..., io::transport_selector{}, detail::resolve_hook(transports...))
         , m_same_host(detail::engine_leaf(m_glue, transports...))
         , m_peer_watch(*this, m_discovery)
         , m_dispatch(m_subscriptions)

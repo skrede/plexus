@@ -65,7 +65,7 @@ TEST_CASE("a serial:// dial resolves a mux candidate instead of no-opping", "[in
     pasio::serial_transport serial{io};
     pasio::asio_transport remote{io};
 
-    pio::multiplexing_transport<pasio::serial_transport, pasio::asio_transport> mux{serial, remote};
+    pio::multiplexing_transport<pasio::serial_transport, pasio::asio_transport> mux{[&io](auto fn) { pasio::asio_policy::post(io, std::move(fn)); }, serial, remote};
 
     bool dial_failed = false;
     mux.on_dial_failed([&](const pio::endpoint &, pio::io_error) { dial_failed = true; });

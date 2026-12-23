@@ -200,7 +200,7 @@ TEST_CASE("multiplexing_transport: a closed mux leaves the sinks a later owner i
 {
     recording_member first;
     recording_member second;
-    auto mux = std::make_unique<plexus::io::multiplexing_transport<recording_member, recording_member>>(first, second);
+    auto mux = std::make_unique<plexus::io::multiplexing_transport<recording_member, recording_member>>([](auto) {}, first, second);
     mux->close();
     first.on_error([](plexus::io::io_error) {});
     mux.reset();

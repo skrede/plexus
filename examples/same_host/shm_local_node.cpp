@@ -33,7 +33,7 @@
 // THE PRE-BUILT-MUX ALTERNATIVE (plexus/asio/shm/local_shm_mux.h). local_shm_mux is the
 // lean, crypto-free alias for this three-member shape, handed to the node as a single leaf:
 //
-//   auto mux = plexus::asio::shm::make_local_shm_mux(shm, local, remote);
+//   auto mux = plexus::asio::shm::make_local_shm_mux(plexus::asio::shm::make_post(io), shm, local, remote);
 //   plexus::node<plexus::asio::asio_policy, local_shm_mux> node{io, disc, id, mux, opts};
 //
 // transport_set, the leaf pack, and local_shm_mux all include no tls/dtls/udp/openssl, so they

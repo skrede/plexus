@@ -12,6 +12,8 @@
 
 #include "plexus/muxify.h"
 
+#include <utility>
+
 namespace plexus::asio::shm {
 
 // The crypto-free counterpart to all_backends_mux_shm (shm + AF_UNIX + plain TCP): it pulls in no
@@ -21,9 +23,9 @@ using local_shm_mux = io::multiplexing_transport<shm_member, unix_transport, asi
 
 // Injects the same-host preference hook (prefer shm, fall back to AF_UNIX on a failed ring
 // acquire). The members are BORROWED and MUST outlive the returned object.
-inline local_shm_mux make_local_shm_mux(shm_member &shm, unix_transport &local, asio_transport &remote, io::transport_selector selector = {})
+inline local_shm_mux make_local_shm_mux(io::post_fn post, shm_member &shm, unix_transport &local, asio_transport &remote, io::transport_selector selector = {})
 {
-    return local_shm_mux{shm, local, remote, selector, ::plexus::shm::prefer_upgradeable_hook(shm)};
+    return local_shm_mux{std::move(post), shm, local, remote, selector, ::plexus::shm::prefer_upgradeable_hook(shm)};
 }
 
 }

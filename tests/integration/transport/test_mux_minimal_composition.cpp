@@ -42,7 +42,7 @@ TEST_CASE("mux_minimal: a unix+tcp multiplexer composes, constructs, and routes 
     pasio::unix_transport local{io};
     pasio::asio_transport remote{io};
 
-    minimal_mux mux{local, remote};
+    minimal_mux mux{[&io](auto fn) { pasio::asio_policy::post(io, std::move(fn)); }, local, remote};
 
     // Construction wired both members' completion callbacks. A listen/dial routes by
     // scheme over just these two members — exercising the route_of path on the minimal

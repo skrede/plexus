@@ -78,7 +78,7 @@ struct mux_face
             , secure(io, tls_cred)
             , datagram(io)
             , secure_datagram(io, dtls_cred)
-            , mux{local, remote, secure, datagram, secure_datagram}
+            , mux{[this](auto fn) { pasio::asio_policy::post(io, std::move(fn)); }, local, remote, secure, datagram, secure_datagram}
     {
     }
 };
