@@ -27,6 +27,7 @@
 
 #include "plexus/io/congestion.h"
 #include "plexus/io/reliability.h"
+#include "plexus/io/bound_endpoint.h"
 #include "plexus/io/upgrade_channel.h"
 
 #include "plexus/testing/inspect.h"
@@ -34,10 +35,7 @@
 #include <asio/post.hpp>
 #include <asio/io_context.hpp>
 
-#include <netinet/in.h>
-
 #include <sys/prctl.h>
-#include <sys/socket.h>
 
 #include <span>
 #include <chrono>
@@ -47,7 +45,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
-#include <filesystem>
 #include <string_view>
 
 namespace {
@@ -89,30 +86,14 @@ void report_fallbacks(const Node &node, node_slot &slot)
         slot.fallbacks[reason].store(static_cast<std::uint32_t>(counts[reason]), std::memory_order_release);
 }
 
-// A node surfaces no listen failure, so the child looks for its own listening socket on the port.
-bool listens_on(std::uint16_t port)
-{
-    for(const std::filesystem::directory_entry &entry : std::filesystem::directory_iterator("/proc/self/fd"))
-    {
-        const std::optional<std::uint32_t> fd = to_u32(entry.path().filename().string());
-        std::int32_t accepting                = 0;
-        ::socklen_t accepting_len             = sizeof accepting;
-        ::sockaddr_in addr{};
-        ::socklen_t addr_len = sizeof addr;
-        if(fd && ::getsockopt(static_cast<std::int32_t>(*fd), SOL_SOCKET, SO_ACCEPTCONN, &accepting, &accepting_len) == 0 && accepting != 0 &&
-           ::getsockname(static_cast<std::int32_t>(*fd), reinterpret_cast<::sockaddr *>(&addr), &addr_len) == 0 && addr.sin_family == AF_INET && ntohs(addr.sin_port) == port)
-            return true;
-    }
-    return false;
-}
-
 template<typename Node>
-void serve_node(::asio::io_context &io, Node &node, const node_args &args, node_slot &slot)
+void serve_node(::asio::io_context &io, Node &node, plexus::discovery::static_discovery &disc, const node_args &args, topology_block &block)
 {
-    const std::uint16_t port = args.ports[args.index];
-    node.listen({"tcp", "127.0.0.1:" + std::to_string(port)});
-    if(!listens_on(port))
+    node_slot &slot                       = block.nodes[args.index];
+    const plexus::io::listen_result bound = node.listen({"tcp", "127.0.0.1:0"});
+    if(!bound)
         return slot.listen_failed.store(1, std::memory_order_release);
+    slot.bound_port.store(bound->port, std::memory_order_release);
 
     const std::optional<plexus::io::same_host_geometry> geometry = ring_geometry_for(args);
     std::optional<plexus::publisher<>> pub;
@@ -123,9 +104,17 @@ void serve_node(::asio::io_context &io, Node &node, const node_args &args, node_
     if(args.role != role_name(node_role::pub))
         sub.emplace(node, args.fqn, subscriber_qos_for(args.hint), [&driver](std::span<const std::byte> bytes) { driver.receive(bytes); });
 
+    peer_cards cards{disc, block, args};
+    const auto connected = [&node](std::uint32_t peer) { return proven_connected(node, harness_id(peer)); };
+    cards.announce(connected);
+    // Until both sides of a crossed pair have dialed, a handshake one of them completed would leave the other nothing to
+    // dial, so no io runs before that.
+    if(!cards.wait_dialed_back(10s))
+        return;
     slot.ready.store(1, std::memory_order_release);
     while(driver.serve())
     {
+        cards.announce(connected);
         io.restart();
         io.run_for(1ms);
         update_connected(node, args, slot);
@@ -133,22 +122,22 @@ void serve_node(::asio::io_context &io, Node &node, const node_args &args, node_
     }
 }
 
-void run_same_host(const node_args &args, node_slot &slot)
+void run_same_host(const node_args &args, topology_block &block)
 {
     ::asio::io_context io;
-    plexus::discovery::static_discovery disc{peer_cards(args)};
+    plexus::discovery::static_discovery disc{{}};
     plexus::asio::same_host_transports transports{io};
     auto node = transports.make_node(disc, harness_id(args.index), dial_opts());
-    serve_node(io, node, args, slot);
+    serve_node(io, node, disc, args, block);
 }
 
 // The production leaves with a test shared-memory member; the fingerprint is the real one, so the node attempts the
 // same-host upgrade exactly as the production composition does.
 template<typename Member, typename Bind>
-void run_test_member(const node_args &args, node_slot &slot, Bind bind)
+void run_test_member(const node_args &args, topology_block &block, Bind bind)
 {
     ::asio::io_context io;
-    plexus::discovery::static_discovery disc{peer_cards(args)};
+    plexus::discovery::static_discovery disc{{}};
     plexus::native::shm_region_broker broker;
     Member shm{broker, [&io](plexus::detail::move_only_function<void()> fn) { ::asio::post(io, std::move(fn)); }, plexus::io::reliability::reliable, plexus::io::congestion::block,
                bind(io)};
@@ -157,17 +146,17 @@ void run_test_member(const node_args &args, node_slot &slot, Bind bind)
     plexus::node_options opts        = dial_opts();
     opts.handshake.local_fingerprint = plexus::native::read_machine_fingerprint();
     plexus::node<plexus::asio::asio_policy, Member, plexus::asio::unix_transport, plexus::asio::asio_transport> node{io, disc, harness_id(args.index), shm, local, remote, opts};
-    serve_node(io, node, args, slot);
+    serve_node(io, node, disc, args, block);
 }
 
-void run_node(const node_args &args, node_slot &slot)
+void run_node(const node_args &args, topology_block &block)
 {
     if(args.composition == composition_name(node_composition::arm_denied))
-        return run_test_member<denied_member>(args, slot, [](::asio::io_context &) { return denied_member::registry_type::default_notifier_binder(); });
+        return run_test_member<denied_member>(args, block, [](::asio::io_context &) { return denied_member::registry_type::default_notifier_binder(); });
     if(args.composition == composition_name(node_composition::runtime_lost))
-        return run_test_member<lost_member>(args, slot, [](::asio::io_context &io) -> lost_member::notifier_binder
+        return run_test_member<lost_member>(args, block, [](::asio::io_context &io) -> lost_member::notifier_binder
                                             { return [&io](std::optional<lost_notifier> &n, plexus::shm::control_header_t &h, std::string_view name) { n.emplace(io, h, name); }; });
-    run_same_host(args, slot);
+    run_same_host(args, block);
 }
 
 // The parent-death signal keeps a child from outliving a parent that was killed before it could reap it.
@@ -181,9 +170,8 @@ bool node_child(const std::vector<std::string> &argv)
     if(!block)
         return false;
 
-    node_slot &slot = block->get().nodes[args->index];
-    run_node(*args, slot);
-    slot.exit_code.store(0, std::memory_order_release);
+    run_node(*args, block->get());
+    block->get().nodes[args->index].exit_code.store(0, std::memory_order_release);
     return true;
 }
 
