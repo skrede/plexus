@@ -18,12 +18,14 @@
 #include "plexus/io/reconnect_options.h"
 #include "plexus/io/same_host_geometry.h"
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <string>
 #include <vector>
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 #include <optional>
 
 namespace shm_harness {
@@ -56,8 +58,6 @@ inline plexus::discovery::service_info peer_card(std::uint32_t peer, std::uint16
     return {"shm_harness." + std::to_string(peer), plexus::io::endpoint{"", "127.0.0.1"}, card};
 }
 
-// A card is repeated until its peer is connected, as network discovery repeats its announcements: a slot that still holds
-// an old session or a dial in flight ignores a card that moves its peer to another port.
 class peer_cards
 {
 public:
@@ -65,24 +65,19 @@ public:
             : m_args(args)
             , m_block(block)
             , m_disc(disc)
-            , m_next(std::chrono::steady_clock::now())
+            , m_ports()
     {
     }
 
-    template<typename Connected>
-    void announce(Connected connected)
+    void announce()
     {
-        const auto now = std::chrono::steady_clock::now();
-        if(now < m_next)
-            return;
         for(std::uint32_t peer = 0; peer < m_args.count; ++peer)
         {
             const std::uint32_t port = bound_port(peer);
-            if(!dials(m_args, peer) || port == 0 || connected(peer))
+            if(!dials(m_args, peer) || std::exchange(m_ports[peer], port) == port || port == 0)
                 continue;
             m_disc.advertise(peer_card(peer, static_cast<std::uint16_t>(port)));
             m_block.nodes[peer].dialed_by.fetch_or(1u << m_args.index, std::memory_order_acq_rel);
-            m_next = now + std::chrono::milliseconds(20);
         }
     }
 
@@ -95,7 +90,7 @@ private:
     const node_args &m_args;
     topology_block &m_block;
     plexus::discovery::static_discovery &m_disc;
-    std::chrono::steady_clock::time_point m_next;
+    std::array<std::uint32_t, k_max_nodes> m_ports;
 
     std::uint32_t bound_port(std::uint32_t peer) const
     {

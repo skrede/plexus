@@ -105,8 +105,7 @@ void serve_node(::asio::io_context &io, Node &node, plexus::discovery::static_di
         sub.emplace(node, args.fqn, subscriber_qos_for(args.hint), [&driver](std::span<const std::byte> bytes) { driver.receive(bytes); });
 
     peer_cards cards{disc, block, args};
-    const auto connected = [&node](std::uint32_t peer) { return proven_connected(node, harness_id(peer)); };
-    cards.announce(connected);
+    cards.announce();
     // Until both sides of a crossed pair have dialed, a handshake one of them completed would leave the other nothing to
     // dial, so no io runs before that.
     if(!cards.wait_dialed_back(10s))
@@ -114,7 +113,7 @@ void serve_node(::asio::io_context &io, Node &node, plexus::discovery::static_di
     slot.ready.store(1, std::memory_order_release);
     while(driver.serve())
     {
-        cards.announce(connected);
+        cards.announce();
         io.restart();
         io.run_for(1ms);
         update_connected(node, args, slot);
