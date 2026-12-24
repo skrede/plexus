@@ -53,7 +53,7 @@ struct deadline_rig
 
 }
 
-TEST_CASE("dial_deadline_stale an expiry queued before its dial resolved leaves a later dial on the same channel to its own deadline", "[asio][accept_deadline]")
+TEST_CASE("accept_deadline_stale an expiry queued before its accept resolved leaves a later accept on the same channel to its own deadline", "[asio][accept_deadline]")
 {
     deadline_rig r;
     r.deadline.arm(&r.slot, 1ms, [&r] { ++r.first; });
@@ -69,7 +69,7 @@ TEST_CASE("dial_deadline_stale an expiry queued before its dial resolved leaves 
     CHECK(r.second == 1);
 }
 
-TEST_CASE("dial_deadline_stale a lone deadline expires once", "[asio][accept_deadline]")
+TEST_CASE("accept_deadline_stale a lone deadline expires once", "[asio][accept_deadline]")
 {
     deadline_rig r;
     r.deadline.arm(&r.slot, 1ms, [&r] { ++r.first; });
@@ -79,7 +79,7 @@ TEST_CASE("dial_deadline_stale a lone deadline expires once", "[asio][accept_dea
     CHECK(r.second == 0);
 }
 
-TEST_CASE("dial_deadline_stale an expiry queued when its deadline is destroyed never reaches the destroyed deadline", "[asio][accept_deadline]")
+TEST_CASE("accept_deadline_stale an expiry queued when its deadline is destroyed never reaches the destroyed deadline", "[asio][accept_deadline]")
 {
     deadline_rig r;
     auto doomed = std::make_unique<plexus::asio::detail::accept_deadline<accept_slot>>(r.io);
