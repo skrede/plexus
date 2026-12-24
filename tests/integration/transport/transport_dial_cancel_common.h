@@ -39,7 +39,6 @@ struct outcome
 };
 
 #if defined(__APPLE__)
-// XNU answers a connect over a full accept queue with a SYN cookie, so no loopback listener holds one pending there.
 // RFC 5737 reserves TEST-NET-1 for documentation, so networks drop a SYN to it and the connect stays pending, unless the
 // host has no route for it.
 struct unrouted_peer
