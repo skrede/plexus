@@ -1,5 +1,5 @@
-#ifndef HPP_GUARD_PLEXUS_ASIO_DETAIL_DIAL_DEADLINE_H
-#define HPP_GUARD_PLEXUS_ASIO_DETAIL_DIAL_DEADLINE_H
+#ifndef HPP_GUARD_PLEXUS_ASIO_DETAIL_ACCEPT_DEADLINE_H
+#define HPP_GUARD_PLEXUS_ASIO_DETAIL_ACCEPT_DEADLINE_H
 
 #include "plexus/io/detail/pending_ops.h"
 
@@ -20,7 +20,7 @@ namespace plexus::asio::detail {
 // asio cannot recall an expiry already queued with success, so every wait holds the table and the destructor empties
 // it: a completion that outlives its deadline finds no entry and never runs on_expire, whose captures name the owner.
 template<typename Channel>
-class dial_deadline
+class accept_deadline
 {
     struct armed_timer
     {
@@ -49,20 +49,20 @@ class dial_deadline
     };
 
 public:
-    explicit dial_deadline(::asio::io_context &io)
+    explicit accept_deadline(::asio::io_context &io)
             : m_io(io)
             , m_table(std::make_shared<table>())
     {
     }
 
-    ~dial_deadline()
+    ~accept_deadline()
     {
         m_table->ops.on_settled(nullptr);
         cancel_all();
     }
 
-    dial_deadline(const dial_deadline &)            = delete;
-    dial_deadline &operator=(const dial_deadline &) = delete;
+    accept_deadline(const accept_deadline &)            = delete;
+    accept_deadline &operator=(const accept_deadline &) = delete;
 
     void arm(Channel *raw, std::chrono::nanoseconds timeout, plexus::detail::move_only_function<void()> on_expire)
     {
@@ -102,8 +102,8 @@ private:
     ::asio::io_context &m_io;
     std::shared_ptr<table> m_table;
 
-    // An expiry already queued when its dial resolved still completes without error, and the address may by then key a
-    // later dial, so only the latest arm of an entry expires it.
+    // An expiry already queued when its accept resolved still completes without error, and the address may by then key a
+    // later accept, so only the latest arm of an entry expires it.
     static void expire(table &t, Channel *raw, std::uint64_t generation, plexus::detail::move_only_function<void()> &on_expire)
     {
         auto it = t.timers.find(raw);

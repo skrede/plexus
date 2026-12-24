@@ -3,7 +3,7 @@
 
 #include "plexus/tls/tls_channel.h"
 
-#include "plexus/asio/detail/dial_deadline.h"
+#include "plexus/asio/detail/accept_deadline.h"
 
 #include "plexus/io/accept_config.h"
 #include "plexus/io/pending_dial_registry.h"
@@ -93,7 +93,7 @@ private:
     io::accept_config m_config;
     std::list<tls_channel *> m_arrival;
     io::pending_dial_registry<tls_channel> m_accepting;
-    plexus::asio::detail::dial_deadline<tls_channel> m_deadline;
+    plexus::asio::detail::accept_deadline<tls_channel> m_deadline;
     std::unordered_map<tls_channel *, std::list<tls_channel *>::iterator> m_position;
 
     void forget(tls_channel *raw)

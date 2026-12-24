@@ -19,9 +19,9 @@ plexus_add_catch_test(test_stream_read_buffer
     SOURCES test_stream_read_buffer.cpp
     LINKS plexus::asio)
 
-plexus_add_catch_test(test_dial_deadline_stale
+plexus_add_catch_test(test_accept_deadline_stale
     PREFIX "asio."
-    SOURCES test_dial_deadline_stale.cpp
+    SOURCES test_accept_deadline_stale.cpp
     LINKS plexus::asio)
 
 plexus_add_catch_test(test_accept_backoff_stale

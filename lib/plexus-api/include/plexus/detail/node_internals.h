@@ -15,7 +15,6 @@
 #include "plexus/io/observation_events.h"
 
 #include <span>
-#include <chrono>
 #include <string>
 #include <cstddef>
 #include <cstdint>
@@ -46,15 +45,6 @@ struct subscription
 };
 
 // A member of a multiplexing transport the caller composed itself is reached through for_each_member.
-template<typename Transport>
-void apply_dial_timeout(Transport &t, std::chrono::nanoseconds timeout)
-{
-    if constexpr(requires { t.set_dial_timeout(timeout); })
-        t.set_dial_timeout(timeout);
-    else if constexpr(requires { t.for_each_member([](auto &) {}); })
-        t.for_each_member([timeout](auto &m) { apply_dial_timeout(m, timeout); });
-}
-
 template<typename Transport>
 void apply_accept_config(Transport &t, const io::accept_config &cfg)
 {

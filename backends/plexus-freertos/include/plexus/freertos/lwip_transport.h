@@ -27,7 +27,6 @@
 #include "plexus/detail/expected.h"
 
 #include <array>
-#include <chrono>
 #include <memory>
 #include <cstddef>
 #include <utility>
@@ -97,14 +96,8 @@ public:
     {
     }
 
-    // Applies to later dials; zero leaves a dial to lwIP's SYN retransmission limit.
-    void set_dial_timeout(std::chrono::nanoseconds timeout) noexcept
-    {
-        m_dialer.set_timeout(timeout);
-    }
-
-    // A dial while the view set is full is refused off the call without opening a socket. Otherwise the dial completes
-    // from poll(), or fails there with timed_out once its dial timeout elapses.
+    // A dial while the view set is full is refused off the call without opening a socket. Otherwise the dial completes or
+    // fails from poll(), at the latest when lwIP gives up its SYN retransmissions.
     void dial(const plexus::io::endpoint &ep)
     {
         if(m_views.full())

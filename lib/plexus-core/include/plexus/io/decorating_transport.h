@@ -9,7 +9,6 @@
 
 #include "plexus/detail/compat.h"
 
-#include <chrono>
 #include <memory>
 #include <cstdint>
 #include <utility>
@@ -147,12 +146,6 @@ public:
     void set_accept_config(const accept_config &cfg)
     {
         m_inner.set_accept_config(cfg);
-    }
-
-    void set_dial_timeout(std::chrono::nanoseconds timeout) noexcept
-        requires requires(InnerTransport &t, std::chrono::nanoseconds d) { t.set_dial_timeout(d); }
-    {
-        m_inner.set_dial_timeout(timeout);
     }
 
     std::uint16_t port() const

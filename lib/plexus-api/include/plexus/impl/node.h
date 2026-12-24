@@ -38,7 +38,6 @@ basic_node<Profile, Transports...>::basic_node(executor_type executor, discovery
         , m_discovery(m_engine, disc, m_subscriptions, m_id, m_service_name, m_logger)
         , m_seams(executor, m_engine, m_id, m_subscriptions, m_presence, m_self_delivery, m_same_host, m_discovery, opts.max_message_bytes)
 {
-    (detail::apply_dial_timeout(transports, opts.dial_timeout), ...);
     (detail::apply_accept_config(transports, io::accept_config{opts.handshake_timeout, opts.pending_accept_cap}), ...);
     m_dispatch.install(m_engine, m_logger);
     m_engine.observation().fanout().add(m_peer_watch);

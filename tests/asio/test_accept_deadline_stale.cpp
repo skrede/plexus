@@ -1,4 +1,4 @@
-#include "plexus/asio/detail/dial_deadline.h"
+#include "plexus/asio/detail/accept_deadline.h"
 
 #include <asio/io_context.hpp>
 #include <asio/steady_timer.hpp>
@@ -15,7 +15,7 @@ using namespace std::chrono_literals;
 
 namespace {
 
-struct dial_slot
+struct accept_slot
 {
 };
 
@@ -44,16 +44,16 @@ struct deadline_rig
     }
 
     ::asio::io_context io;
-    plexus::asio::detail::dial_deadline<dial_slot> deadline;
+    plexus::asio::detail::accept_deadline<accept_slot> deadline;
     ::asio::steady_timer front;
-    dial_slot slot;
+    accept_slot slot;
     std::int32_t first;
     std::int32_t second;
 };
 
 }
 
-TEST_CASE("dial_deadline_stale an expiry queued before its dial resolved leaves a later dial on the same channel to its own deadline", "[asio][dial_deadline]")
+TEST_CASE("dial_deadline_stale an expiry queued before its dial resolved leaves a later dial on the same channel to its own deadline", "[asio][accept_deadline]")
 {
     deadline_rig r;
     r.deadline.arm(&r.slot, 1ms, [&r] { ++r.first; });
@@ -69,7 +69,7 @@ TEST_CASE("dial_deadline_stale an expiry queued before its dial resolved leaves 
     CHECK(r.second == 1);
 }
 
-TEST_CASE("dial_deadline_stale a lone deadline expires once", "[asio][dial_deadline]")
+TEST_CASE("dial_deadline_stale a lone deadline expires once", "[asio][accept_deadline]")
 {
     deadline_rig r;
     r.deadline.arm(&r.slot, 1ms, [&r] { ++r.first; });
@@ -79,10 +79,10 @@ TEST_CASE("dial_deadline_stale a lone deadline expires once", "[asio][dial_deadl
     CHECK(r.second == 0);
 }
 
-TEST_CASE("dial_deadline_stale an expiry queued when its deadline is destroyed never reaches the destroyed deadline", "[asio][dial_deadline]")
+TEST_CASE("dial_deadline_stale an expiry queued when its deadline is destroyed never reaches the destroyed deadline", "[asio][accept_deadline]")
 {
     deadline_rig r;
-    auto doomed = std::make_unique<plexus::asio::detail::dial_deadline<dial_slot>>(r.io);
+    auto doomed = std::make_unique<plexus::asio::detail::accept_deadline<accept_slot>>(r.io);
     doomed->arm(&r.slot, 1ms, [&r] { ++r.first; });
     r.run_front_first([&doomed] { doomed.reset(); });
 

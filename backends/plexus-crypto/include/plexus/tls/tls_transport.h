@@ -10,7 +10,6 @@
 #include "plexus/tls/detail/channel_mint.h"
 #include "plexus/tls/detail/tls_transport_accept.h"
 
-#include "plexus/asio/detail/dial_deadline.h"
 #include "plexus/asio/detail/asio_error_map.h"
 #include "plexus/asio/detail/asio_endpoint_parse.h"
 
@@ -36,7 +35,6 @@
 #include <asio/io_context.hpp>
 
 #include <array>
-#include <chrono>
 #include <memory>
 #include <cstddef>
 #include <cstdint>
@@ -70,8 +68,6 @@ public:
             , m_listener(io, cred, stream::with_message_limits(cfg, global_default, reassembly_budget), no_delay, congestion, egress, socket_options)
             , m_mint(io, cred, stream::with_message_limits(cfg, global_default, reassembly_budget), no_delay, congestion, egress, socket_options)
             , m_pending()
-            , m_dial_timeout(0)
-            , m_deadline(io)
             , m_counted_dial_failed_cb([this](const io::endpoint &ep, io::io_error e) { counted_dial_failed(ep, e); })
     {
         m_ops.on_settled([this] { this->notify_closed(); });
@@ -107,12 +103,6 @@ public:
         return m_listener.port();
     }
 
-    // Applies to later dials and covers the TCP connect and the client handshake; zero leaves a dial unbounded.
-    void set_dial_timeout(std::chrono::nanoseconds timeout) noexcept
-    {
-        m_dial_timeout = timeout;
-    }
-
     // Applies to later accepts; the timeout covers the server handshake.
     void set_accept_config(const io::accept_config &cfg) noexcept
     {
@@ -131,7 +121,6 @@ public:
         auto ch   = m_mint.dialing();
         auto *raw = ch.get();
         m_pending.insert(raw, std::move(ch), ep);
-        m_deadline.arm(raw, m_dial_timeout, [this, ep, raw] { detail::tls_fail_dial(*this, ep, raw, io::io_error::timed_out); });
         raw->begin_op();
         m_ops.begin();
         raw->socket().async_connect(target, [this, ep, raw](std::error_code ec) { detail::tls_finish_connect(*this, ep, raw, ec); });
@@ -139,22 +128,15 @@ public:
 
     void cancel_dial(const io::endpoint &ep)
     {
-        m_pending.cancel(ep, m_counted_dial_failed_cb,
-                         [this](tls_channel *raw)
-                         {
-                             m_deadline.disarm(raw);
-                             m_ops.begin();
-                         });
+        m_pending.cancel(ep, m_counted_dial_failed_cb, [this](tls_channel *) { m_ops.begin(); });
     }
 
     void close()
     {
-        m_deadline.cancel_all();
         for(std::size_t n = m_pending.pending_size(); n > 0; --n)
             m_ops.begin();
         m_pending.retire_all(m_counted_dial_failed_cb);
         m_listener.stop();
-        m_deadline.hold(m_ops);
         m_ops.close();
     }
 
@@ -173,8 +155,6 @@ private:
     tls_listener m_listener;
     detail::channel_mint m_mint;
     io::pending_dial_registry<tls_channel> m_pending;
-    std::chrono::nanoseconds m_dial_timeout;
-    plexus::asio::detail::dial_deadline<tls_channel> m_deadline;
     plexus::detail::move_only_function<void(const io::endpoint &, io::io_error)> m_counted_dial_failed_cb;
 
     // A posted refusal, or a retired dial the registry reports in its channel's close notification, ends its operation.

@@ -29,17 +29,15 @@ template<typename T>
 void tls_resolve_dial(T &t, const io::endpoint &ep, tls_channel *raw)
 {
     const io::endpoint dialed = ep;
-    t.m_deadline.disarm(raw);
     t.m_pending.deliver_or_retire(t.dialed_sink(), t.m_pending.resolve(raw), dialed);
 }
 
-// A handshake/verify failure or the dial's deadline: retire the dial in the registry, then report on_dial_failed. A
-// channel the deadline or close() already retired may still error, which is not a second failure. Copy ep before fail()
-// erases the entry.
+// A connect, handshake or verify failure: retire the dial in the registry, then report on_dial_failed. A channel
+// cancel_dial() or close() already retired may still error, which is not a second failure. Copy ep before fail() erases
+// the entry.
 template<typename T>
 void tls_fail_dial(T &t, const io::endpoint &ep, tls_channel *raw, io::io_error e)
 {
-    t.m_deadline.disarm(raw);
     if(!t.m_pending.is_pending(raw))
         return;
     const io::endpoint failed = ep;
@@ -64,8 +62,8 @@ void tls_run_handshake(T &t, tls_channel *raw, const io::endpoint &ep)
                                 });
 }
 
-// A dial close(), cancel_dial() or its deadline already retired is reported by that path, so its own completion stays
-// silent. The connect's count ends after the channel's, so a retired channel's notification queues ahead of on_closed.
+// A dial close() or cancel_dial() already retired is reported by that path, so its own completion stays silent. The
+// connect's count ends after the channel's, so a retired channel's notification queues ahead of on_closed.
 template<typename T>
 void tls_finish_connect(T &t, const io::endpoint &ep, tls_channel *raw, std::error_code ec)
 {

@@ -12,8 +12,8 @@
 
 #include "plexus/asio/udp_server.h"
 
-#include "plexus/asio/detail/dial_deadline.h"
 #include "plexus/asio/detail/asio_error_map.h"
+#include "plexus/asio/detail/accept_deadline.h"
 #include "plexus/asio/detail/asio_inbound_demux.h"
 #include "plexus/asio/detail/asio_udp_endpoint_parse.h"
 
@@ -201,7 +201,7 @@ private:
     plexus::asio::detail::basic_inbound_demux<dtls_channel> m_demux;
     dial_registry m_registry; // the half-open dial table + the accepted table
     std::chrono::nanoseconds m_handshake_timeout;
-    plexus::asio::detail::dial_deadline<dtls_channel> m_accept_deadline;
+    plexus::asio::detail::accept_deadline<dtls_channel> m_accept_deadline;
     plexus::detail::move_only_function<void(const io::endpoint &, io::io_error)> m_dial_failed_cb;
     plexus::detail::move_only_function<void(const io::detail::drop_event &)> m_on_drop_cb;
 
