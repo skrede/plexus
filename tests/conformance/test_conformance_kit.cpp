@@ -101,7 +101,7 @@ TEST_CASE("the kit reports a refused dial that settles twice", "[conformance]")
 
 TEST_CASE("the kit reports a cancel that leaves its dial pending", "[conformance]")
 {
-    require_only<model_flaw::ignores_cancel>("a canceled pending dial reports timed_out");
+    require_only<model_flaw::ignores_cancel>("a canceled pending dial reports operation_aborted");
 }
 
 TEST_CASE("the kit reports a transport that serves a scheme it does not serve", "[conformance]")

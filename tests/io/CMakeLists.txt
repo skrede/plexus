@@ -29,6 +29,7 @@ set(PLEXUS_IO_TESTS
     test_session_wait
     test_reconnect_wait
     test_reconnect_permanent
+    test_reconnect_dial_deadline
     test_executor_affinity
     test_driver_record
     test_session_gate_classify

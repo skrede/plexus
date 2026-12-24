@@ -146,10 +146,10 @@ inline std::vector<violation> check_accepted_once(const event_log &log)
 
 inline std::vector<violation> check_canceled_dial(const event_log &log, const io::endpoint &ep)
 {
-    const auto timed_out = [&ep](const conformance_event &e) { return e.kind == event_kind::dial_failed && e.endpoint == ep && e.error == io::io_error::timed_out; };
-    if(settlements(log, ep) == 1 && std::ranges::any_of(log.events(), timed_out))
+    const auto aborted = [&ep](const conformance_event &e) { return e.kind == event_kind::dial_failed && e.endpoint == ep && e.error == io::io_error::operation_aborted; };
+    if(settlements(log, ep) == 1 && std::ranges::any_of(log.events(), aborted))
         return {};
-    return {breach("a canceled pending dial reports timed_out", std::to_string(settlements(log, ep)) + " results, not one timed_out")};
+    return {breach("a canceled pending dial reports operation_aborted", std::to_string(settlements(log, ep)) + " results, not one operation_aborted")};
 }
 
 inline std::vector<violation> check_listen_succeeded(const io::listen_result &bound)

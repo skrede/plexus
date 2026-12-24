@@ -19,7 +19,7 @@ namespace plexus::io {
 // inside the channel's own member call, so no verb here destroys a channel; each hands it to the retiring table. At
 // close, retire_all reports each still-pending dial as operation_aborted inside that dial's own close notification,
 // after erasing it, so the dial's late completions have all run first and a transport must keep them silent. cancel
-// settles every pending dial to its endpoint the same way, as timed_out, since two slots can dial one endpoint at once.
+// settles every pending dial to its endpoint the same way, since two slots can dial one endpoint at once.
 template<typename Channel>
     requires io::byte_channel<Channel>
 class pending_dial_registry
@@ -89,7 +89,7 @@ public:
     {
         auto pending = std::exchange(m_pending, {});
         for(auto &entry : std::views::values(pending))
-            retire_reporting(std::move(entry), on_dial_failed, io::io_error::operation_aborted);
+            retire_reporting(std::move(entry), on_dial_failed);
         retire_accepted();
     }
 
@@ -104,7 +104,7 @@ public:
                 continue;
             auto node = m_pending.extract(entry);
             on_canceled(node.key());
-            retire_reporting(std::move(node.mapped()), on_dial_failed, io::io_error::timed_out);
+            retire_reporting(std::move(node.mapped()), on_dial_failed);
         }
     }
 
@@ -136,13 +136,13 @@ private:
     detail::retiring_table<Channel> m_retiring;
 
     template<typename Sink>
-    void retire_reporting(dial &&entry, Sink &on_dial_failed, io::io_error e)
+    void retire_reporting(dial &&entry, Sink &on_dial_failed)
     {
         m_retiring.retire(std::move(entry.channel),
-                          [&on_dial_failed, target = std::move(entry.target), e]
+                          [&on_dial_failed, target = std::move(entry.target)]
                           {
                               if(on_dial_failed)
-                                  on_dial_failed(target, e);
+                                  on_dial_failed(target, io::io_error::operation_aborted);
                           });
     }
 };

@@ -32,7 +32,7 @@ struct slot_state
     slot_state(Transport &transport, session_build_context<Policy> &build, const node_id &id, const endpoint &ep, const std::string &node_name)
             : record()
             , retired()
-            , driver(transport, build.executor, build.redial, ep, build.redial_seed)
+            , driver(transport, build.executor, build.redial, ep, build.redial_seed, build.dial_timeout)
             , posts()
             , parked()
             , session()

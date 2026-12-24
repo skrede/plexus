@@ -24,6 +24,8 @@ using post_fn = plexus::detail::move_only_function<void(plexus::detail::move_onl
 // on_accepted carries no endpoint (an inbound channel is not correlated to a dial).
 // A handler may close or destroy its transport, but must not touch the transport or its own captures afterwards: the
 // transport invokes the stored handler in place, so destroying the transport destroys the running handler.
+// cancel_dial and close() end each pending dial they reach by reporting it once as operation_aborted, never in place. No
+// other dial failure carries that error, so an owner that canceled a dial may ignore it.
 // on_closed is posted, never invoked in place: once when everything close() ended has completed, and once for each
 // handler installed after that.
 template<typename T, typename Channel>

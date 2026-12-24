@@ -70,7 +70,7 @@ struct identity_pair
 
 }
 
-TEST_CASE("dtls cancel_dial: a canceled dial to a silent peer reports timed_out once and leaves the association table", "[dtls][dial]")
+TEST_CASE("dtls cancel_dial: a canceled dial to a silent peer reports operation_aborted once and leaves the association table", "[dtls][dial]")
 {
     identity_pair ids;
     ::asio::io_context io;
@@ -86,7 +86,7 @@ TEST_CASE("dtls cancel_dial: a canceled dial to a silent peer reports timed_out 
     CHECK(client.transport.association_count() == 0);
     REQUIRE(plexus::testing::pump_until(io, [&] { return !client.failures.empty(); }, 5s));
     pdt::settle(io);
-    CHECK(client.failures == std::vector<failure>{{peer.endpoint(), pio::io_error::timed_out}});
+    CHECK(client.failures == std::vector<failure>{{peer.endpoint(), pio::io_error::operation_aborted}});
     CHECK(client.dialed.empty());
 }
 
@@ -106,7 +106,7 @@ TEST_CASE("dtls cancel_dial: canceling one of two dials that share a destination
     REQUIRE(plexus::testing::pump_until(io, [&] { return !client.failures.empty(); }, 5s));
     pdt::settle(io);
 
-    CHECK(client.failures == std::vector<failure>{{first, pio::io_error::timed_out}});
+    CHECK(client.failures == std::vector<failure>{{first, pio::io_error::operation_aborted}});
     CHECK(client.transport.association_count() == 1);
     client.transport.cancel_dial(second);
     CHECK(client.transport.association_count() == 0);
@@ -147,7 +147,7 @@ TEST_CASE("dtls cancel_dial: a redial made before the canceled channel is destro
     client.transport.dial(target);
 
     REQUIRE(plexus::testing::pump_until(io, [&] { return accepted != nullptr && client.dialed.size() == 1; }, 5s));
-    CHECK(client.failures == std::vector<failure>{{target, pio::io_error::timed_out}});
+    CHECK(client.failures == std::vector<failure>{{target, pio::io_error::operation_aborted}});
     CHECK(client.transport.association_count() == 1);
 }
 

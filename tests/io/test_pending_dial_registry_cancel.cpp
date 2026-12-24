@@ -8,9 +8,10 @@ using namespace pending_dial_registry_fixture;
 
 namespace {
 
-dial_failed_sink log_timeouts(event_log &log)
+dial_failed_sink log_aborts(event_log &log)
 {
-    return [&log](const plexus::io::endpoint &target, plexus::io::io_error e) { log.push_back((e == plexus::io::io_error::timed_out ? "timed_out " : "other ") + target.address); };
+    return [&log](const plexus::io::endpoint &target, plexus::io::io_error e)
+    { log.push_back((e == plexus::io::io_error::operation_aborted ? "aborted " : "other ") + target.address); };
 }
 
 }
@@ -19,7 +20,7 @@ TEST_CASE("pending_dial_registry cancel settles each pending dial to the endpoin
 {
     fifo_executor executor;
     event_log log;
-    dial_failed_sink sink = log_timeouts(log);
+    dial_failed_sink sink = log_aborts(log);
     registry reg;
     auto first       = make_channel(executor, log);
     auto second      = make_channel(executor, log);
@@ -47,14 +48,14 @@ TEST_CASE("pending_dial_registry cancel settles each pending dial to the endpoin
     executor.drain();
     REQUIRE(reg.retiring_size() == 0);
     REQUIRE(reg.pending_size() == 1);
-    REQUIRE(log == event_log{"canceled", "canceled", "closed", "destroyed", "timed_out 127.0.0.1:7", "closed", "destroyed", "timed_out 127.0.0.1:7"});
+    REQUIRE(log == event_log{"canceled", "canceled", "closed", "destroyed", "aborted 127.0.0.1:7", "closed", "destroyed", "aborted 127.0.0.1:7"});
 }
 
 TEST_CASE("pending_dial_registry cancel of an endpoint with no pending dial reports nothing and changes no size", "[io][pending_dial_registry]")
 {
     fifo_executor executor;
     event_log log;
-    dial_failed_sink sink = log_timeouts(log);
+    dial_failed_sink sink = log_aborts(log);
     registry reg;
     auto settled      = make_channel(executor, log);
     auto other        = make_channel(executor, log);
@@ -75,12 +76,12 @@ TEST_CASE("pending_dial_registry cancel of an endpoint with no pending dial repo
     REQUIRE(log.empty());
 }
 
-TEST_CASE("pending_dial_registry cancel reports a dial timed_out inside its own close notification after its late completion, and its later resolve and fail stay silent",
+TEST_CASE("pending_dial_registry cancel reports a dial aborted inside its own close notification after its late completion, and its later resolve and fail stay silent",
           "[io][pending_dial_registry]")
 {
     fifo_executor executor;
     event_log log;
-    dial_failed_sink sink = log_timeouts(log);
+    dial_failed_sink sink = log_aborts(log);
     registry reg;
     auto ch   = make_channel(executor, log);
     auto *raw = ch.get();
@@ -96,5 +97,5 @@ TEST_CASE("pending_dial_registry cancel reports a dial timed_out inside its own 
 
     executor.drain();
     REQUIRE(reg.retiring_size() == 0);
-    REQUIRE(log == event_log{"canceled", "operation", "closed", "destroyed", "timed_out 127.0.0.1:7"});
+    REQUIRE(log == event_log{"canceled", "operation", "closed", "destroyed", "aborted 127.0.0.1:7"});
 }

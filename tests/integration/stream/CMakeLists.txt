@@ -46,6 +46,12 @@ if(PLEXUS_ENABLE_ASIO_BACKEND)
         LINKS plexus::core plexus::wire plexus::asio plexus::inproc
         PROPERTIES RUN_SERIAL TRUE RESOURCE_LOCK tcp-loopback)
 
+    # A real-loopback leg with a fixed wall-clock pump deadline, so it runs alone and holds the loopback lock.
+    plexus_add_catch_test(test_dial_cancel_asio
+        SOURCES test_dial_cancel_asio.cpp
+        LINKS plexus::core plexus::wire plexus::asio plexus::inproc
+        PROPERTIES RUN_SERIAL TRUE RESOURCE_LOCK tcp-loopback)
+
     plexus_add_catch_test(test_reconnect_asio
         SOURCES test_reconnect_asio.cpp test_reconnect_asio_coldstart.cpp
         LINKS plexus::core plexus::wire plexus::asio plexus::inproc)

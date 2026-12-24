@@ -37,6 +37,10 @@ plexus_add_catch_test(test_engine_close_holds_transport
     SOURCES test_engine_close_holds_transport.cpp
     LINKS plexus::core plexus::wire plexus::inproc)
 
+plexus_add_catch_test(test_dial_cancel_inproc
+    SOURCES test_dial_cancel_inproc.cpp
+    LINKS plexus::core plexus::wire plexus::inproc)
+
 plexus_add_catch_test(test_shared_receive_route
     SOURCES test_shared_receive_route.cpp
     LINKS plexus::core plexus::wire plexus::inproc)

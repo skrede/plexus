@@ -2,6 +2,9 @@
 
 #include "plexus/asio/serial_transport.h"
 
+#include "plexus/io/endpoint.h"
+#include "plexus/io/io_error.h"
+
 #include "plexus/testing/pump.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -116,4 +119,24 @@ TEST_CASE("serial reclaim: a channel closed before its transport closes is destr
     accepted.clear();
     settle(io, k_quiet);
     CHECK(accepted.empty());
+}
+
+TEST_CASE("serial reclaim: a canceled dial reports one aborted failure and never opens its port", "[integration][serial]")
+{
+    pty_pair pty;
+    ::asio::io_context io;
+    pasio::serial_transport transport{io};
+    std::vector<plexus::io::io_error> failures;
+    std::vector<channel_ptr> dialed;
+    transport.on_dial_failed([&failures](const plexus::io::endpoint &, plexus::io::io_error e) { failures.push_back(e); });
+    transport.on_dialed([&dialed](channel_ptr ch, const plexus::io::endpoint &) { dialed.push_back(std::move(ch)); });
+
+    const plexus::io::endpoint ep = serial_endpoint(::ttyname(pty.slave));
+    transport.dial(ep);
+    transport.cancel_dial(ep);
+    CHECK(failures.empty());
+    settle(io, k_quiet);
+
+    CHECK(failures == std::vector{plexus::io::io_error::operation_aborted});
+    CHECK(dialed.empty());
 }

@@ -89,7 +89,7 @@ public:
     routing_engine(Transport &transport, executor_type executor, const handshake_fsm_config &fsm_cfg, std::chrono::nanoseconds handshake_timeout, const reconnect_options &redial,
                    std::uint64_t redial_seed, log::logger &logger, bool dial_eagerly = false, std::size_t global_default = io::global_default_max_message_bytes,
                    io::liveliness_options live = {}, io::route_options routes = {}, const io::report_options &report = {}, const io::forward_options &forward = {},
-                   const io::subscribe_retry_options &subscribe_retry = {});
+                   const io::subscribe_retry_options &subscribe_retry = {}, std::chrono::nanoseconds dial_timeout = {});
     ~routing_engine();
     // Detaches from the transport, closes its timers and pending calls, then every slot and the transport without arming
     // a redial. pending() settles once the last of them, and every observation posted meanwhile, has completed.

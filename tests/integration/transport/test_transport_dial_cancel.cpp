@@ -15,6 +15,7 @@
 #include <asio/io_context.hpp>
 
 #include <string>
+#include <vector>
 
 namespace pasio = plexus::asio;
 namespace pio   = plexus::io;
@@ -37,6 +38,25 @@ TEST_CASE("transport_dial_cancel: a TCP dial still connecting when its transport
     CHECK(seen.dialed.empty());
     REQUIRE(seen.failures.size() == 1);
     CHECK(seen.failures.front() == pio::io_error::operation_aborted);
+}
+
+TEST_CASE("transport_dial_cancel: a canceled TCP dial reports one aborted failure and is never dialed", "[integration][transport][dial_cancel]")
+{
+    ::asio::io_context io;
+    pending_peer peer{io};
+    outcome<pasio::asio_channel> seen;
+    pasio::asio_transport transport{io};
+    seen.record(transport);
+    const pio::endpoint ep{"tcp", peer.address()};
+
+    transport.dial(ep);
+    hold_pending(io, seen);
+    transport.cancel_dial(ep);
+    CHECK(seen.failures.empty());
+    drain(io);
+
+    CHECK(seen.dialed.empty());
+    CHECK(seen.failures == std::vector{pio::io_error::operation_aborted});
 }
 
 TEST_CASE("transport_dial_cancel: a UDP dial in its handshake when its transport closes reports one aborted failure and is never dialed", "[integration][transport][udp][dial_cancel]")

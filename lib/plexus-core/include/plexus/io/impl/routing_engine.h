@@ -14,13 +14,13 @@ template<typename Policy, typename Transport, typename Clock, typename PeerStora
 routing_engine<Policy, Transport, Clock, PeerStorage, TopicStorage, LivelinessStorage, GraphChangeLog, PeerReportEmitter, ForwardSplice>::routing_engine(
         Transport &transport, executor_type executor, const handshake_fsm_config &fsm_cfg, std::chrono::nanoseconds handshake_timeout, const reconnect_options &redial,
         std::uint64_t redial_seed, log::logger &logger, bool dial_eagerly, std::size_t global_default, io::liveliness_options live, io::route_options routes,
-        const io::report_options &report, const io::forward_options &forward, const io::subscribe_retry_options &subscribe_retry)
+        const io::report_options &report, const io::forward_options &forward, const io::subscribe_retry_options &subscribe_retry, std::chrono::nanoseconds dial_timeout)
         : m_ops()
         , m_observation(executor, m_ops, live)
         , m_messages(logger, global_default)
         , m_procedures(executor, handshake_timeout, logger)
         , m_sessions(transport, executor, fsm_cfg, handshake_timeout, m_messages, m_procedures, redial, redial_seed, logger, routes.usage == route_usage::never, subscribe_retry,
-                     m_observation)
+                     dial_timeout, m_observation)
         , m_awareness(*this, routes, report, forward, m_messages, m_sessions, m_observation, m_ops)
         , m_links(transport, m_sessions.registry(), m_awareness.routes(), m_sessions.sinks(), m_messages, dial_eagerly)
         , m_upgrade(executor, m_ops, m_messages, m_sessions.directory(), m_awareness.relay())

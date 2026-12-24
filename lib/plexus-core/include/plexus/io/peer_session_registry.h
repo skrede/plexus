@@ -86,6 +86,7 @@ public:
         auto it = detail::attributed_slot(m_slots, ep);
         if(it == m_slots.end())
             return m_table.retire_unclaimed(std::move(channel));
+        it->second->driver().note_dial_answered();
         it->second->rebuild(std::move(channel), false);
     }
 

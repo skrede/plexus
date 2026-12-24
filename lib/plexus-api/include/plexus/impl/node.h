@@ -34,7 +34,7 @@ basic_node<Profile, Transports...>::basic_node(executor_type executor, discovery
         , m_security(detail::checked_security<engine_channel, Transports...>(opts))
         , m_engine(m_same_host.leaf(), executor, detail::make_fsm_cfg(id, opts, m_security.gate()), opts.handshake_timeout, detail::checked_reconnect(opts),
                    detail::resolved_redial_seed(id, opts), m_logger, opts.dial_eagerly, opts.max_message_bytes, opts.liveliness, opts.routes, opts.report, io::forward_options{},
-                   opts.subscribe_retry)
+                   opts.subscribe_retry, opts.dial_timeout)
         , m_discovery(m_engine, disc, m_subscriptions, m_id, m_service_name, m_logger)
         , m_seams(executor, m_engine, m_id, m_subscriptions, m_presence, m_self_delivery, m_same_host, m_discovery, opts.max_message_bytes)
 {

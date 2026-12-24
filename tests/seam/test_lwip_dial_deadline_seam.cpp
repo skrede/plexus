@@ -64,7 +64,7 @@ const plexus::io::endpoint k_second{"tcp", "10.0.0.2:7000"};
 
 }
 
-TEST_CASE("lwip dial cancel: a canceled pending dial fails once with timed_out off the cancel call and closes its socket", "[seam][lwip_dial]")
+TEST_CASE("lwip dial cancel: a canceled pending dial fails once with operation_aborted off the cancel call and closes its socket", "[seam][lwip_dial]")
 {
     g_dial_script = plexus::test::dial_script{};
     dial_rig<scripted_dial_socket> rig;
@@ -80,7 +80,7 @@ TEST_CASE("lwip dial cancel: a canceled pending dial fails once with timed_out o
     rig.pump();
     REQUIRE(rig.failed.size() == 1);
     CHECK(rig.failed[0].first == k_first);
-    CHECK(rig.failed[0].second == plexus::io::io_error::timed_out);
+    CHECK(rig.failed[0].second == plexus::io::io_error::operation_aborted);
     CHECK(rig.dialed.empty());
     CHECK(g_dial_script.closes == 1);
 }
@@ -100,7 +100,7 @@ TEST_CASE("lwip dial cancel: a canceled dial frees the pending slot for the next
     rig.transport.cancel_dial(k_first);
     REQUIRE(rig.pump_until([&rig] { return rig.failed.size() == 2; }));
     CHECK(rig.failed[1].first == k_first);
-    CHECK(rig.failed[1].second == plexus::io::io_error::timed_out);
+    CHECK(rig.failed[1].second == plexus::io::io_error::operation_aborted);
 
     const std::uint32_t probes = g_dial_script.probes;
     rig.transport.dial(k_second);

@@ -49,7 +49,7 @@ struct node_options
     // The half-open accepts a listener holds before it drops the oldest for a newcomer; zero leaves them unbounded.
     std::uint32_t pending_accept_cap{100};
 
-    // Bounds a stream transport's whole dial; zero leaves it to the OS.
+    // Bounds a whole dial over any transport; zero leaves it to the transport.
     std::chrono::nanoseconds dial_timeout{std::chrono::seconds(5)};
 
     // A non-zero count re-sends a lost handshake request on the same channel that many times, each one handshake_timeout

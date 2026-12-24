@@ -13,6 +13,8 @@
 
 #include <asio/io_context.hpp>
 
+#include <vector>
+
 namespace ptls = plexus::tls;
 namespace pio  = plexus::io;
 
@@ -56,6 +58,26 @@ TEST_CASE("transport_dial_cancel: a TLS dial in its handshake when its transport
     CHECK(seen.dialed.empty());
     REQUIRE(seen.failures.size() == 1);
     CHECK(seen.failures.front() == pio::io_error::operation_aborted);
+}
+
+TEST_CASE("transport_dial_cancel: a TLS dial canceled in its handshake reports one aborted failure and is never dialed", "[integration][transport][tls][dial_cancel]")
+{
+    tls_retire_drain::mutual_credentials creds;
+    ::asio::io_context io;
+    silent_tcp_peer peer{io};
+    outcome<ptls::tls_channel> seen;
+    ptls::tls_transport transport{io, creds.client};
+    seen.record(transport);
+    const pio::endpoint ep{"tls", peer.address()};
+
+    transport.dial(ep);
+    REQUIRE(run_until(io, [&] { return peer.heard(); }));
+    transport.cancel_dial(ep);
+    CHECK(seen.failures.empty());
+    drain(io);
+
+    CHECK(seen.dialed.empty());
+    CHECK(seen.failures == std::vector{pio::io_error::operation_aborted});
 }
 
 TEST_CASE("transport_accept_cancel: a TLS accept completed but not yet handled when its transport closes is dropped", "[integration][transport][tls][accept_cancel]")

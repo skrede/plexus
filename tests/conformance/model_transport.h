@@ -122,7 +122,7 @@ public:
     void cancel_dial(const plexus::io::endpoint &ep)
     {
         if(Flaw != model_flaw::ignores_cancel && std::erase(m_held, ep) > 0)
-            post([this, ep] { report_dial_failed(ep, plexus::io::io_error::timed_out); });
+            post([this, ep] { report_dial_failed(ep, plexus::io::io_error::operation_aborted); });
     }
 
     void close()

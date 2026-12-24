@@ -98,13 +98,13 @@ public:
 
     void cancel_dial(const io::endpoint &ep)
     {
-        settle_pending([&ep](const pending_dial &d) { return d.target == ep; }, io::io_error::timed_out);
+        settle_pending([&ep](const pending_dial &d) { return d.target == ep; });
     }
 
     void close()
     {
         withdraw_listeners();
-        settle_pending([](const pending_dial &) { return true; }, io::io_error::operation_aborted);
+        settle_pending([](const pending_dial &) { return true; });
         m_ops.close();
     }
 
@@ -156,7 +156,7 @@ private:
     }
 
     template<typename Match>
-    void settle_pending(Match match, io::io_error e)
+    void settle_pending(Match match)
     {
         for(auto it = m_pending.begin(); it != m_pending.end();)
         {
@@ -165,7 +165,7 @@ private:
                 ++it;
                 continue;
             }
-            post_counted([this, ep = std::move(it->target), e] { this->report_dial_failed(ep, e); });
+            post_counted([this, ep = std::move(it->target)] { this->report_dial_failed(ep, io::io_error::operation_aborted); });
             it = m_pending.erase(it);
         }
     }

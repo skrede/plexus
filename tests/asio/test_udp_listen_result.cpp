@@ -137,7 +137,7 @@ TEST_CASE("udp listen and dial: a dial of an address that does not parse posts o
     CHECK(client.dial_failures == std::vector<pio::io_error>{pio::io_error::invalid_endpoint});
 }
 
-TEST_CASE("udp listen and dial: a canceled dial reports timed_out once, and its silent handshake reports nothing more", "[udp][listen]")
+TEST_CASE("udp listen and dial: a canceled dial reports operation_aborted once, and its silent handshake reports nothing more", "[udp][listen]")
 {
     ::asio::io_context io;
     silent_peer peer(io);
@@ -151,7 +151,7 @@ TEST_CASE("udp listen and dial: a canceled dial reports timed_out once, and its 
     REQUIRE(plexus::testing::pump_until(io, [&] { return !client.dial_failures.empty(); }, 5s));
     io.poll();
 
-    CHECK(client.dial_failures == std::vector<pio::io_error>{pio::io_error::timed_out});
+    CHECK(client.dial_failures == std::vector<pio::io_error>{pio::io_error::operation_aborted});
     CHECK(client.dialed.empty());
 }
 

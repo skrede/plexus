@@ -116,7 +116,7 @@ public:
             }
             pending canceled = take(i);
             canceled.socket.close();
-            refuse(canceled.ep, plexus::io::io_error::timed_out);
+            refuse(canceled.ep, plexus::io::io_error::operation_aborted);
         }
     }
 

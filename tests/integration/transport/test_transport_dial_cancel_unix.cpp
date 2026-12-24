@@ -15,6 +15,7 @@
 #include <asio/local/stream_protocol.hpp>
 
 #include <string>
+#include <vector>
 #include <filesystem>
 #include <system_error>
 
@@ -66,6 +67,25 @@ TEST_CASE("transport_dial_cancel: a unix dial whose connect completion is still 
     CHECK(seen.dialed.empty());
     REQUIRE(seen.failures.size() == 1);
     CHECK(seen.failures.front() == pio::io_error::operation_aborted);
+}
+
+TEST_CASE("transport_dial_cancel: a canceled unix dial reports one aborted failure and is never dialed", "[integration][transport][unix][dial_cancel]")
+{
+    socket_dir sock;
+    ::asio::io_context io;
+    local::acceptor peer{io, local::endpoint{sock.path}};
+    outcome<pasio::unix_channel> seen;
+    pasio::unix_transport transport{io};
+    seen.record(transport);
+    const pio::endpoint ep{"unix", sock.path};
+
+    transport.dial(ep);
+    transport.cancel_dial(ep);
+    CHECK(seen.failures.empty());
+    drain(io);
+
+    CHECK(seen.dialed.empty());
+    CHECK(seen.failures == std::vector{pio::io_error::operation_aborted});
 }
 
 TEST_CASE("transport_accept_cancel: a unix accept completed but not yet handled when its transport closes is dropped", "[integration][transport][unix][accept_cancel]")
