@@ -1,8 +1,6 @@
 #ifndef HPP_GUARD_PLEXUS_ASIO_DETAIL_ACCEPT_DEADLINE_H
 #define HPP_GUARD_PLEXUS_ASIO_DETAIL_ACCEPT_DEADLINE_H
 
-#include "plexus/io/detail/pending_ops.h"
-
 #include "plexus/detail/compat.h"
 
 #include <asio/io_context.hpp>
@@ -38,13 +36,11 @@ class accept_deadline
     {
         table()
                 : generation(0)
-                , ops()
                 , timers()
         {
         }
 
         std::uint64_t generation;
-        io::detail::pending_ops ops;
         std::unordered_map<Channel *, armed_timer> timers;
     };
 
@@ -57,7 +53,6 @@ public:
 
     ~accept_deadline()
     {
-        m_table->ops.on_settled(nullptr);
         cancel_all();
     }
 
@@ -71,11 +66,9 @@ public:
         auto &armed      = m_table->timers.try_emplace(raw, m_io).first->second;
         armed.generation = ++m_table->generation;
         armed.timer.expires_after(timeout);
-        m_table->ops.begin();
         armed.timer.async_wait(
                 [held = m_table, raw, generation = armed.generation, on_expire = std::move(on_expire)](std::error_code ec) mutable
                 {
-                    held->ops.end();
                     if(!ec)
                         expire(*held, raw, generation, on_expire);
                 });
@@ -89,13 +82,6 @@ public:
     void cancel_all()
     {
         m_table->timers.clear();
-    }
-
-    // The owner counts one operation until every wait armed so far has completed; a destroyed deadline ends nothing.
-    void hold(io::detail::pending_ops &owner)
-    {
-        io::detail::hold_until_settled(owner, m_table->ops);
-        m_table->ops.close();
     }
 
 private:

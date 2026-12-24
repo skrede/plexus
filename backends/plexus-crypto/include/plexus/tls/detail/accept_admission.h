@@ -42,11 +42,6 @@ public:
         m_config = cfg;
     }
 
-    const io::accept_config &config() const noexcept
-    {
-        return m_config;
-    }
-
     template<typename Expire>
     void admit(std::unique_ptr<tls_channel> ch, Expire on_expired)
     {
