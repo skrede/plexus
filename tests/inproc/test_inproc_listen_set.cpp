@@ -74,6 +74,20 @@ TEST_CASE("inproc listen: a transport that listens on two endpoints is dialable 
     REQUIRE(a.accepted.size() == 2);
 }
 
+TEST_CASE("inproc listen: the bound endpoint carries the port its name spells, and none for a name without one", "[inproc]")
+{
+    inproc_bus<> bus;
+    inproc_executor<> ex(bus);
+    probe a(ex, bus);
+    const plexus::io::listen_result named = a.transport.listen({"inproc", "host-a:5000"});
+    REQUIRE(named.has_value());
+    CHECK(named->port == 5000);
+    CHECK(named->local == endpoint{"inproc", "host-a:5000"});
+    const plexus::io::listen_result portless = a.transport.listen(k_one);
+    REQUIRE(portless.has_value());
+    CHECK(portless->port == 0);
+}
+
 TEST_CASE("inproc listen: a second listen on an endpoint another transport serves is refused with address_in_use", "[inproc]")
 {
     inproc_bus<> bus;

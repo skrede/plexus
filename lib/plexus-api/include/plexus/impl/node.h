@@ -68,6 +68,17 @@ basic_node<Profile, Transports...>::~basic_node()
 
 template<typename Profile, typename... Transports>
     requires detail::node_composition<Profile, Transports...>
+io::listen_result basic_node<Profile, Transports...>::listen(const io::endpoint &ep)
+{
+    affine("listen");
+    io::listen_result result = m_engine.links().listen(ep);
+    if(result)
+        m_discovery.note_listen(*result);
+    return result;
+}
+
+template<typename Profile, typename... Transports>
+    requires detail::node_composition<Profile, Transports...>
 void basic_node<Profile, Transports...>::affine(const char *member) const noexcept
 {
     detail::check_affinity<policy_type>(m_executor, member);

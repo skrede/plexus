@@ -43,16 +43,6 @@ inline std::optional<io::endpoint> first_port_endpoint(const std::vector<std::pa
     return std::nullopt;
 }
 
-// A missing or non-numeric port yields absence (fail-closed): an auto-assigned port is not
-// advertisable.
-inline std::optional<std::uint16_t> port_of(const std::string &address)
-{
-    const auto colon = address.rfind(':');
-    if(colon == std::string::npos)
-        return std::nullopt;
-    return discovery::detail::parse_port(std::string_view{address}.substr(colon + 1));
-}
-
 }
 
 #endif

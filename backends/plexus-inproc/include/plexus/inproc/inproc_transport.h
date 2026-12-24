@@ -16,6 +16,8 @@
 #include "plexus/io/detail/retiring_table.h"
 #include "plexus/io/detail/transport_sinks.h"
 
+#include "plexus/discovery/contact_card.h"
+
 #include "plexus/detail/compat.h"
 #include "plexus/detail/expected.h"
 
@@ -84,7 +86,7 @@ public:
         if(id == 0)
             return detail::unexpected(io::io_error::address_in_use);
         m_listen_ids.push_back(id);
-        return io::bound_endpoint{ep, 0, false};
+        return io::bound_endpoint{ep, port_in_name(ep.address), false};
     }
 
     void dial(const io::endpoint &ep)
@@ -123,6 +125,13 @@ private:
     std::vector<pending_dial> m_pending;
     std::vector<std::uint64_t> m_listen_ids;
     io::detail::retiring_table<inproc_channel<Clock>> m_retiring;
+
+    // The bus rendezvous is on the whole name, so a name spelled host:port is reachable only with its port advertised.
+    static std::uint16_t port_in_name(std::string_view name)
+    {
+        const auto colon = name.rfind(':');
+        return colon == std::string_view::npos ? std::uint16_t{0} : discovery::detail::parse_port(name.substr(colon + 1)).value_or(0);
+    }
 
     // The count ends before the work runs, because a sink the work reaches may destroy the transport.
     void post_counted(detail::move_only_function<void()> work)

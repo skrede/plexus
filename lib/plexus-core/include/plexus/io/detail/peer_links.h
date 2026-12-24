@@ -8,6 +8,7 @@
 #include "plexus/io/io_error.h"
 #include "plexus/io/node_name.h"
 #include "plexus/io/endpoint_id.h"
+#include "plexus/io/bound_endpoint.h"
 #include "plexus/io/message_forwarder.h"
 
 #include "plexus/wire/topic_declaration.h"
@@ -44,9 +45,9 @@ public:
     peer_links(const peer_links &)            = delete;
     peer_links &operator=(const peer_links &) = delete;
 
-    void listen(const endpoint &ep)
+    listen_result listen(const endpoint &ep)
     {
-        m_transport.listen(ep);
+        return m_transport.listen(ep);
     }
 
     void close_transport(pending_ops &owner)

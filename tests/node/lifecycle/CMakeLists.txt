@@ -31,6 +31,21 @@ if(PLEXUS_ENABLE_ASIO_BACKEND)
         SOURCES test_node_close_asio.cpp
         LINKS plexus::plexus plexus::asio plexus::inproc plexus::testing plexus::discovery)
 
+    plexus_add_catch_test(test_node_listen_result
+        SOURCES test_node_listen_result.cpp
+        LINKS plexus::plexus plexus::asio plexus::inproc plexus::discovery
+        INCLUDES ${PROJECT_SOURCE_DIR}/tests/node/discovery)
+
+    plexus_add_catch_test(test_node_listen_card
+        SOURCES test_node_listen_card.cpp
+        LINKS plexus::plexus plexus::asio plexus::inproc plexus::stream plexus::testing plexus::discovery
+        INCLUDES ${PROJECT_SOURCE_DIR}/tests/node/discovery ${PROJECT_SOURCE_DIR}/tests/integration/common)
+    if(PLEXUS_ENABLE_CRYPTO_BACKEND)
+        target_sources(test_node_listen_card PRIVATE $<TARGET_OBJECTS:plexus-crypto>)
+        target_link_libraries(test_node_listen_card PRIVATE plexus::crypto)
+        target_compile_definitions(test_node_listen_card PRIVATE PLEXUS_HAVE_CRYPTO)
+    endif()
+
     plexus_add_catch_test(test_post_from_thread
         SOURCES test_post_from_thread.cpp
         LINKS plexus::plexus plexus::asio plexus::inproc plexus::discovery)

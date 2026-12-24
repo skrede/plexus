@@ -8,6 +8,7 @@
 
 #include "plexus/io/endpoint.h"
 #include "plexus/io/locality.h"
+#include "plexus/io/bound_endpoint.h"
 #include "plexus/io/route_candidate.h"
 #include "plexus/io/reliability_requirement.h"
 
@@ -53,15 +54,15 @@ public:
         m_disc.stop();
     }
 
-    void note_listen(const io::endpoint &ep)
+    // A wildcard bind names no address a peer could dial, so only a concrete one sets the host.
+    void note_listen(const io::bound_endpoint &bound)
     {
-        if(const auto port = plexus::detail::port_of(ep.address))
-        {
-            if(m_host.empty())
-                m_host = plexus::detail::host_of(ep.address);
-            m_listens.push_back({ep.scheme, *port});
-            advertise_card();
-        }
+        if(bound.port == 0)
+            return;
+        if(m_host.empty() && !bound.wildcard)
+            m_host = plexus::detail::host_of(bound.local.address);
+        m_listens.push_back({bound.local.scheme, bound.port});
+        advertise_card();
     }
 
     // Direct awareness entries in the awareness table's order, then the keys of complete sessions that have no direct
@@ -102,7 +103,7 @@ private:
     subscription_table &m_subscriptions;
     std::vector<discovery::listening_transport> m_listens;
 
-    // The host is empty until the first listen. A real mDNS backend fills it from the resolved
+    // The host is empty until the first concrete listen. A real mDNS backend fills it from the resolved
     // record; over static_discovery the node supplies it.
     void advertise_card()
     {

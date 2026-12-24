@@ -17,6 +17,7 @@
 #include "plexus/io/observer.h"
 #include "plexus/io/null_logger.h"
 #include "plexus/io/endpoint_seam.h"
+#include "plexus/io/bound_endpoint.h"
 #include "plexus/io/routing_engine.h"
 #include "plexus/io/null_peer_report_emitter.h"
 
@@ -128,13 +129,7 @@ public:
         m_close_sequence.on_closed(std::move(cb));
     }
 
-    // An advertised listen needs an explicit port: a port-0 listen binds but advertises none (no bound-port accessor).
-    void listen(const io::endpoint &ep)
-    {
-        affine("listen");
-        m_engine.links().listen(ep);
-        m_discovery.note_listen(ep);
-    }
+    io::listen_result listen(const io::endpoint &ep);
 
     // A dialed endpoint is not advertised; the peer's id arrives in its handshake.
     void dial(const io::endpoint &ep)
