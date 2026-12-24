@@ -48,12 +48,17 @@ struct slot_state
         return driver.pending().closing() && !(session && session->status().is_complete());
     }
 
+    bool in_use()
+    {
+        return driver.dialing() || (session && !session->pending().closing());
+    }
+
     // A slot in service with nothing pending reaches its peer again only when a reach restarts it, so an accepted
     // session from that peer takes its key.
     bool idle()
     {
         auto &ops = driver.pending();
-        return !ops.closing() && !driver.dialing() && ops.count() == 0 && (!session || session->pending().closing());
+        return !ops.closing() && ops.count() == 0 && !in_use();
     }
 
     peer_context<Policy> record;

@@ -4,6 +4,7 @@
 #include "plexus/io/detail/slot_state.h"
 #include "plexus/io/detail/session_hooks.h"
 #include "plexus/io/detail/slot_identity.h"
+#include "plexus/io/detail/slot_relocation.h"
 
 #include "plexus/io/io_error.h"
 #include "plexus/io/peer_kind.h"
@@ -18,12 +19,14 @@ template<typename Policy, typename Transport, typename Clock>
 class slot_redial
 {
 public:
-    slot_redial(slot_state<Policy, Transport, Clock> &state, slot_identity<Policy, Transport, Clock> &identity, session_build_context<Policy> &build)
+    slot_redial(slot_state<Policy, Transport, Clock> &state, slot_identity<Policy, Transport, Clock> &identity, slot_relocation<Policy, Transport, Clock> &relocation,
+                session_build_context<Policy> &build)
             : m_dead(false)
             , m_dropped(false)
             , m_build(build)
             , m_state(state)
             , m_identity(identity)
+            , m_relocation(relocation)
     {
     }
 
@@ -45,27 +48,43 @@ public:
                 });
     }
 
-    // on_dead fires from the driver's own report_dead stack frame while it lives in the slot, so
-    // the slot is marked dead, never erased here — erasing would free the driver mid-callback.
-    // A session the surrender leaves live is torn down first, so its disconnected edge precedes the dead edge.
+    // The driver has given up on the old address, so a peer that has moved is dead only if its new one is refused.
     void wire_dead()
     {
         m_state.driver.on_dead(
                 [this]
                 {
-                    if(m_state.session && !m_state.session->pending().closing())
-                        m_state.session->tear_down();
-                    m_dead = true;
-                    fire_dead();
+                    if(!m_relocation.pending())
+                        return die();
+                    m_relocation.post_follow(
+                            [this]
+                            {
+                                if(!m_state.driver.redial_denied() && !m_state.driver.dialing())
+                                    die();
+                            });
                 });
     }
 
-    // Denying the redial a drop armed cancels the teardown that redial owned, so the dropped session ends here.
     void deny_redial()
     {
         m_state.driver.deny_redial();
-        if(m_dropped)
-            tear_down_denied();
+        end_dropped();
+    }
+
+    // Only a redial tears a dropped session down, so one whose redial is denied, or gives way to a new address, ends here.
+    void end_dropped()
+    {
+        const bool abandoned = m_state.driver.redial_denied() || m_relocation.pending();
+        if(m_dropped && abandoned && m_state.session && !m_state.session->pending().closing())
+            m_state.session->tear_down();
+    }
+
+    // The driver times a dial out by canceling it, which the transport reports here, so a moved peer is followed then too.
+    void note_dial_failed(io_error e)
+    {
+        m_state.driver.notify_dial_failed(e);
+        if(m_relocation.pending())
+            m_relocation.post_follow([] {});
     }
 
     void wire_drop(session_hooks &hooks, bool inbound)
@@ -101,12 +120,16 @@ private:
     session_build_context<Policy> &m_build;
     slot_state<Policy, Transport, Clock> &m_state;
     slot_identity<Policy, Transport, Clock> &m_identity;
+    slot_relocation<Policy, Transport, Clock> &m_relocation;
 
-    // A denied driver never redials, and only a redial tears a dropped session down.
-    void tear_down_denied()
+    // The driver reports dead from its own stack frame while it lives in the slot, so the slot is marked dead, never erased
+    // here. A session the surrender leaves live is torn down first, so its disconnected edge precedes the dead edge.
+    void die()
     {
-        if(m_state.driver.redial_denied() && m_state.session && !m_state.session->pending().closing())
+        if(m_state.session && !m_state.session->pending().closing())
             m_state.session->tear_down();
+        m_dead = true;
+        fire_dead();
     }
 
     // Set only on dialed slots — an accepted slot owns no redial. The slot outlives the session that holds
@@ -120,7 +143,7 @@ private:
                         return;
                     m_dropped = true;
                     m_state.driver.on_channel_dropped();
-                    tear_down_denied();
+                    end_dropped();
                 });
     }
 

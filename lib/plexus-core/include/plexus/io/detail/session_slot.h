@@ -8,8 +8,10 @@
 #include "plexus/io/detail/slot_wiring.h"
 #include "plexus/io/detail/slot_reclaim.h"
 #include "plexus/io/detail/slot_identity.h"
+#include "plexus/io/detail/slot_relocation.h"
 
 #include "plexus/io/endpoint.h"
+#include "plexus/io/io_error.h"
 #include "plexus/io/reconnect.h"
 #include "plexus/io/peer_context.h"
 #include "plexus/io/peer_session.h"
@@ -48,10 +50,11 @@ class session_slot
 public:
     session_slot(table_type &table, Transport &transport, session_build_context<Policy> &build, const node_id &id, const endpoint &ep, const std::string &node_name)
             : m_state(transport, build, id, ep, node_name)
-            , m_identity(*this, table, build, m_state)
-            , m_redial(m_state, m_identity, build)
+            , m_relocation(*this, table, build, m_state)
+            , m_identity(*this, table, build, m_state, m_relocation)
+            , m_redial(m_state, m_identity, m_relocation, build)
             , m_wiring(m_state, m_redial, m_identity, build)
-            , m_cycle(m_state, m_wiring, table, build)
+            , m_cycle(m_state, m_wiring, m_relocation, table, build)
             , m_reclaim(*this, table, build, m_state, m_cycle)
     {
     }
@@ -93,6 +96,18 @@ public:
     {
         m_redial.wire_redial();
         m_redial.wire_dead();
+    }
+
+    // A session that has dropped and only waits for its redial makes way at once.
+    void note_card(const endpoint &ep)
+    {
+        m_relocation.note(ep);
+        m_redial.end_dropped();
+    }
+
+    void note_dial_failed(io_error e)
+    {
+        m_redial.note_dial_failed(e);
     }
 
     void deny_redial()
@@ -143,6 +158,11 @@ public:
         return m_state.idle();
     }
 
+    bool relocating() const noexcept
+    {
+        return m_relocation.pending();
+    }
+
     bool holds_nothing() const
     {
         return m_reclaim.holds_nothing();
@@ -160,6 +180,7 @@ public:
 
 private:
     slot_state<Policy, Transport, Clock> m_state;
+    slot_relocation<Policy, Transport, Clock> m_relocation;
     slot_identity<Policy, Transport, Clock> m_identity;
     slot_redial<Policy, Transport, Clock> m_redial;
     slot_wiring<Policy, Transport, Clock> m_wiring;

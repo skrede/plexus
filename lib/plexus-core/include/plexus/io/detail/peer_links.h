@@ -90,6 +90,12 @@ public:
         m_registry.driver_for(id).start();
     }
 
+    void note_card(const node_id &id)
+    {
+        if(const auto ep = m_routes.peers().dial_target(id))
+            m_registry.directory().note_card(id, *ep);
+    }
+
     void reach_if_eager(const node_id &id)
     {
         if(m_dial_eagerly)

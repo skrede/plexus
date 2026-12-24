@@ -3,6 +3,8 @@
 
 #include "plexus/io/endpoint.h"
 
+#include "plexus/log/logger.h"
+
 #include <ranges>
 #include <algorithm>
 
@@ -14,6 +16,11 @@ bool stale_dial_target(Slot &slot, const endpoint &ep)
 {
     const bool live = slot.session() && !slot.session()->pending().closing();
     return slot.record().dial_endpoint != ep && !slot.driver().pending().closing() && !slot.driver().dialing() && !live;
+}
+
+inline void warn_endpoint_claimed(log::logger &logger)
+{
+    logger.warn("plexus: dial endpoint already claimed by another peer — slot not created");
 }
 
 // A dialed channel, or a failed dial, belongs to the slot whose driver is dialing its endpoint, else to the slot still

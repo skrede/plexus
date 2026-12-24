@@ -70,7 +70,7 @@ public:
             return true;
         if(m_table.endpoint_claimed(id, ep))
         {
-            m_build.logger.warn("plexus: dial endpoint already claimed by another peer — slot not created");
+            detail::warn_endpoint_claimed(m_build.logger);
             return false;
         }
         if(held != m_slots.end() && stale)
@@ -125,7 +125,7 @@ public:
     {
         auto it = detail::attributed_slot(m_slots, ep);
         if(it != m_slots.end())
-            it->second->driver().notify_dial_failed(e);
+            it->second->note_dial_failed(e);
     }
 
     // Every slot's redial is denied before any session is torn down, so no teardown can arm a redial. Each slot is then

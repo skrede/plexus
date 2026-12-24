@@ -3,6 +3,7 @@
 
 #include "plexus/io/detail/slot_state.h"
 #include "plexus/io/detail/slot_wiring.h"
+#include "plexus/io/detail/slot_relocation.h"
 
 #include "plexus/io/session_build_context.h"
 
@@ -25,11 +26,13 @@ class slot_cycle
     using table_type   = slot_table<Policy, Transport, Clock>;
 
 public:
-    slot_cycle(slot_state<Policy, Transport, Clock> &state, slot_wiring<Policy, Transport, Clock> &wiring, table_type &table, session_build_context<Policy> &build)
+    slot_cycle(slot_state<Policy, Transport, Clock> &state, slot_wiring<Policy, Transport, Clock> &wiring, slot_relocation<Policy, Transport, Clock> &relocation, table_type &table,
+               session_build_context<Policy> &build)
             : m_table(table)
             , m_build(build)
             , m_state(state)
             , m_wiring(wiring)
+            , m_relocation(relocation)
             , m_on_emptied_cb()
     {
     }
@@ -90,6 +93,7 @@ private:
     session_build_context<Policy> &m_build;
     slot_state<Policy, Transport, Clock> &m_state;
     slot_wiring<Policy, Transport, Clock> &m_wiring;
+    slot_relocation<Policy, Transport, Clock> &m_relocation;
     plexus::detail::move_only_function<void()> m_on_emptied_cb;
 
     // The session goes before the channel it borrows.
@@ -108,7 +112,8 @@ private:
         if(m_state.driver.redial_denied())
             return retire_step();
         if(m_state.parked)
-            rebuild(std::move(m_state.parked), false);
+            return rebuild(std::move(m_state.parked), false);
+        m_relocation.follow_when_free();
     }
 
     // A slot rebuilds in place only once its old session's waits have completed and its last retired channel has been

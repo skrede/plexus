@@ -61,6 +61,21 @@ public:
         return it == m_slots.end() ? std::nullopt : std::optional{it->first};
     }
 
+    // A card reaches its slot even while no reach would act on it, so a session or dial still using the old address hears of
+    // the new one.
+    void note_card(const node_id &id, const endpoint &ep)
+    {
+        auto it = m_slots.find(id);
+        if(it != m_slots.end())
+            it->second->note_card(ep);
+    }
+
+    bool relocating(const node_id &id) const
+    {
+        auto it = m_slots.find(id);
+        return it != m_slots.end() && it->second->relocating();
+    }
+
     bool same_host_for(std::string_view node_name) const
     {
         std::optional<bool> same;

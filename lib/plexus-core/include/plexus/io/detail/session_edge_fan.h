@@ -56,7 +56,8 @@ public:
 
     void dispatch_lifecycle(const lifecycle_event &ev)
     {
-        if(is_misidentified_dial(ev))
+        // A card newer than the refused address still stands.
+        if(is_misidentified_dial(ev) && !m_directory.relocating(ev.id))
             m_routes.peers().invalidate_binding(ev.id);
         feed_liveliness_session(ev);
         forget_topics_on_teardown(ev);

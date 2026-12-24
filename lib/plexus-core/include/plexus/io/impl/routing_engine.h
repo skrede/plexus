@@ -85,6 +85,7 @@ void routing_engine<Policy, Transport, Clock, PeerStorage, TopicStorage, Livelin
                                                                                                                                                          std::uint64_t now)
 {
     m_awareness.note_peer(id, ep, now);
+    m_links.note_card(id);
     m_links.reach_if_eager(id);
 }
 

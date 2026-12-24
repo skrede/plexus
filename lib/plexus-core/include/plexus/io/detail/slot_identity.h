@@ -3,6 +3,7 @@
 
 #include "plexus/io/detail/slot_state.h"
 #include "plexus/io/detail/engine_internal.h"
+#include "plexus/io/detail/slot_relocation.h"
 #include "plexus/io/detail/peer_session_dedup.h"
 
 #include "plexus/io/node_name.h"
@@ -30,11 +31,13 @@ class slot_identity
     using table_type = slot_table<Policy, Transport, Clock>;
 
 public:
-    slot_identity(slot_type &slot, table_type &table, session_build_context<Policy> &build, slot_state<Policy, Transport, Clock> &state)
+    slot_identity(slot_type &slot, table_type &table, session_build_context<Policy> &build, slot_state<Policy, Transport, Clock> &state,
+                  slot_relocation<Policy, Transport, Clock> &relocation)
             : m_slot(slot)
             , m_table(table)
             , m_build(build)
             , m_state(state)
+            , m_relocation(relocation)
     {
     }
 
@@ -50,7 +53,8 @@ public:
     }
 
     // A dialed slot whose peer proved an identity other than its card's leaves service and releases its endpoint to
-    // whichever identity answers there. Its card waits for a fresh one, which dials through a fresh slot.
+    // whichever identity answers there. Its card waits for a fresh one, which dials through a fresh slot, unless one that
+    // moved the peer is already waiting.
     void track_identity_claim(const lifecycle_event &ev)
     {
         if(ev.edge == lifecycle_edge::connected || ev.edge == lifecycle_edge::reconnected)
@@ -58,7 +62,8 @@ public:
         if(!detail::is_misidentified_dial(ev))
             return;
         m_state.record.claim_released = true;
-        m_table.leave_service(m_slot);
+        if(!m_relocation.follow())
+            m_table.leave_service(m_slot);
     }
 
     // The session that completes second for a proven identity resolves the pair. A dialed session is never relabeled: its
@@ -103,6 +108,7 @@ private:
     table_type &m_table;
     session_build_context<Policy> &m_build;
     slot_state<Policy, Transport, Clock> &m_state;
+    slot_relocation<Policy, Transport, Clock> &m_relocation;
 
     bool superseded() const
     {
