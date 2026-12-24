@@ -25,6 +25,7 @@ set(PLEXUS_IO_TESTS
     test_close_notification
     test_channel_graveyard
     test_slot_rebuild_sequencing
+    test_slot_parked_forget
     test_registry_retire
     test_session_wait
     test_reconnect_wait

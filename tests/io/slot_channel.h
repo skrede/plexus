@@ -24,8 +24,9 @@ namespace plexus::testing {
 
 struct channel_probe
 {
-    std::int32_t sends = 0;
-    bool closed        = false;
+    std::int32_t sends  = 0;
+    std::int32_t closes = 0;
+    bool closed         = false;
     std::vector<std::string> events;
 };
 
@@ -68,6 +69,7 @@ public:
 
     void close()
     {
+        ++m_probe.closes;
         if(m_ops.closing())
             return;
         m_probe.closed         = true;

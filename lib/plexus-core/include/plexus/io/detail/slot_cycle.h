@@ -54,6 +54,14 @@ public:
         install(std::move(channel), inbound);
     }
 
+    // A denied driver may be started again before the slot retires its parked channel, which would then be installed in place
+    // of the new dial. A closed driver never starts, so its slot retires the channel itself, which a close waits for.
+    void drop_parked()
+    {
+        if(m_state.parked && !m_state.driver.pending().closing())
+            m_table.retire_unclaimed(std::move(m_state.parked));
+    }
+
     void withdraw()
     {
         if(m_state.session && !m_state.session->pending().closing())

@@ -29,6 +29,7 @@
 #include <chrono>
 #include <memory>
 #include <cstddef>
+#include <cstdint>
 #include <utility>
 
 namespace plexus::testing {
@@ -42,7 +43,12 @@ struct race_policy : plexus::executor_verbs<race_executor>
 
 struct dial_transport
 {
-    closed_once closed;
+    dial_transport()
+            : dials(0)
+            , cancels(0)
+            , closed()
+    {
+    }
 
     io::listen_result listen(const io::endpoint &ep)
     {
@@ -51,10 +57,12 @@ struct dial_transport
 
     void dial(const io::endpoint &)
     {
+        ++dials;
     }
 
     void cancel_dial(const io::endpoint &)
     {
+        ++cancels;
     }
 
     void close()
@@ -86,6 +94,10 @@ struct dial_transport
     void on_dialed(plexus::detail::move_only_function<void(std::unique_ptr<slot_channel>, const io::endpoint &)>)
     {
     }
+
+    std::int32_t dials;
+    std::int32_t cancels;
+    closed_once closed;
 };
 
 inline io::handshake_fsm_config one_retry_fsm()
@@ -99,7 +111,7 @@ struct slot_rebuild_fixture
 {
     using registry_type = io::peer_session_registry<race_policy, dial_transport>;
 
-    slot_rebuild_fixture()
+    explicit slot_rebuild_fixture(std::chrono::nanoseconds dial_timeout = {})
             : executor()
             , transport()
             , logger()
@@ -121,7 +133,8 @@ struct slot_rebuild_fixture
                     .on_decline_seen          = {},
                     .session_observer         = observer,
                     .install_security         = {},
-                    .install_security_factory = {}}
+                    .install_security_factory = {},
+                    .dial_timeout             = dial_timeout}
             , probes()
             , registry(transport, build)
             , peer{std::byte{0x52}}

@@ -98,6 +98,7 @@ public:
     void deny_redial()
     {
         m_redial.deny_redial();
+        m_cycle.drop_parked();
     }
 
     void rebuild(std::unique_ptr<channel_type> channel, bool inbound)
@@ -118,6 +119,7 @@ public:
     void hang_up()
     {
         m_state.driver.deny_redial();
+        m_cycle.drop_parked();
         m_cycle.withdraw();
     }
 
