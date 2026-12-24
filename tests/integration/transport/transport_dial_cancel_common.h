@@ -17,7 +17,6 @@
 #include <string>
 #include <vector>
 #include <cstddef>
-#include <algorithm>
 #include <system_error>
 
 namespace transport_dial_cancel {
@@ -143,17 +142,13 @@ bool run_until(::asio::io_context &io, Ready ready)
     return ready();
 }
 
-// A dial the host answers within the hold, by connecting (a proxy took it), refusing it or finding no route (which the
-// transports report as unknown), holds no connect pending, so the case skips; any other failure by then, a deadline or
-// an abort among them, fails it.
+// The dial must still be pending after the hold: one the host has already answered, by connecting, refusing it or finding
+// no route, leaves the case nothing to cancel or time out.
 template<typename Channel>
 void hold_pending(::asio::io_context &io, const outcome<Channel> &seen)
 {
-    using plexus::io::io_error;
     io.run_for(std::chrono::milliseconds{100});
-    const auto answered = [](io_error e) { return e == io_error::connection_refused || e == io_error::unknown; };
-    if(!seen.dialed.empty() || std::ranges::any_of(seen.failures, answered))
-        SKIP("this host answered the dial at once, so no connect stays pending");
+    REQUIRE(seen.dialed.empty());
     REQUIRE(seen.failures.empty());
 }
 

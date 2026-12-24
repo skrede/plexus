@@ -158,8 +158,9 @@ TEST_CASE("dial deadline: a node dialing a host that never answers counts a fail
     plexus::discovery::static_discovery disc{{}};
     pasio::asio_transport transport{io};
     plexus::node_options opts;
-    opts.reconnect   = pio::reconnect_options{20ms, 40ms, std::nullopt, std::nullopt};
-    opts.redial_seed = 0xD1A1u;
+    opts.reconnect    = pio::reconnect_options{20ms, 40ms, std::nullopt, std::nullopt};
+    opts.redial_seed  = 0xD1A1u;
+    opts.dial_timeout = 300ms;
     tcp_node node{io, disc, "dialer", transport, opts};
     const pio::endpoint ep{"tcp", peer.address()};
 
@@ -172,7 +173,8 @@ TEST_CASE("dial deadline: a node dialing a host that never answers counts a fail
 
     INFO("elapsed ms: " << std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count());
     CHECK(counted);
-    CHECK(elapsed < 8s);
+    CHECK(elapsed >= 300ms);
+    CHECK(elapsed < 300ms + plexus::testing::node_dial_deadline_slack);
 }
 
 TEST_CASE("dial deadline: a TCP dial that never completes is canceled at the engine's dial timeout and counts one failed attempt", "[integration][dial_deadline]")
