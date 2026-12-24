@@ -1,6 +1,7 @@
 #include "transport_dial_cancel_common.h"
 
 #include "plexus/node.h"
+#include "plexus/node_id.h"
 #include "plexus/node_options.h"
 
 #include "plexus/asio/asio_policy.h"
@@ -10,19 +11,32 @@
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
 #include "plexus/io/endpoint_id.h"
+#include "plexus/io/fragmentation.h"
+#include "plexus/io/handshake_fsm.h"
+#include "plexus/io/routing_engine.h"
 #include "plexus/io/reconnect_options.h"
+
+#include "plexus/log/logger.h"
+
+#include "plexus/detail/compat.h"
 
 #include "plexus/discovery/static_discovery.h"
 
 #include "plexus/testing/inspect.h"
+#include "plexus/testing/timing_bounds.h"
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <asio/io_context.hpp>
 
 #include <chrono>
+#include <memory>
 #include <string>
+#include <cstddef>
+#include <cstdint>
+#include <utility>
 #include <optional>
+#include <functional>
 
 namespace pasio = plexus::asio;
 namespace pio   = plexus::io;
@@ -45,6 +59,95 @@ bool run_within(::asio::io_context &io, std::chrono::steady_clock::duration boun
     }
     return ready();
 }
+
+// Records what the transport reports of a dial, whether or not the engine still listens. The transport bounds no dial
+// here, so only the engine's deadline can end one that nobody answers.
+struct watched_transport : pasio::asio_transport
+{
+    using channel_ref  = std::reference_wrapper<pasio::asio_channel>;
+    using dialed_sink  = plexus::detail::move_only_function<void(std::unique_ptr<pasio::asio_channel>, const pio::endpoint &)>;
+    using failure_sink = plexus::detail::move_only_function<void(const pio::endpoint &, pio::io_error)>;
+
+    explicit watched_transport(::asio::io_context &io)
+            : pasio::asio_transport(io)
+            , seen()
+            , cancels(0)
+    {
+    }
+
+    void on_dialed(dialed_sink cb)
+    {
+        if(!cb)
+            return pasio::asio_transport::on_dialed(nullptr);
+        pasio::asio_transport::on_dialed(
+                [this, cb = std::move(cb)](std::unique_ptr<pasio::asio_channel> ch, const pio::endpoint &ep) mutable
+                {
+                    seen.dialed.push_back(std::make_unique<channel_ref>(*ch));
+                    cb(std::move(ch), ep);
+                });
+    }
+
+    void on_dial_failed(failure_sink cb)
+    {
+        pasio::asio_transport::on_dial_failed(
+                [this, cb = std::move(cb)](const pio::endpoint &ep, pio::io_error e) mutable
+                {
+                    seen.failures.push_back(e);
+                    if(cb)
+                        cb(ep, e);
+                });
+    }
+
+    void cancel_dial(const pio::endpoint &ep)
+    {
+        ++cancels;
+        pasio::asio_transport::cancel_dial(ep);
+    }
+
+    outcome<channel_ref> seen;
+    std::int32_t cancels;
+};
+
+// One failed attempt is allowed, so a dial that ends is not followed by another.
+struct bounded_engine
+{
+    using engine_type = pio::routing_engine<pasio::asio_policy, watched_transport>;
+
+    bounded_engine(::asio::io_context &io, const plexus::node_id &self, std::chrono::nanoseconds dial_timeout)
+            : sink()
+            , transport(io)
+            , engine(transport, io, identity(self), 1h, {20ms, 40ms, 1, std::nullopt}, 1, sink, false, pio::global_default_max_message_bytes, {}, {}, {}, {}, {}, dial_timeout)
+    {
+    }
+
+    static pio::handshake_fsm_config identity(const plexus::node_id &self)
+    {
+        return {.self_id = self, .version_major = 1, .version_minor = 0, .compatible_version_major = 1, .compatible_version_minor = 0};
+    }
+
+    void reach(const plexus::node_id &peer, const std::string &address)
+    {
+        engine.note_peer(peer, {"tcp", address});
+        engine.links().reach_peer(peer);
+    }
+
+    std::uint32_t failed_attempts(const plexus::node_id &peer)
+    {
+        return engine.sessions().directory().attempt_count(peer);
+    }
+
+    bool connected(const plexus::node_id &peer)
+    {
+        return engine.sessions().directory().any_session_for(peer);
+    }
+
+    plexus::log::null_logger sink;
+    watched_transport transport;
+    engine_type engine;
+};
+
+constexpr plexus::node_id k_dialer{std::byte{0xA1}};
+constexpr plexus::node_id k_peer{std::byte{0xB2}};
 
 }
 
@@ -72,77 +175,75 @@ TEST_CASE("dial deadline: a node dialing a host that never answers counts a fail
     CHECK(elapsed < 8s);
 }
 
-TEST_CASE("dial deadline: a TCP dial that never completes fails with timed_out within the dial timeout", "[integration][dial_deadline]")
+TEST_CASE("dial deadline: a TCP dial that never completes is canceled at the engine's dial timeout and counts one failed attempt", "[integration][dial_deadline]")
 {
     ::asio::io_context io;
     pending_peer peer{io};
-    outcome<pasio::asio_channel> seen;
-    pasio::asio_transport transport{io};
-    seen.record(transport);
-    transport.set_dial_timeout(200ms);
+    bounded_engine dialer{io, k_dialer, 200ms};
+    const auto &seen = dialer.transport.seen;
 
     const auto start = std::chrono::steady_clock::now();
-    transport.dial(pio::endpoint{"tcp", peer.address()});
+    dialer.reach(k_peer, peer.address());
     hold_pending(io, seen);
-    REQUIRE(run_until(io, [&] { return !seen.failures.empty(); }));
+    REQUIRE(run_until(io, [&] { return dialer.failed_attempts(k_peer) != 0; }));
     const auto elapsed = std::chrono::steady_clock::now() - start;
-    transport.close();
+    drain(io);
+    CHECK(dialer.failed_attempts(k_peer) == 1);
+    dialer.engine.close();
     drain(io);
 
-    INFO("ms to timed_out: " << std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count());
+    INFO("ms to the failed attempt: " << std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count());
     CHECK(elapsed >= 200ms);
-    CHECK(elapsed < 2s);
+    CHECK(elapsed < 200ms + plexus::testing::node_dial_deadline_slack);
     CHECK(seen.dialed.empty());
+    CHECK(dialer.transport.cancels == 1);
     REQUIRE(seen.failures.size() == 1);
-    CHECK(seen.failures.front() == pio::io_error::timed_out);
+    CHECK(seen.failures.front() == pio::io_error::operation_aborted);
 }
 
-TEST_CASE("dial deadline: a TCP dial that completes before the deadline is untouched", "[integration][dial_deadline]")
+TEST_CASE("dial deadline: a TCP dial that completes before the engine's dial timeout is untouched", "[integration][dial_deadline]")
 {
     ::asio::io_context io;
-    outcome<pasio::asio_channel> served;
-    pasio::asio_transport server{io};
-    served.record(server);
-    server.listen(pio::endpoint{"tcp", "127.0.0.1:0"});
-    outcome<pasio::asio_channel> seen;
-    pasio::asio_transport transport{io};
-    seen.record(transport);
-    transport.set_dial_timeout(200ms);
+    bounded_engine server{io, k_peer, 200ms};
+    REQUIRE(server.engine.links().listen({"tcp", "127.0.0.1:0"}));
+    bounded_engine dialer{io, k_dialer, 200ms};
+    const auto &seen = dialer.transport.seen;
 
-    transport.dial(pio::endpoint{"tcp", "127.0.0.1:" + std::to_string(server.port())});
-    REQUIRE(run_until(io, [&] { return seen.dialed.size() == 1 && served.accepted.size() == 1; }));
-    bool closed = false;
-    seen.dialed.front()->on_closed([&closed] { closed = true; });
+    dialer.reach(k_peer, "127.0.0.1:" + std::to_string(server.transport.port()));
+    REQUIRE(run_until(io, [&] { return dialer.connected(k_peer) && server.connected(k_dialer); }));
     io.restart();
     io.run_for(400ms);
 
     CHECK(seen.failures.empty());
-    CHECK_FALSE(closed);
-    CHECK(seen.dialed.front()->socket().is_open());
-    seen.dialed.front()->close();
-    served.accepted.front()->close();
-    transport.close();
-    server.close();
+    CHECK(dialer.transport.cancels == 0);
+    CHECK(dialer.failed_attempts(k_peer) == 0);
+    CHECK(server.connected(k_dialer));
+    REQUIRE(dialer.connected(k_peer));
+    REQUIRE(seen.dialed.size() == 1);
+    CHECK(seen.dialed.front()->get().socket().is_open());
+    dialer.engine.close();
+    server.engine.close();
     drain(io);
 }
 
-TEST_CASE("dial deadline: closing a transport with an armed dial reports one aborted failure, not a timeout", "[integration][dial_deadline]")
+TEST_CASE("dial deadline: closing an engine with a TCP dial in flight reports one aborted failure, not a timeout", "[integration][dial_deadline]")
 {
     ::asio::io_context io;
     pending_peer peer{io};
-    outcome<pasio::asio_channel> seen;
-    pasio::asio_transport transport{io};
-    seen.record(transport);
-    transport.set_dial_timeout(300ms);
+    bounded_engine dialer{io, k_dialer, 300ms};
+    const auto &seen = dialer.transport.seen;
 
-    transport.dial(pio::endpoint{"tcp", peer.address()});
+    dialer.reach(k_peer, peer.address());
     hold_pending(io, seen);
-    transport.close();
+    dialer.engine.close();
+    CHECK(dialer.transport.cancels == 1);
     drain(io);
     io.restart();
     io.run_for(300ms);
 
     CHECK(seen.dialed.empty());
+    CHECK(dialer.transport.cancels == 1);
+    CHECK(dialer.failed_attempts(k_peer) == 0);
     REQUIRE(seen.failures.size() == 1);
     CHECK(seen.failures.front() == pio::io_error::operation_aborted);
 }

@@ -86,12 +86,12 @@ struct timed_transport : plain_transport
     static constexpr std::uint16_t bound_port = 47123;
     static constexpr std::array<std::string_view, 1> mux_schemes{"tcp"};
 
-    std::optional<std::chrono::nanoseconds> dial_timeout;
+    std::optional<endpoint> canceled;
     std::optional<std::chrono::nanoseconds> handshake_timeout;
 
-    void set_dial_timeout(std::chrono::nanoseconds timeout) noexcept
+    void cancel_dial(const endpoint &ep)
     {
-        dial_timeout = timeout;
+        canceled = ep;
     }
 
     void set_accept_config(const plexus::io::accept_config &cfg)
@@ -106,7 +106,7 @@ struct timed_transport : plain_transport
 };
 
 template<typename T>
-concept takes_dial_timeout = requires(T &t, std::chrono::nanoseconds timeout) { t.set_dial_timeout(timeout); };
+concept forwards_cancel_dial = requires(T &t, const endpoint &ep) { t.cancel_dial(ep); };
 
 template<typename T>
 concept takes_accept_config = requires(T &t, const plexus::io::accept_config &cfg) { t.set_accept_config(cfg); };
@@ -129,11 +129,12 @@ struct capture_policy
 
 using nested_capture = plexus::io::wire_capturing_transport<timed_capture, capture_policy>;
 
-static_assert(takes_dial_timeout<timed_transport> && reports_port<timed_transport>);
-static_assert(!takes_dial_timeout<plain_transport> && !reports_port<plain_transport>);
-static_assert(takes_dial_timeout<timed_capture>);
+static_assert(reports_port<timed_transport>);
+static_assert(!reports_port<plain_transport>);
+static_assert(forwards_cancel_dial<timed_capture>);
 static_assert(reports_port<timed_capture>);
-static_assert(!takes_dial_timeout<plain_capture>);
+static_assert(forwards_cancel_dial<plain_capture>);
+static_assert(forwards_cancel_dial<nested_capture>);
 static_assert(takes_accept_config<plain_capture>);
 static_assert(takes_accept_config<timed_capture>);
 static_assert(takes_accept_config<nested_capture>);
@@ -144,14 +145,14 @@ static_assert(std::ranges::equal(nested_capture::mux_schemes, timed_transport::m
 
 }
 
-TEST_CASE("io.decorating_transport forwards the dial timeout to an inner transport that takes one", "[io][decorating_transport]")
+TEST_CASE("io.decorating_transport forwards a dial cancel to the inner transport", "[io][decorating_transport]")
 {
     timed_transport inner;
     timed_capture capture{inner};
 
-    capture.set_dial_timeout(std::chrono::milliseconds{250});
+    capture.cancel_dial({"tcp", "198.51.100.9:4100"});
 
-    REQUIRE(inner.dial_timeout == std::chrono::nanoseconds{std::chrono::milliseconds{250}});
+    REQUIRE(inner.canceled == endpoint{"tcp", "198.51.100.9:4100"});
 }
 
 TEST_CASE("io.decorating_transport forwards the handshake timeout to an inner transport that takes one", "[io][decorating_transport]")
