@@ -109,8 +109,8 @@ plexus::discovery::discovery_options test_group_options(std::uint16_t port, std:
 // discovery) with metadata byte-identical to assemble_contact_card.
 TEST_CASE_METHOD(discovering_pair, "node_native_discovery: two nodes discover each other over the wired datagram seam", "[node_native_discovery]")
 {
-    a.listen({"tcp", "127.0.1.1:18801"});
-    b.listen({"tcp", "127.0.1.2:18802"});
+    a.listen({"tcp", "127.0.0.1:18801"});
+    b.listen({"tcp", "127.0.0.1:18802"});
 
     pump_until_mutually_aware(io, a, b, id_a, id_b);
 
@@ -137,8 +137,8 @@ TEST_CASE_METHOD(discovering_pair, "node_native_discovery: two nodes discover ea
 // the suggestion, never an active link — there is no live session here by construction.
 TEST_CASE_METHOD(leaving_pair, "node_native_discovery: a goodbye flushes the leaver from a peer's awareness", "[node_native_discovery]")
 {
-    a.listen({"tcp", "127.0.1.1:18821"});
-    b.listen({"tcp", "127.0.1.2:18822"});
+    a.listen({"tcp", "127.0.0.1:18821"});
+    b.listen({"tcp", "127.0.0.1:18822"});
 
     plexus::testing::pump_until(io, [&] { return plexus::testing::inspect(b).engine().awareness().routes().peers().contains(id_a); }, k_pump_bound);
     REQUIRE(plexus::testing::inspect(b).engine().awareness().routes().peers().contains(id_a));
