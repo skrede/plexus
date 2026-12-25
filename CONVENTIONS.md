@@ -266,6 +266,10 @@ initialization-order constraint in **Construction**.
   itself meaningful). Do not use `std::optional` as a stand-in for a default.
 - Pre-release, there is no `[[deprecated]]`. Delete a superseded type outright — there are no
   external users to cushion.
+- A transport backend lands with a **conformance adapter**, the type through which the conformance kit
+  drives it. The adapter is appended to `in_tree_adapters` in `tests/conformance/conformance_adapters.h`
+  and passes every scenario its `config` declares; a backend without one is not merged. The list is
+  append-only, and the adapters every platform builds come before the POSIX-only ones.
 
 ## Lifetimes and ownership
 
