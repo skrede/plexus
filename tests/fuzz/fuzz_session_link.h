@@ -129,6 +129,7 @@ public:
         m_transport.on_dialed([this](std::unique_ptr<channel> ch, const plexus::io::endpoint &) { open(m_requester, std::move(ch), 0x02, 0x01, false); });
         m_transport.listen({"inproc", "svc"});
         m_transport.dial({"inproc", "svc"});
+        connect();
     }
 
     session_end &at(side s) noexcept
@@ -177,6 +178,14 @@ private:
     counting_logger m_sink;
     session_end m_requester;
     session_end m_responder;
+
+    // Stops once both ends are open, so the handshake is still ahead of the first operation.
+    void connect()
+    {
+        while(!(m_requester.live && m_responder.live) && m_ex.step())
+            continue;
+        fuzz_require(m_requester.live && m_responder.live, "the dial opens both ends");
+    }
 
     void open(session_end &end, std::unique_ptr<channel> ch, std::uint8_t self, std::uint8_t peer, bool inbound)
     {
