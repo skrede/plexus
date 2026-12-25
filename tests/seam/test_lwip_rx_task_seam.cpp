@@ -111,8 +111,9 @@ TEST_CASE("lwip rx task reassembles a split frame into one posted delivery", "[s
     const auto tail  = std::span<const std::byte>{frame}.subspan(plexus::wire::header_size);
 
     sender.send(head);
-    for(std::int32_t turn = 0; turn < 50; ++turn)
-        rx_turn(receiver, ex);
+    bool got_head = false;
+    plexus::test::poll_until([&] { got_head = got_head || rx_turn(receiver, ex); }, [&] { return got_head; });
+    REQUIRE(got_head);
     ex.drain();
     REQUIRE(deliveries == 0); // the header alone is a partial frame — nothing delivered yet
 
