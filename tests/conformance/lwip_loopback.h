@@ -67,19 +67,22 @@ public:
     }
 };
 
-// A bound port nothing listens on, so a connect to it is refused and no other socket can take it.
+// The local port of a connected socket: every host refuses a connect to it at once, and no other socket can take it.
+// A port that is only bound will not do, because macOS leaves a connect to it unanswered.
 class refusing_port
 {
 public:
     refusing_port()
-            : m_fd(::socket(AF_INET, SOCK_STREAM, 0))
-            , m_endpoint(bind_loopback(m_fd))
+            : m_listener(::socket(AF_INET, SOCK_STREAM, 0))
+            , m_holder(::socket(AF_INET, SOCK_STREAM, 0))
+            , m_endpoint(hold_port(m_listener, m_holder))
     {
     }
 
     ~refusing_port()
     {
-        ::close(m_fd);
+        ::close(m_holder);
+        ::close(m_listener);
     }
 
     refusing_port(const refusing_port &)            = delete;
@@ -91,17 +94,21 @@ public:
     }
 
 private:
-    int m_fd;
+    int m_listener;
+    int m_holder;
     plexus::io::endpoint m_endpoint;
 
-    static plexus::io::endpoint bind_loopback(int fd)
+    static plexus::io::endpoint hold_port(int listener, int holder)
     {
         sockaddr_in addr{};
         addr.sin_family      = AF_INET;
         addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
         socklen_t len        = sizeof(addr);
-        (void)::bind(fd, reinterpret_cast<sockaddr *>(&addr), len);
-        (void)::getsockname(fd, reinterpret_cast<sockaddr *>(&addr), &len);
+        (void)::bind(listener, reinterpret_cast<sockaddr *>(&addr), len);
+        (void)::listen(listener, 1);
+        (void)::getsockname(listener, reinterpret_cast<sockaddr *>(&addr), &len);
+        (void)::connect(holder, reinterpret_cast<sockaddr *>(&addr), len);
+        (void)::getsockname(holder, reinterpret_cast<sockaddr *>(&addr), &len);
         return {"tcp", "127.0.0.1:" + std::to_string(ntohs(addr.sin_port))};
     }
 };

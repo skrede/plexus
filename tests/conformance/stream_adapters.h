@@ -1,6 +1,8 @@
 #ifndef HPP_GUARD_TESTS_CONFORMANCE_STREAM_ADAPTERS_H
 #define HPP_GUARD_TESTS_CONFORMANCE_STREAM_ADAPTERS_H
 
+#include "refusing_port.h"
+
 #include "plexus/asio/asio_channel.h"
 #include "plexus/asio/asio_transport.h"
 
@@ -12,9 +14,6 @@
 #include "plexus/io/endpoint.h"
 
 #include "plexus/testing/conformance_adapter.h"
-
-#include <asio/ip/tcp.hpp>
-#include <asio/ip/address.hpp>
 
 #include <asio/io_context.hpp>
 
@@ -78,8 +77,7 @@ private:
     Transport m_listener;
 };
 
-// The served endpoint is the port-0 request, which the scenarios replace with the bound endpoint listen returns. The
-// refused port is bound and never listened on, so a connect to it is refused and no other socket can take it.
+// The served endpoint is the port-0 request, which the scenarios replace with the bound endpoint listen returns.
 class tcp_adapter : public stream_pair<plexus::asio::asio_transport>
 {
 public:
@@ -87,7 +85,7 @@ public:
     static constexpr plexus::testing::conformance_config config{.delivers_accepts = true, .reports_listen_conflict = true, .parses_addresses = true};
 
     tcp_adapter()
-            : m_refused(io(), ::asio::ip::tcp::endpoint{::asio::ip::make_address("127.0.0.1"), 0})
+            : m_refused(io())
     {
     }
 
@@ -98,7 +96,7 @@ public:
 
     plexus::io::endpoint refused_endpoint() const
     {
-        return {"tcp", "127.0.0.1:" + std::to_string(m_refused.local_endpoint().port())};
+        return {"tcp", m_refused.address()};
     }
 
     plexus::io::endpoint pending_endpoint() const
@@ -117,7 +115,7 @@ public:
     }
 
 private:
-    ::asio::ip::tcp::socket m_refused;
+    refusing_port m_refused;
 };
 
 static_assert(plexus::testing::conformance_adapter<tcp_adapter>);
