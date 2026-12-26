@@ -46,11 +46,13 @@ public:
         serial_channel *delivered;
     };
 
-    serial_listen_arms(::asio::io_context &io, const serial_channel_options &opts)
+    // claimed is asked before each re-open: a device whose channel nobody would take stays closed.
+    serial_listen_arms(::asio::io_context &io, const serial_channel_options &opts, plexus::detail::move_only_function<bool()> claimed)
             : m_io(io)
             , m_next_id(1)
             , m_opts(opts)
             , m_arms()
+            , m_claimed_cb(std::move(claimed))
             , m_on_error_cb()
             , m_on_accepted_cb()
     {
@@ -114,6 +116,7 @@ private:
     std::uint64_t m_next_id;
     const serial_channel_options &m_opts;
     std::list<listen_arm> m_arms;
+    plexus::detail::move_only_function<bool()> m_claimed_cb;
     plexus::detail::move_only_function<void(io::io_error)> m_on_error_cb;
     plexus::detail::move_only_function<void(std::unique_ptr<serial_channel>)> m_on_accepted_cb;
 
@@ -141,6 +144,8 @@ private:
     // is armed first, so an on_error that closes the transport cancels it.
     void reopen(listen_arm &arm)
     {
+        if(!m_claimed_cb())
+            return rearm(arm);
         std::error_code ec;
         auto ch = open_serial_channel(m_io, arm.endpoint, m_opts, ec);
         if(ec)

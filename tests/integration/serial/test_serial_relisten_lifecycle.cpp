@@ -11,6 +11,7 @@
 
 #include <unistd.h>
 
+#include <chrono>
 #include <vector>
 #include <cstdint>
 #include <utility>
@@ -78,4 +79,20 @@ TEST_CASE("serial relisten: a retired channel, a dialed channel and a channel cl
     settle(io, k_quiet);
 
     CHECK(accepted.size() == 1);
+}
+
+TEST_CASE("serial relisten: a listen without an accept sink backs off and delivers once a sink is installed", "[integration][serial]")
+{
+    pty_pair pty;
+    ::asio::io_context io;
+    pasio::serial_transport transport{io};
+    REQUIRE(transport.listen(serial_endpoint(::ttyname(pty.slave))).has_value());
+
+    // At the backoff's 5 ms floor a second holds about 200 waits; doubled each time it holds 8.
+    CHECK(io.run_for(std::chrono::seconds(1)) < 20);
+
+    std::vector<channel_ptr> accepted;
+    transport.on_accepted([&accepted](channel_ptr ch) { accepted.push_back(std::move(ch)); });
+    REQUIRE(plexus::testing::pump_until(io, [&] { return accepted.size() == 1; }, k_return_bound));
+    CHECK(carries_frame(io, *accepted.front(), pty.take_master()));
 }

@@ -58,7 +58,7 @@ public:
             , m_next_dial(1)
             , m_ops()
             , m_opts(opts)
-            , m_arms(io, m_opts)
+            , m_arms(io, m_opts, [this] { return static_cast<bool>(this->accepted_sink()); })
             , m_pending()
             , m_retiring()
     {
