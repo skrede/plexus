@@ -84,13 +84,13 @@ public:
         plexus::asio::detail::set_listen_address_option(m_acceptor, ec);
         m_acceptor.bind(ep, ec);
         if(ec)
-            return plexus::detail::unexpected(plexus::asio::detail::map_error(ec));
+            return plexus::detail::unexpected(abort_start(ec));
         m_acceptor.listen(::asio::socket_base::max_listen_connections, ec);
         if(ec)
-            return plexus::detail::unexpected(plexus::asio::detail::map_error(ec));
+            return plexus::detail::unexpected(abort_start(ec));
         const ::asio::ip::tcp::endpoint local = m_acceptor.local_endpoint(ec);
         if(ec)
-            return plexus::detail::unexpected(plexus::asio::detail::map_error(ec));
+            return plexus::detail::unexpected(abort_start(ec));
         m_running = true;
         do_accept();
         return io::bound_endpoint{{bind_ep.scheme, local.address().to_string() + ":" + std::to_string(local.port())}, local.port(), local.address().is_unspecified()};
@@ -177,6 +177,14 @@ private:
     {
         if(m_running)
             do_accept();
+    }
+
+    // An acceptor left open would refuse every later start.
+    io::io_error abort_start(const std::error_code &ec)
+    {
+        std::error_code ignore;
+        (void)m_acceptor.close(ignore);
+        return plexus::asio::detail::map_error(ec);
     }
 
     void report(const std::error_code &ec)

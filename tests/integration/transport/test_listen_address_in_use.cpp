@@ -57,6 +57,7 @@ TEST_CASE("listen a second listener on a bound TLS port returns address_in_use",
     const pio::listen_result conflict = second.listen(bound->local);
     REQUIRE_FALSE(conflict.has_value());
     CHECK(conflict.error() == pio::io_error::address_in_use);
+    CHECK(second.listen({"tls", "127.0.0.1:0"}).has_value());
     second.close();
     first.close();
     io.poll();

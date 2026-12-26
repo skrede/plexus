@@ -81,10 +81,10 @@ public:
         detail::set_listen_address_option(m_acceptor, ec);
         m_acceptor.bind(ep, ec);
         if(ec)
-            return plexus::detail::unexpected(detail::map_error(ec));
+            return plexus::detail::unexpected(abort_start(ec));
         m_acceptor.listen(::asio::socket_base::max_listen_connections, ec);
         if(ec)
-            return plexus::detail::unexpected(detail::map_error(ec));
+            return plexus::detail::unexpected(abort_start(ec));
         io::listen_result result = bound(bind_ep.scheme);
         m_running                = result.has_value();
         if(m_running)
@@ -171,13 +171,21 @@ private:
             m_on_error_cb(detail::map_error(ec));
     }
 
+    // An acceptor left open would refuse every later start.
+    io::io_error abort_start(const std::error_code &ec)
+    {
+        std::error_code ignore;
+        (void)m_acceptor.close(ignore);
+        return detail::map_error(ec);
+    }
+
     // Read from the bound socket, so a port-0 request reports the port the OS chose.
-    io::listen_result bound(const std::string &scheme) const
+    io::listen_result bound(const std::string &scheme)
     {
         std::error_code ec;
         const ::asio::ip::tcp::endpoint local = m_acceptor.local_endpoint(ec);
         if(ec)
-            return plexus::detail::unexpected(detail::map_error(ec));
+            return plexus::detail::unexpected(abort_start(ec));
         const std::string address = local.address().to_string() + ":" + std::to_string(local.port());
         return io::bound_endpoint{{scheme, address}, local.port(), local.address().is_unspecified()};
     }

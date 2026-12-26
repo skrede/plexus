@@ -144,4 +144,6 @@ TEST_CASE("stream listen on a port another transport is bound to returns address
     io.poll();
     CHECK(first_seen.errors.empty());
     CHECK(second_seen.errors.empty());
+
+    CHECK(second.listen({"tcp", "127.0.0.1:0"}).has_value());
 }
