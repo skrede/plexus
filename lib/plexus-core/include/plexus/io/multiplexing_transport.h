@@ -68,7 +68,7 @@ public:
     multiplexing_transport(const multiplexing_transport &)            = delete;
     multiplexing_transport &operator=(const multiplexing_transport &) = delete;
 
-    // close() unwired first, and the members it closed may since carry another owner's sinks.
+    // After close() a member that reported its own close carries none of these sinks, and may carry another owner's.
     ~multiplexing_transport()
     {
         if(!m_settle.pending().closing())
@@ -116,7 +116,7 @@ public:
             return;
         m_settle.pending().begin();
         m_settle.pending().close();
-        std::apply([](auto &...m) { ((detail::unwire_member(m), m.close()), ...); }, m_members);
+        detail::mux_close_members(m_settle, m_members, std::index_sequence_for<Members...>{});
         m_settle.pending().end();
     }
 

@@ -43,17 +43,55 @@ void unwire_member(M &m)
     m.on_error(nullptr);
 }
 
+template<typename Settle, typename M>
+void mux_watch_member(Settle &settle, M &m, std::size_t index)
+{
+    m.on_closed(
+            [&settle, &m, index]
+            {
+                if(settle.pending().closing())
+                    m.on_dial_failed(nullptr);
+                settle.report(index);
+            });
+}
+
 template<typename Settle, typename Members, std::size_t... I>
 void mux_watch_closed(Settle &settle, Members &members, std::index_sequence<I...>)
 {
-    (std::get<I>(members).on_closed([&settle] { settle.report(I); }), ...);
+    (mux_watch_member(settle, std::get<I>(members), I), ...);
 }
 
-// A member that has reported no longer holds the multiplexer's handler, and may carry a later owner's.
+// A closing member still reports the dials its close ends, so it keeps that sink until it reports its own close. One
+// that has already reported gives no later notice to withdraw the sink at.
+template<typename M>
+void mux_close_member(M &m, bool reported)
+{
+    m.on_accepted(nullptr);
+    m.on_dialed(nullptr);
+    m.on_error(nullptr);
+    if(reported)
+        m.on_dial_failed(nullptr);
+    m.close();
+}
+
+template<typename Settle, typename Members, std::size_t... I>
+void mux_close_members(const Settle &settle, Members &members, std::index_sequence<I...>)
+{
+    (mux_close_member(std::get<I>(members), settle.reported(I)), ...);
+}
+
+template<typename M>
+void mux_withdraw_member(M &m)
+{
+    m.on_dial_failed(nullptr);
+    m.on_closed(nullptr);
+}
+
+// A member that has reported no longer holds the multiplexer's handlers, and may carry a later owner's.
 template<typename Settle, typename Members, std::size_t... I>
 void mux_withdraw_closed(const Settle &settle, Members &members, std::index_sequence<I...>)
 {
-    ((settle.reported(I) ? (void)0 : std::get<I>(members).on_closed(nullptr)), ...);
+    ((settle.reported(I) ? (void)0 : mux_withdraw_member(std::get<I>(members))), ...);
 }
 
 template<typename M>
