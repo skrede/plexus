@@ -6,10 +6,10 @@
 #include "plexus/io/reconnect_backoff.h"
 #include "plexus/io/reconnect_options.h"
 
+#include "plexus/io/detail/timed_wait.h"
 #include "plexus/io/detail/pending_ops.h"
 #include "plexus/io/detail/bounded_dial.h"
 #include "plexus/io/detail/outage_record.h"
-#include "plexus/io/detail/session_timer.h"
 #include "plexus/io/detail/io_error_class.h"
 
 #include "plexus/policy.h"
@@ -152,7 +152,7 @@ private:
     reconnect_options m_cfg;
     io::detail::pending_ops m_ops;
     // The backoff of a scheduled redial, and the deadline of a dial in flight.
-    io::detail::session_timer<Policy> m_timer;
+    io::detail::timed_wait<timer_type> m_timer;
     std::mt19937_64 m_rng;
     io::detail::outage_record<Clock> m_outage;
     io::detail::bounded_dial<Policy, Transport> m_dial;

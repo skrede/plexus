@@ -1,7 +1,7 @@
 #ifndef HPP_GUARD_PLEXUS_IO_DETAIL_BOUNDED_DIAL_H
 #define HPP_GUARD_PLEXUS_IO_DETAIL_BOUNDED_DIAL_H
 
-#include "plexus/io/detail/session_timer.h"
+#include "plexus/io/detail/timed_wait.h"
 
 #include "plexus/io/endpoint.h"
 
@@ -16,7 +16,7 @@ template<typename Policy, typename Transport>
 class bounded_dial
 {
 public:
-    bounded_dial(Transport &transport, io::endpoint endpoint, std::chrono::nanoseconds timeout, session_timer<Policy> &timer)
+    bounded_dial(Transport &transport, io::endpoint endpoint, std::chrono::nanoseconds timeout, timed_wait<typename Policy::timer_type> &timer)
             : m_in_flight(false)
             , m_transport(transport)
             , m_endpoint(std::move(endpoint))
@@ -78,7 +78,7 @@ private:
     bool m_in_flight;
     Transport &m_transport;
     io::endpoint m_endpoint;
-    session_timer<Policy> &m_timer;
+    timed_wait<typename Policy::timer_type> &m_timer;
     std::chrono::nanoseconds m_timeout;
 };
 

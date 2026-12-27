@@ -1,8 +1,8 @@
 #ifndef HPP_GUARD_PLEXUS_IO_DETAIL_SESSION_LIFECYCLE_H
 #define HPP_GUARD_PLEXUS_IO_DETAIL_SESSION_LIFECYCLE_H
 
+#include "plexus/io/detail/timed_wait.h"
 #include "plexus/io/detail/pending_ops.h"
-#include "plexus/io/detail/session_timer.h"
 #include "plexus/io/detail/engine_internal.h"
 
 #include "plexus/io/lifecycle_event.h"
@@ -71,7 +71,7 @@ struct session_lifecycle
     bool quiet_teardown;
     std::uint64_t session_id;
     bool forwarders_installed;
-    session_timer<Policy> timer;
+    timed_wait<typename Policy::timer_type> timer;
     std::uint64_t peer_session_id;
     bool ready_latched_this_cycle;
     bool closed_for_protocol_error;

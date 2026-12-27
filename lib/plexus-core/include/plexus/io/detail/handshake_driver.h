@@ -1,8 +1,8 @@
 #ifndef HPP_GUARD_PLEXUS_IO_DETAIL_HANDSHAKE_DRIVER_H
 #define HPP_GUARD_PLEXUS_IO_DETAIL_HANDSHAKE_DRIVER_H
 
+#include "plexus/io/detail/timed_wait.h"
 #include "plexus/io/detail/session_hooks.h"
-#include "plexus/io/detail/session_timer.h"
 #include "plexus/io/detail/control_sender.h"
 #include "plexus/io/detail/session_events.h"
 #include "plexus/io/detail/engine_internal.h"
@@ -48,8 +48,8 @@ class handshake_driver
 
 public:
     handshake_driver(session_type &session, session_hooks &hooks, bool is_inbound_bootstrap, attach_negotiator<Policy> &negotiator, const handshake_fsm_config &fsm_cfg,
-                     control_sender<Policy> &sender, session_events<Policy> &events, session_timer<Policy> &timer, const std::chrono::nanoseconds &timeout, const bool &torn_down,
-                     std::uint64_t &session_id, peer_context<Policy> &ctx, channel_type &channel, log::logger &logger)
+                     control_sender<Policy> &sender, session_events<Policy> &events, timed_wait<typename Policy::timer_type> &timer, const std::chrono::nanoseconds &timeout,
+                     const bool &torn_down, std::uint64_t &session_id, peer_context<Policy> &ctx, channel_type &channel, log::logger &logger)
             : m_fsm(fsm_cfg)
             , m_logger(logger)
             , m_torn_down(torn_down)
@@ -138,7 +138,7 @@ private:
     const bool &m_torn_down;
     channel_type &m_channel;
     session_type &m_session;
-    session_timer<Policy> &m_timer;
+    timed_wait<typename Policy::timer_type> &m_timer;
     session_events<Policy> &m_events;
     handshake_replies<Policy> m_replies;
     const handshake_fsm_config &m_fsm_cfg;

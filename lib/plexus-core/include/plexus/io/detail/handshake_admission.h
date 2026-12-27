@@ -2,8 +2,8 @@
 #define HPP_GUARD_PLEXUS_IO_DETAIL_HANDSHAKE_ADMISSION_H
 
 #include "plexus/io/detail/warn_line.h"
+#include "plexus/io/detail/timed_wait.h"
 #include "plexus/io/detail/session_hooks.h"
-#include "plexus/io/detail/session_timer.h"
 #include "plexus/io/detail/engine_internal.h"
 #include "plexus/io/detail/handshake_replies.h"
 
@@ -41,8 +41,8 @@ class handshake_admission
 
 public:
     handshake_admission(session_type &session, session_hooks &hooks, bool is_inbound_bootstrap, const handshake_fsm &fsm, handshake_replies<Policy> &replies,
-                        attach_negotiator<Policy> &negotiator, session_timer<Policy> &timer, const std::chrono::nanoseconds &timeout, const bool &torn_down, std::uint64_t &session_id,
-                        peer_context<Policy> &ctx, channel_type &channel, log::logger &logger)
+                        attach_negotiator<Policy> &negotiator, timed_wait<typename Policy::timer_type> &timer, const std::chrono::nanoseconds &timeout, const bool &torn_down,
+                        std::uint64_t &session_id, peer_context<Policy> &ctx, channel_type &channel, log::logger &logger)
             : m_logger(logger)
             , m_key_unconfirmed(false)
             , m_hooks(hooks)
@@ -112,7 +112,7 @@ private:
     bool m_is_inbound_bootstrap;
     peer_context<Policy> &m_ctx;
     std::uint64_t &m_session_id;
-    session_timer<Policy> &m_timer;
+    timed_wait<typename Policy::timer_type> &m_timer;
     handshake_replies<Policy> &m_replies;
     attach_negotiator<Policy> &m_negotiator;
     const std::chrono::nanoseconds &m_timeout;
