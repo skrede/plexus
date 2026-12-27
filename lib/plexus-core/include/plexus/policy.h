@@ -12,6 +12,9 @@
 
 namespace plexus {
 
+// A wait completes exactly once, and the completion may run inside the call that cancels or re-arms it or later. Its
+// error code is no reliable sign of a stale wait, since a cancel can come too late to change a queued success: a caller
+// compares generations.
 // expires_after has no return constraint: a steady-timer backend may return the
 // count of canceled waits.
 template<typename T>
