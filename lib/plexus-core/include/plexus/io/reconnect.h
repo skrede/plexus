@@ -3,21 +3,19 @@
 
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
-#include "plexus/io/reconnect_backoff.h"
 #include "plexus/io/reconnect_options.h"
 
 #include "plexus/io/detail/timed_wait.h"
 #include "plexus/io/detail/pending_ops.h"
 #include "plexus/io/detail/bounded_dial.h"
-#include "plexus/io/detail/outage_record.h"
 #include "plexus/io/detail/io_error_class.h"
+#include "plexus/io/detail/redial_schedule.h"
 
 #include "plexus/policy.h"
 
 #include "plexus/detail/compat.h"
 
 #include <chrono>
-#include <random>
 #include <cstdint>
 #include <utility>
 
@@ -32,11 +30,9 @@ public:
 
     reconnect(Transport &transport, typename Policy::executor_type executor, const reconnect_options &cfg, io::endpoint endpoint, std::uint64_t seed = 0,
               std::chrono::nanoseconds dial_timeout = {})
-            : m_cfg(cfg)
-            , m_ops()
+            : m_ops()
             , m_timer(executor, m_ops)
-            , m_rng(seed)
-            , m_outage()
+            , m_outage(cfg, seed)
             , m_dial(transport, std::move(endpoint), dial_timeout, m_timer)
             , m_denied(false)
     {
@@ -128,13 +124,11 @@ public:
     }
 
     // A transport drop of a dialed session, complete or still handshaking. A clean or intentional close must not route
-    // here, so a self-defending close never amplifies into a redial. With no failed attempt since the last completed
-    // session, the drop starts the outage the surrender bounds measure.
+    // here, so a self-defending close never amplifies into a redial.
     void on_channel_dropped()
     {
         mark_dial_settled();
-        if(m_outage.attempt() == 0)
-            m_outage.begin();
+        m_outage.note_drop();
         schedule_redial();
     }
 
@@ -149,12 +143,10 @@ public:
     }
 
 private:
-    reconnect_options m_cfg;
     io::detail::pending_ops m_ops;
     // The backoff of a scheduled redial, and the deadline of a dial in flight.
     io::detail::timed_wait<timer_type> m_timer;
-    std::mt19937_64 m_rng;
-    io::detail::outage_record<Clock> m_outage;
+    io::detail::redial_schedule<Clock> m_outage;
     io::detail::bounded_dial<Policy, Transport> m_dial;
     bool m_denied;
     plexus::detail::move_only_function<void()> m_on_redial_cb;
@@ -164,10 +156,10 @@ private:
     {
         if(m_denied)
             return;
-        m_outage.next_attempt();
-        if(m_outage.surrendered(m_cfg))
+        const auto wait = m_outage.next_wait();
+        if(!wait)
             return report_dead();
-        m_timer.arm(compute_backoff(m_cfg, m_outage.attempt(), m_rng), [this] { dial(); });
+        m_timer.arm(*wait, [this] { dial(); });
     }
 
     void dial()
