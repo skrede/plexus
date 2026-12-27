@@ -1,23 +1,20 @@
-#include "support/freertos_loopback_policy.h"
+#include "timer_loops.h"
 
 #include "plexus/io/detail/timed_wait.h"
 #include "plexus/io/detail/pending_ops.h"
 
-#include "plexus/inproc/inproc_bus.h"
-#include "plexus/inproc/inproc_policy.h"
-
 #include <catch2/catch_test_macros.hpp>
-#include <catch2/catch_template_test_macros.hpp>
 
 #include <chrono>
 #include <thread>
 #include <cstdint>
 #include <system_error>
 
+using plexus::testing::timer_loop;
+using plexus::testing::inproc_policy;
+using plexus::testing::freertos_policy;
 #if defined(PLEXUS_HAVE_ASIO)
-    #include "plexus/asio/asio_policy.h"
-
-    #include <asio/io_context.hpp>
+using plexus::testing::asio_policy;
 #endif
 
 using plexus::io::detail::timed_wait;
@@ -26,57 +23,6 @@ using plexus::io::detail::pending_ops;
 using namespace std::chrono_literals;
 
 namespace {
-
-using inproc_policy   = plexus::inproc::inproc_policy;
-using freertos_policy = plexus::testing::freertos_loopback_policy;
-
-template<typename Policy>
-struct timer_loop;
-
-template<>
-struct timer_loop<freertos_policy>
-{
-    void run()
-    {
-        executor.drain();
-    }
-
-    plexus::freertos::freertos_executor executor;
-};
-
-template<>
-struct timer_loop<inproc_policy>
-{
-    timer_loop()
-            : bus()
-            , executor(bus)
-    {
-    }
-
-    void run()
-    {
-        executor.drain();
-    }
-
-    plexus::inproc::inproc_bus<> bus;
-    plexus::inproc::inproc_executor<> executor;
-};
-
-#if defined(PLEXUS_HAVE_ASIO)
-using asio_policy = plexus::asio::asio_policy;
-
-template<>
-struct timer_loop<asio_policy>
-{
-    void run()
-    {
-        executor.restart();
-        executor.poll();
-    }
-
-    ::asio::io_context executor;
-};
-#endif
 
 template<typename Policy>
 struct wait_rig
@@ -126,11 +72,7 @@ bool queued_success_survives(wait_rig<asio_policy> &rig, Interfere interfere)
 
 }
 
-#if defined(PLEXUS_HAVE_ASIO)
-    #define TIMED_WAIT_TEST_CASE(title) TEMPLATE_TEST_CASE(title, "[seam][timed_wait]", inproc_policy, freertos_policy, asio_policy)
-#else
-    #define TIMED_WAIT_TEST_CASE(title) TEMPLATE_TEST_CASE(title, "[seam][timed_wait]", inproc_policy, freertos_policy)
-#endif
+#define TIMED_WAIT_TEST_CASE(title) EVERY_TIMER_TEST_CASE(title, "[seam][timed_wait]")
 
 TIMED_WAIT_TEST_CASE("timed_wait: a superseded wait never runs its handler")
 {

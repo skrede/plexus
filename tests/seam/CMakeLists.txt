@@ -105,13 +105,15 @@ plexus_add_catch_test(test_freertos_executor_post
     SOURCES test_freertos_executor_post.cpp
     LINKS plexus::core plexus::wire plexus::freertos)
 
-plexus_add_catch_test(test_timed_wait_timers
-    SOURCES test_timed_wait_timers.cpp
-    LINKS plexus::core plexus::inproc plexus::freertos)
-if(PLEXUS_ENABLE_ASIO_BACKEND)
-    target_link_libraries(test_timed_wait_timers PRIVATE plexus::asio)
-    target_compile_definitions(test_timed_wait_timers PRIVATE PLEXUS_HAVE_ASIO)
-endif()
+foreach(timer_test test_timed_wait_timers test_redial_wait_timers)
+    plexus_add_catch_test(${timer_test}
+        SOURCES ${timer_test}.cpp
+        LINKS plexus::core plexus::inproc plexus::freertos)
+    if(PLEXUS_ENABLE_ASIO_BACKEND)
+        target_link_libraries(${timer_test} PRIVATE plexus::asio)
+        target_compile_definitions(${timer_test} PRIVATE PLEXUS_HAVE_ASIO)
+    endif()
+endforeach()
 
 # The program turns the expected abort into exit status 1, because WILL_FAIL does not invert a signal.
 add_executable(test_freertos_live_task_abort test_freertos_live_task_abort.cpp)
