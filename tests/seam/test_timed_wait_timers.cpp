@@ -47,11 +47,11 @@ struct wait_rig
 };
 
 #if defined(PLEXUS_HAVE_ASIO)
-// Runs interfere between the moment the loop has queued a 5 ms wait's completion and the moment it runs. The timers come
-// due together and the loop queues their completions in expiry order, so interfere runs first. The result is whether the
-// success of a bare 5 ms timer outlived a cancel made at that same moment.
-template<typename Interfere>
-bool queued_success_survives(wait_rig<asio_policy> &rig, Interfere interfere)
+// Runs interfere between the moment the loop has queued the completion of the 5 ms wait that arm starts and the moment it
+// runs. The loop queues completions in expiry order, and the 1 ms timer is armed before the wait, so interfere runs first
+// on a stalled host too. The result is whether the success of a bare 5 ms timer outlived a cancel made at that same moment.
+template<typename Arm, typename Interfere>
+bool queued_success_survives(wait_rig<asio_policy> &rig, Arm arm, Interfere interfere)
 {
     plexus::asio::asio_timer first(rig.loop.executor);
     plexus::asio::asio_timer probe(rig.loop.executor);
@@ -63,6 +63,7 @@ bool queued_success_survives(wait_rig<asio_policy> &rig, Interfere interfere)
                 probe.cancel();
                 interfere();
             });
+    arm();
     probe.expires_after(5ms);
     probe.async_wait([&](std::error_code ec) { probed = ec; });
     rig.pass(20ms);
@@ -189,8 +190,9 @@ TEST_CASE("timed_wait: an asio wait already queued with success does nothing onc
     wait_rig<asio_policy> rig;
     std::int32_t superseded = 0;
     std::int32_t current    = 0;
-    rig.wait.arm(5ms, [&] { ++superseded; });
-    REQUIRE(queued_success_survives(rig, [&] { rig.wait.arm(1ms, [&] { ++current; }); }));
+    const auto arm          = [&] { rig.wait.arm(5ms, [&] { ++superseded; }); };
+    const auto supersede    = [&] { rig.wait.arm(1ms, [&] { ++current; }); };
+    REQUIRE(queued_success_survives(rig, arm, supersede));
     CHECK(superseded == 0);
 
     rig.pass(20ms);
@@ -202,9 +204,10 @@ TEST_CASE("timed_wait: an asio wait already queued with success does nothing onc
 TEST_CASE("timed_wait: an asio wait already queued with success does nothing once canceled", "[seam][timed_wait]")
 {
     wait_rig<asio_policy> rig;
-    std::int32_t ran = 0;
-    rig.wait.arm(5ms, [&] { ++ran; });
-    REQUIRE(queued_success_survives(rig, [&] { rig.wait.cancel(); }));
+    std::int32_t ran  = 0;
+    const auto arm    = [&] { rig.wait.arm(5ms, [&] { ++ran; }); };
+    const auto cancel = [&] { rig.wait.cancel(); };
+    REQUIRE(queued_success_survives(rig, arm, cancel));
 
     CHECK(ran == 0);
     CHECK_FALSE(rig.wait.armed());
