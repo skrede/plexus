@@ -16,8 +16,7 @@ class redial_schedule
 {
 public:
     redial_schedule(const reconnect_options &cfg, std::uint64_t seed)
-            : m_surrendered(false)
-            , m_attempt(0)
+            : m_attempt(0)
             , m_engine(seed)
             , m_options(cfg)
             , m_began()
@@ -45,8 +44,7 @@ public:
 
     void reset() noexcept
     {
-        m_attempt     = 0;
-        m_surrendered = false;
+        m_attempt = 0;
     }
 
     // Counts one failed attempt. Empty once that failure spends a bound, and then the engine is not drawn from.
@@ -63,18 +61,7 @@ public:
         return m_attempt;
     }
 
-    bool is_surrendered() const noexcept
-    {
-        return m_surrendered;
-    }
-
-    void mark_surrendered() noexcept
-    {
-        m_surrendered = true;
-    }
-
 private:
-    bool m_surrendered;
     std::uint32_t m_attempt;
     std::mt19937_64 m_engine;
     reconnect_options m_options;
