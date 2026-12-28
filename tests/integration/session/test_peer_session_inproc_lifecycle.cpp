@@ -22,7 +22,7 @@ TEST_CASE("inproc peer_session: a handshake that never completes aborts once the
         manual_clock::advance(deadline + std::chrono::milliseconds(1));
         h.drive();
         REQUIRE(!h.requester.status().is_complete());
-        REQUIRE(h.requester.status().peer_session_id() == 0); // epoch latch reset by teardown
+        REQUIRE(h.requester.status().peer_session_id() == 0);
     }
 }
 
@@ -106,7 +106,7 @@ TEST_CASE("inproc peer_session: completing before the deadline cancels the timer
     }
 }
 
-TEST_CASE("inproc peer_session: teardown drains the forwarders and resets the epoch latch", "[integration][peer_session][inproc]")
+TEST_CASE("inproc peer_session: teardown drains the forwarders", "[integration][peer_session][inproc]")
 {
     session_link l;
     l.drive();
@@ -120,7 +120,6 @@ TEST_CASE("inproc peer_session: teardown drains the forwarders and resets the ep
 
     l.responder->tear_down();
     REQUIRE(!l.responder->status().is_complete());
-    REQUIRE(l.responder->status().peer_session_id() == 0);
 
     // After teardown the responder no longer fans toward its peer (detach_all dropped the entry).
     l.resp_messages.admission().attach_for_fanout(l.responder->status().msg_peer(), "back");

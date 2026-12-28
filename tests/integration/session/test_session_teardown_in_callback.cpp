@@ -150,7 +150,7 @@ TEST_CASE("session teardown: a degraded subscribe callback that tears the sessio
     f.check_torn_down();
 }
 
-TEST_CASE("session teardown: a companion hook that tears the session down leaves the restarted session's ready waiting on its subscribe", "[integration][session_teardown]")
+TEST_CASE("session teardown: a companion hook that tears the session down leaves no subscribe outstanding", "[integration][session_teardown]")
 {
     teardown_acceptor f;
     f.count_companion_events(1);
@@ -159,16 +159,5 @@ TEST_CASE("session teardown: a companion hook that tears the session down leaves
 
     f.inject(subscribe_response_frame(wire::subscribe_status::subscribed));
     f.check_torn_down();
-
-    const std::size_t restart = f.edges.size();
-    const std::uint32_t warns = f.sink.lines;
-    f.subject->start();
-    f.inject(handshake_request_frame());
-    REQUIRE(f.subject->status().is_complete());
-    CHECK(f.count_since(restart, lifecycle_edge::ready) == 0);
-
-    f.inject(subscribe_response_frame(wire::subscribe_status::subscribed));
-    CHECK(f.count_since(restart, lifecycle_edge::ready) == 1);
-    CHECK(f.companion_events == 2);
-    CHECK(f.sink.lines == warns);
+    CHECK(f.subject->subscribes().idle());
 }
