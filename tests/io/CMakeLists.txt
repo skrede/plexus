@@ -87,6 +87,10 @@ plexus_add_catch_test(test_known_peers_aging
     SOURCES test_known_peers_aging.cpp test_known_peers_aging_session.cpp
     LINKS plexus::core plexus::wire plexus::inproc plexus::testing)
 
+plexus_add_catch_test(test_redial_schedule
+    SOURCES test_redial_schedule.cpp
+    LINKS plexus::core plexus::testing)
+
 # The oversize-boundary arithmetic is pinned against the real wire::udp_envelope_overhead constant.
 target_link_libraries(test_mtu_budget PRIVATE plexus::wire plexus::datagram)
 
