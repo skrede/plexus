@@ -173,7 +173,7 @@ private:
 
     void give_up(redial_state end)
     {
-        leave_for(end);
+        leave_dial_for(end);
         m_outage.mark_surrendered();
         if(m_on_dead_cb)
             m_on_dead_cb();
