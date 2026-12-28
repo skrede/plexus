@@ -78,7 +78,7 @@ public:
         m_handshake.start();
     }
 
-    // The establishment gate runs first, so a refused frame can never latch an epoch.
+    // The establishment gate runs first, so a refused frame can never latch an epoch. Confirming the key may tear the session down.
     void receive(std::span<const std::byte> frame)
     {
         if(m_lifecycle.torn_down)
@@ -90,7 +90,7 @@ public:
             return m_teardown.close_for_protocol_error(wire::close_cause::invalid_magic);
         }
         m_handshake.confirm_key();
-        switch(detail::classify(m_session.status().is_complete(), hdr->type))
+        switch(m_lifecycle.torn_down ? gate_verdict::unestablished : detail::classify(m_session.status().is_complete(), hdr->type))
         {
             case gate_verdict::unestablished:
                 return m_events.report_drop(drop_cause::unestablished);

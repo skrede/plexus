@@ -142,6 +142,8 @@ private:
     {
         m_events.report_drop(drop_cause::unacknowledged, entry.topic_hash);
         m_logger.warn("plexus: peer_session subscribe_unacknowledged");
+        if(!m_session.status().is_complete())
+            return;
         m_hooks.surface_subscribe_outcome(wire::subscribe_response{.topic_hash = entry.topic_hash, .status = wire::subscribe_status::unacknowledged});
         release();
     }

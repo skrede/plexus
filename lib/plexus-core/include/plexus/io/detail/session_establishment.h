@@ -49,6 +49,7 @@ public:
     session_establishment &operator=(const session_establishment &) = delete;
 
     // The dialer's heartbeat goes out first, so the responder's confirmation never waits for the heartbeat interval.
+    // The connect edge may tear the session down; a subscribe replayed after that would block the next session's.
     void establish(detail::engine_internal_t)
     {
         if(m_negotiator.engaged() && m_handshake.kind() == peer_kind::dialed)
@@ -56,6 +57,8 @@ public:
         m_lifecycle.last_admitted        = clock_type::now();
         m_lifecycle.forwarders_installed = true;
         fire_connect_edge();
+        if(!m_session.status().is_complete())
+            return;
         resubscribe_all();
         redeclare_all();
         m_lifecycle.maybe_fire_ready(m_session.subscribes().idle(), m_events);

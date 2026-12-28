@@ -2,8 +2,13 @@
 
 #include "plexus/io/lifecycle_event.h"
 
+#include "plexus/topic_qos.h"
+
+#include "plexus/testing/inspect.h"
+
 #include <catch2/catch_test_macros.hpp>
 
+#include <vector>
 #include <cstdint>
 
 using plexus::io::lifecycle_edge;
@@ -85,4 +90,28 @@ TEST_CASE("session_wait a current subscribe retry wait resends the unacknowledge
 
     CHECK(a.probe.sends == sent + 1);
     CHECK_FALSE(a.probe.closed);
+}
+
+TEST_CASE("session_wait a session torn down in the connected edge of its key confirmation sends nothing more and starts no wait", "[io][session_wait]")
+{
+    accepted_session a{true, true};
+    a.messages.demand().record(a.ctx.node_name, "wait/topic");
+    a.messages.declare("wait/topic", plexus::topic_qos{});
+    plexus::testing::inspect(*a.session)
+            .hooks()
+            .on_lifecycle(
+                    [&a](const plexus::io::lifecycle_event &e)
+                    {
+                        a.edges.push_back(e.edge);
+                        if(e.edge == lifecycle_edge::connected)
+                            a.session->tear_down();
+                    });
+    a.claim(true);
+    REQUIRE(a.edges.empty());
+    const std::int32_t sent = a.probe.sends;
+    a.claim(true);
+
+    CHECK(a.edges == std::vector{lifecycle_edge::connected, lifecycle_edge::disconnected});
+    CHECK(a.probe.sends == sent);
+    CHECK(a.session->pending().count() == 0);
 }

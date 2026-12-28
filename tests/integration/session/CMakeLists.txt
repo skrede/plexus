@@ -36,7 +36,7 @@ plexus_add_catch_test(test_session_identity
     LINKS plexus::core plexus::wire plexus::inproc)
 
 plexus_add_catch_test(test_session_teardown_in_callback
-    SOURCES test_session_teardown_in_callback.cpp
+    SOURCES test_session_teardown_in_callback.cpp test_session_teardown_in_edge.cpp
     LINKS plexus::core plexus::wire plexus::inproc)
 
 plexus_add_catch_test(test_subscribe_refusal_set
@@ -71,7 +71,7 @@ if(MSVC)
 endif()
 
 plexus_add_catch_test(test_subscribe_retry_inproc
-    SOURCES test_subscribe_retry_inproc.cpp
+    SOURCES test_subscribe_retry_inproc.cpp test_subscribe_retry_teardown_inproc.cpp
     LINKS plexus::core plexus::wire plexus::inproc)
 
 plexus_add_catch_test(test_crossed_dial_inproc

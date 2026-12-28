@@ -60,7 +60,7 @@ struct session_lifecycle
 
     void maybe_fire_ready(bool subscribes_idle, session_events<Policy> &events)
     {
-        if(!subscribes_idle || ready_latched_this_cycle)
+        if(!forwarders_installed || !subscribes_idle || ready_latched_this_cycle)
             return;
         ready_latched_this_cycle = true;
         events.fire_lifecycle(lifecycle_edge::ready);
