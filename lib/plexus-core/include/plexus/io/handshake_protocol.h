@@ -14,7 +14,6 @@ namespace plexus::io {
 enum class peer_fsm_state : std::uint8_t
 {
     not_connected,
-    dialing,
     handshaking,
     handshake_resolved
 };
@@ -25,7 +24,6 @@ enum class fsm_action : std::uint8_t
     send_request,
     send_response,
     complete,
-    retry,
     abort
 };
 
@@ -41,7 +39,6 @@ enum class handshake_outcome : std::uint8_t
 
 enum class dedup_decision : std::uint8_t
 {
-    none,
     keep_outbound,
     keep_inbound
 };
@@ -50,7 +47,6 @@ struct fsm_step_result
 {
     fsm_action action{fsm_action::none};
     handshake_outcome outcome{handshake_outcome::none};
-    dedup_decision dedup{dedup_decision::none};
 };
 
 struct handshake_fsm_config

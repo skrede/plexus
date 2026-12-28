@@ -74,14 +74,6 @@ bool racing_outbound(const F &f) noexcept
     return f.m_state == peer_fsm_state::handshaking || f.m_state == peer_fsm_state::handshake_resolved;
 }
 
-template<typename F>
-fsm_step_result complete_inbound(F &f, dedup_decision dedup) noexcept
-{
-    f.m_state            = peer_fsm_state::handshake_resolved;
-    f.m_complete_emitted = true;
-    return {.action = fsm_action::complete, .outcome = handshake_outcome::accept_inbound, .dedup = dedup};
-}
-
 inline fsm_step_result accept_inbound_no_complete() noexcept
 {
     return {.action = fsm_action::send_response, .outcome = handshake_outcome::accept_inbound};
@@ -94,24 +86,19 @@ inline dedup_decision arbitrate_dedup(const node_id &self_id, const node_id &pee
     return self_id > peer_id ? dedup_decision::keep_outbound : dedup_decision::keep_inbound;
 }
 
-template<typename F>
-dedup_decision arbitrate_dedup(const F &f) noexcept
-{
-    return arbitrate_dedup(f.m_cfg.self_id, f.m_peer_id);
-}
-
-// A fresh inbound bootstrap completes inbound-only (no counter-dial to arbitrate). A mid-dial
-// inbound with an outbound in flight is the second arrival of a simultaneous connect: arbitrate.
+// An inbound that races this side's own request completes too: which session of a simultaneous
+// connect survives is decided between the sessions, once the peer's identity is proven.
 template<typename F>
 fsm_step_result resolve_inbound(F &f, bool inbound_is_bootstrap) noexcept
 {
-    f.m_inbound_pending = true;
-    if(racing_outbound(f))
-        return f.m_complete_emitted ? accept_inbound_no_complete() : complete_inbound(f, arbitrate_dedup(f));
-    if(inbound_is_bootstrap)
-        return complete_inbound(f, dedup_decision::none);
+    const bool racing = racing_outbound(f);
+    if(racing && f.m_complete_emitted)
+        return accept_inbound_no_complete();
     f.m_state = peer_fsm_state::handshake_resolved;
-    return {.action = fsm_action::send_response, .outcome = handshake_outcome::accept_inbound};
+    if(!racing && !inbound_is_bootstrap)
+        return accept_inbound_no_complete();
+    f.m_complete_emitted = true;
+    return {.action = fsm_action::complete, .outcome = handshake_outcome::accept_inbound};
 }
 
 template<typename F>
@@ -121,10 +108,9 @@ fsm_step_result resolve_outbound(F &f) noexcept
         return {};
     if(f.m_complete_emitted)
         return {};
-    auto dedup           = f.m_inbound_pending ? arbitrate_dedup(f) : dedup_decision::none;
     f.m_state            = peer_fsm_state::handshake_resolved;
     f.m_complete_emitted = true;
-    return {.action = fsm_action::complete, .outcome = handshake_outcome::accept_outbound, .dedup = dedup};
+    return {.action = fsm_action::complete, .outcome = handshake_outcome::accept_outbound};
 }
 
 template<typename F>

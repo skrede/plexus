@@ -51,7 +51,6 @@ public:
                      control_sender<Policy> &sender, session_events<Policy> &events, timed_wait<typename Policy::timer_type> &timer, const std::chrono::nanoseconds &timeout,
                      const bool &torn_down, std::uint64_t &session_id, peer_context<Policy> &ctx, channel_type &channel, log::logger &logger)
             : m_fsm(fsm_cfg)
-            , m_logger(logger)
             , m_torn_down(torn_down)
             , m_channel(channel)
             , m_session(session)
@@ -98,10 +97,7 @@ public:
     {
         arm_handshake_timer();
         if(kind() == peer_kind::dialed)
-        {
-            execute(m_fsm.on_dial_started());
             execute(m_fsm.on_outbound_connected());
-        }
     }
 
     void on_request(std::span<const std::byte> inner)
@@ -134,7 +130,6 @@ public:
 
 private:
     handshake_fsm m_fsm;
-    log::logger &m_logger;
     const bool &m_torn_down;
     channel_type &m_channel;
     session_type &m_session;
@@ -160,8 +155,6 @@ private:
                 return;
             case fsm_action::complete:
                 return m_admission.on_complete();
-            case fsm_action::retry:
-                return m_logger.warn("plexus: peer_session retry_no_dialer");
             case fsm_action::abort:
                 return m_session.status().is_complete() ? m_replies.on_established_abort(step.outcome) : m_replies.on_abort(step.outcome);
             case fsm_action::none:

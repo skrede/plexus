@@ -25,7 +25,6 @@ class handshake_fsm
 public:
     explicit handshake_fsm(const handshake_fsm_config &cfg) noexcept
             : m_peer_id{}
-            , m_inbound_pending{false}
             , m_state{peer_fsm_state::not_connected}
             , m_complete_emitted{false}
             , m_cfg(cfg)
@@ -33,13 +32,6 @@ public:
             , m_last_seen_their_protocol_version{0}
             , m_handshake_retry_remaining{cfg.handshake_retry}
     {
-    }
-
-    fsm_step_result on_dial_started() noexcept
-    {
-        if(m_state == peer_fsm_state::not_connected || m_state == peer_fsm_state::dialing)
-            m_state = peer_fsm_state::dialing;
-        return {};
     }
 
     fsm_step_result on_outbound_connected() noexcept
@@ -90,8 +82,6 @@ public:
             m_state = peer_fsm_state::not_connected;
             return {.action = fsm_action::abort};
         }
-        if(m_state == peer_fsm_state::dialing)
-            return {.action = fsm_action::retry};
         return {};
     }
 
@@ -109,7 +99,6 @@ public:
     fsm_step_result on_torn_down() noexcept
     {
         m_state                     = peer_fsm_state::not_connected;
-        m_inbound_pending           = false;
         m_complete_emitted          = false;
         m_handshake_retry_remaining = m_cfg.handshake_retry;
         return {};
@@ -149,7 +138,6 @@ public:
 
 private:
     node_id m_peer_id;
-    bool m_inbound_pending;
     peer_fsm_state m_state;
     bool m_complete_emitted;
     handshake_fsm_config m_cfg;
@@ -165,10 +153,6 @@ private:
     friend void detail::record_identity(F &, const node_id &, std::uint64_t) noexcept;
     template<typename F>
     friend bool detail::racing_outbound(const F &) noexcept;
-    template<typename F>
-    friend fsm_step_result detail::complete_inbound(F &, dedup_decision) noexcept;
-    template<typename F>
-    friend dedup_decision detail::arbitrate_dedup(const F &) noexcept;
     template<typename F>
     friend fsm_step_result detail::resolve_inbound(F &, bool) noexcept;
     template<typename F>
