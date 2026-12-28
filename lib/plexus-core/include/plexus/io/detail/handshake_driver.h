@@ -6,10 +6,10 @@
 #include "plexus/io/detail/control_sender.h"
 #include "plexus/io/detail/session_events.h"
 #include "plexus/io/detail/engine_internal.h"
+#include "plexus/io/detail/handshake_window.h"
 #include "plexus/io/detail/handshake_replies.h"
 #include "plexus/io/detail/handshake_admission.h"
 
-#include "plexus/io/endpoint.h"
 #include "plexus/io/peer_kind.h"
 #include "plexus/io/peer_context.h"
 #include "plexus/io/handshake_fsm.h"
@@ -51,16 +51,13 @@ public:
                      control_sender<Policy> &sender, session_events<Policy> &events, timed_wait<typename Policy::timer_type> &timer, const std::chrono::nanoseconds &timeout,
                      const bool &torn_down, std::uint64_t &session_id, peer_context<Policy> &ctx, channel_type &channel, log::logger &logger)
             : m_fsm(fsm_cfg)
-            , m_torn_down(torn_down)
-            , m_channel(channel)
             , m_session(session)
-            , m_timer(timer)
             , m_events(events)
             , m_replies(session, negotiator, fsm_cfg, sender, events)
             , m_fsm_cfg(fsm_cfg)
             , m_negotiator(negotiator)
-            , m_admission(session, hooks, is_inbound_bootstrap, m_fsm, m_replies, negotiator, timer, timeout, torn_down, session_id, ctx, channel, logger)
-            , m_timeout(timeout)
+            , m_window(session, is_inbound_bootstrap, m_fsm, m_replies, timer, timeout, torn_down, channel, logger)
+            , m_admission(session, hooks, is_inbound_bootstrap, m_fsm, m_replies, negotiator, m_window, session_id, ctx, channel)
     {
     }
 
@@ -89,13 +86,13 @@ public:
 
     void on_torn_down() noexcept
     {
-        m_admission.reset();
+        m_window.reset();
         m_fsm.on_torn_down();
     }
 
     void start()
     {
-        arm_handshake_timer();
+        m_window.arm([this](const fsm_step_result &step) { execute(step); });
         if(kind() == peer_kind::dialed)
             execute(m_fsm.on_outbound_connected());
     }
@@ -130,16 +127,13 @@ public:
 
 private:
     handshake_fsm m_fsm;
-    const bool &m_torn_down;
-    channel_type &m_channel;
     session_type &m_session;
-    timed_wait<typename Policy::timer_type> &m_timer;
     session_events<Policy> &m_events;
     handshake_replies<Policy> m_replies;
     const handshake_fsm_config &m_fsm_cfg;
     attach_negotiator<Policy> &m_negotiator;
+    handshake_window<Policy> m_window;
     handshake_admission<Policy> m_admission;
-    const std::chrono::nanoseconds &m_timeout;
 
     void execute(const fsm_step_result &step)
     {
@@ -160,27 +154,6 @@ private:
             case fsm_action::none:
                 return;
         }
-    }
-
-    void arm_handshake_timer()
-    {
-        m_timer.arm(m_timeout,
-                    [this]
-                    {
-                        if(m_torn_down)
-                            return;
-                        const auto step = m_fsm.on_timeout();
-                        // An accepted session still waiting for its request is aborted as an expired dial is, unless its link is
-                        // point-to-point: that listen delivered the only channel, so it waits for its dialer.
-                        if(step.action == fsm_action::none && kind() == peer_kind::accepted && !m_session.status().is_complete() &&
-                           !point_to_point_scheme(m_channel.remote_endpoint().scheme))
-                            return m_replies.on_abort(handshake_outcome::none);
-                        execute(step);
-                        // A bounded handshake re-send keeps the window open: re-arm here so a subsequent
-                        // loss is also bounded. arm_handshake_timer stays the single source of the window.
-                        if(step.action == fsm_action::send_request)
-                            arm_handshake_timer();
-                    });
     }
 };
 
