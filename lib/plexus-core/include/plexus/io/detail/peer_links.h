@@ -87,7 +87,9 @@ public:
             return;
         if(!m_registry.ensure_slot(id, *ep, node_name_of(id)) || has_live_session(id))
             return;
-        m_registry.driver_for(id).start();
+        // A driver that gave up waits for a card or an explicit dial; wanting the peer is no news of it.
+        if(auto &driver = m_registry.driver_for(id); !driver.is_surrendered())
+            driver.start();
     }
 
     void note_card(const node_id &id)

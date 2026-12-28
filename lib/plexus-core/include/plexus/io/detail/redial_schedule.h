@@ -24,6 +24,13 @@ public:
     {
     }
 
+    // Starts an outage of its own, whatever the last one spent.
+    void open() noexcept
+    {
+        reset();
+        begin();
+    }
+
     void begin() noexcept
     {
         m_began = Clock::now();

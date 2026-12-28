@@ -21,8 +21,7 @@ class slot_redial
 public:
     slot_redial(slot_state<Policy, Transport, Clock> &state, slot_identity<Policy, Transport, Clock> &identity, slot_relocation<Policy, Transport, Clock> &relocation,
                 session_build_context<Policy> &build)
-            : m_dead(false)
-            , m_dropped(false)
+            : m_dropped(false)
             , m_build(build)
             , m_state(state)
             , m_identity(identity)
@@ -32,11 +31,6 @@ public:
 
     slot_redial(const slot_redial &)            = delete;
     slot_redial &operator=(const slot_redial &) = delete;
-
-    bool dead() const noexcept
-    {
-        return m_dead;
-    }
 
     void wire_redial()
     {
@@ -100,7 +94,6 @@ public:
     {
         if(ev.kind != peer_kind::dialed || (ev.edge != lifecycle_edge::connected && ev.edge != lifecycle_edge::reconnected))
             return;
-        m_dead = false;
         m_state.driver.note_connected();
     }
 
@@ -115,20 +108,18 @@ public:
     }
 
 private:
-    bool m_dead;
     bool m_dropped;
     session_build_context<Policy> &m_build;
     slot_state<Policy, Transport, Clock> &m_state;
     slot_identity<Policy, Transport, Clock> &m_identity;
     slot_relocation<Policy, Transport, Clock> &m_relocation;
 
-    // The driver reports dead from its own stack frame while it lives in the slot, so the slot is marked dead, never erased
-    // here. A session the surrender leaves live is torn down first, so its disconnected edge precedes the dead edge.
+    // The driver reports dead from its own stack frame while it lives in the slot, so the slot is never erased here. A
+    // session the surrender leaves live is torn down first, so its disconnected edge precedes the dead edge.
     void die()
     {
         if(m_state.session && !m_state.session->pending().closing())
             m_state.session->tear_down();
-        m_dead = true;
         fire_dead();
     }
 

@@ -5,7 +5,8 @@
 
 namespace plexus::io::detail {
 
-// A public base of the redial driver, so that whoever holds the driver reads the state and only the driver moves it.
+// A public base of the redial driver, so that whoever holds the driver reads the state. Only the driver moves it, except
+// that news of a peer lifts a surrender.
 class redial_progress
 {
 public:
@@ -28,6 +29,17 @@ public:
     bool redial_denied() const noexcept
     {
         return m_state == redial_state::denied || m_state == redial_state::closed;
+    }
+
+    bool is_surrendered() const noexcept
+    {
+        return m_state == redial_state::surrendered || m_state == redial_state::refused;
+    }
+
+    void lift_surrender() noexcept
+    {
+        if(is_surrendered())
+            m_state = redial_state::idle;
     }
 
 protected:

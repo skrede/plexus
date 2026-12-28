@@ -46,7 +46,7 @@ public:
     bool is_dead(const node_id &id) const
     {
         auto it = m_slots.find(id);
-        return it != m_slots.end() && it->second->dead();
+        return it != m_slots.end() && it->second->driver().is_surrendered();
     }
 
     std::uint32_t attempt_count(const node_id &id) const

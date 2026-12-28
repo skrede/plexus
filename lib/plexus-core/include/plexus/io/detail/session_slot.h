@@ -87,11 +87,6 @@ public:
         return m_state.driver;
     }
 
-    bool dead() const noexcept
-    {
-        return m_redial.dead();
-    }
-
     void wire_driver()
     {
         m_redial.wire_redial();
@@ -102,6 +97,7 @@ public:
     void note_card(const endpoint &ep)
     {
         m_relocation.note(ep);
+        m_state.driver.lift_surrender();
         m_redial.end_dropped();
     }
 

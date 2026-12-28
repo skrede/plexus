@@ -113,3 +113,7 @@ plexus_add_catch_test(test_dial_expiry_inproc
 plexus_add_catch_test(test_moved_card_inproc
     SOURCES test_moved_card_inproc.cpp test_moved_card_guard_inproc.cpp
     LINKS plexus::core plexus::wire plexus::inproc)
+
+plexus_add_catch_test(test_surrender_restart_inproc
+    SOURCES test_surrender_restart_inproc.cpp
+    LINKS plexus::core plexus::wire plexus::inproc)

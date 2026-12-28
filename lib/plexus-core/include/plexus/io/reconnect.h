@@ -56,7 +56,8 @@ public:
     {
         if(dialing() || m_ops.closing())
             return;
-        m_outage.begin();
+        if(state() != redial_state::backing_off)
+            m_outage.open();
         m_timer.cancel();
         dial();
     }
@@ -127,11 +128,6 @@ public:
         return m_outage.attempt();
     }
 
-    bool is_surrendered() const noexcept
-    {
-        return m_outage.is_surrendered();
-    }
-
 private:
     io::detail::pending_ops m_ops;
     // The backoff of a scheduled redial, and the deadline of a dial in flight.
@@ -174,7 +170,6 @@ private:
     void give_up(redial_state end)
     {
         leave_dial_for(end);
-        m_outage.mark_surrendered();
         if(m_on_dead_cb)
             m_on_dead_cb();
     }
