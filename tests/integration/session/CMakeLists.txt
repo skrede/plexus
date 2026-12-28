@@ -37,6 +37,7 @@ plexus_add_catch_test(test_session_identity
 
 plexus_add_catch_test(test_session_teardown_in_callback
     SOURCES test_session_teardown_in_callback.cpp test_session_teardown_in_edge.cpp
+        test_session_teardown_in_admission.cpp
     LINKS plexus::core plexus::wire plexus::inproc)
 
 plexus_add_catch_test(test_subscribe_refusal_set

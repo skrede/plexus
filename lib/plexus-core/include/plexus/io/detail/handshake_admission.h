@@ -81,9 +81,8 @@ public:
         if(!m_window.awaiting_confirmation())
             return;
         m_window.cancel();
-        if(m_hooks.admit_refused(m_session.status().peer_identity(), kind()))
-            return m_session.demote_loser(engine_internal_t{});
-        m_session.establishment(engine_internal_t{}).establish(engine_internal_t{});
+        if(hook_admits())
+            m_session.establishment(engine_internal_t{}).establish(engine_internal_t{});
     }
 
 private:
@@ -104,13 +103,24 @@ private:
         m_ctx.same_host = is_same_host(m_fsm.last_seen_peer_fingerprint(), m_fsm.local_fingerprint());
     }
 
+    // A refused session is demoted. The hook may tear the session down, which then stays closed whatever the hook answers.
+    bool hook_admits()
+    {
+        const bool refused = m_hooks.admit_refused(m_session.status().peer_identity(), kind());
+        if(m_session.lifecycle(engine_internal_t{}).torn_down)
+            return false;
+        if(refused)
+            m_session.demote_loser(engine_internal_t{});
+        return !refused;
+    }
+
     // The dialer's request carries no proof of the key, so an accepted secured session is held unannounced, unfiled and
     // out of the dedup until its keys confirm.
     void admit()
     {
         const bool held = m_negotiator.engaged() && kind() == peer_kind::accepted;
-        if(!held && m_hooks.admit_refused(m_session.status().peer_identity(), kind()))
-            return m_session.demote_loser(engine_internal_t{});
+        if(!held && !hook_admits())
+            return;
         if(const install_result result = m_negotiator.install_on_accept(engine_internal_t{}, channel_is_self_securing()); result != install_result::installed)
             return result == install_result::no_hook ? m_replies.refuse_posture() : m_replies.refuse_degraded();
         if(held)

@@ -3,15 +3,23 @@
 
 #include "test_psk_role_attach_common.h"
 
+#include "plexus/io/endpoint.h"
+#include "plexus/io/peer_kind.h"
 #include "plexus/io/security_event.h"
 #include "plexus/io/lifecycle_event.h"
 #include "plexus/io/handshake_protocol.h"
 
+#include "plexus/node_id.h"
+
+#include "plexus/testing/inspect.h"
+
 #include <catch2/catch_test_macros.hpp>
 
+#include <memory>
 #include <vector>
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 #include <algorithm>
 
 using namespace psk_role_attach_fixture;
@@ -112,4 +120,31 @@ TEST_CASE("io.psk_role_attach a dialer whose attach engaged security sends one h
     REQUIRE(l.resp.s->status().is_complete());
     REQUIRE(l.resp.stamps == 1);
     REQUIRE(l.req.stamps == 0);
+}
+
+TEST_CASE("io.psk_role_attach a dialer torn down by its admission hook installs no key and fires no edge", "[io][security_attach]")
+{
+    const keyed_psk dialer_key    = psk_key(0x01, 0xA0);
+    const keyed_psk responder_key = psk_key(0x02, 0xB0);
+
+    psk_role_pair l{{dialer_key, responder_key}, dialer_key, responder_key};
+    std::int32_t asked = 0;
+    l.transport.on_dialed(
+            [&](std::unique_ptr<inproc_channel<>> ch, const plexus::io::endpoint &)
+            {
+                l.req.start(std::move(ch), l.ex, l.sink, 0x02, 0x01, false);
+                plexus::testing::inspect(*l.req.s).hooks().on_admit_complete(
+                        [&](const plexus::node_id &, plexus::io::peer_kind)
+                        {
+                            ++asked;
+                            l.req.s->tear_down();
+                            return true;
+                        });
+            });
+    l.drive();
+
+    REQUIRE(asked == 1);
+    REQUIRE(l.req.installs == 0);
+    REQUIRE(l.req.lifecycle.empty());
+    REQUIRE_FALSE(l.req.s->status().is_complete());
 }

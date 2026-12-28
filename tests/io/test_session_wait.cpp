@@ -1,7 +1,9 @@
 #include "session_wait_fixture.h"
 
+#include "plexus/io/peer_kind.h"
 #include "plexus/io/lifecycle_event.h"
 
+#include "plexus/node_id.h"
 #include "plexus/topic_qos.h"
 
 #include "plexus/testing/inspect.h"
@@ -112,6 +114,31 @@ TEST_CASE("session_wait a session torn down in the connected edge of its key con
     a.claim(true);
 
     CHECK(a.edges == std::vector{lifecycle_edge::connected, lifecycle_edge::disconnected});
+    CHECK(a.probe.sends == sent);
+    CHECK(a.session->pending().count() == 0);
+}
+
+TEST_CASE("session_wait a session torn down by its admission hook as its key confirms fires nothing sends nothing more and starts no wait", "[io][session_wait]")
+{
+    accepted_session a{true, true};
+    a.messages.demand().record(a.ctx.node_name, "wait/topic");
+    plexus::testing::inspect(*a.session)
+            .hooks()
+            .on_admit_complete(
+                    [&a](const plexus::node_id &, plexus::io::peer_kind)
+                    {
+                        ++a.asked;
+                        a.session->tear_down();
+                        return true;
+                    });
+    a.claim(true);
+    const std::int32_t sent = a.probe.sends;
+    REQUIRE(a.asked == 0);
+    a.claim(true);
+
+    CHECK(a.asked == 1);
+    CHECK(a.edges.empty());
+    CHECK_FALSE(a.session->status().is_complete());
     CHECK(a.probe.sends == sent);
     CHECK(a.session->pending().count() == 0);
 }
