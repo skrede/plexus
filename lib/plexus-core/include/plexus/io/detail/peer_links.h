@@ -3,6 +3,7 @@
 
 #include "plexus/io/detail/pending_ops.h"
 #include "plexus/io/detail/observation_sinks.h"
+#include "plexus/io/detail/peer_session_claim.h"
 
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
@@ -85,7 +86,7 @@ public:
         auto ep = m_routes.peers().dial_target(id);
         if(!ep)
             return;
-        if(!m_registry.ensure_slot(id, *ep, node_name_of(id)) || has_live_session(id))
+        if(m_registry.ensure_slot(id, *ep, node_name_of(id)) == slot_claim::endpoint_claimed || has_live_session(id))
             return;
         // A driver that gave up waits for a card or an explicit dial; wanting the peer is no news of it.
         if(auto &driver = m_registry.driver_for(id); !driver.is_surrendered())
@@ -111,7 +112,7 @@ public:
         const auto id = endpoint_id(ep);
         if(m_registry.directory().is_connected(id))
             return;
-        if(!m_registry.ensure_slot(id, ep, node_name_of(id)) || has_live_session(id))
+        if(m_registry.ensure_slot(id, ep, node_name_of(id)) == slot_claim::endpoint_claimed || has_live_session(id))
             return;
         m_registry.driver_for(id).start();
     }

@@ -6,9 +6,17 @@
 #include "plexus/log/logger.h"
 
 #include <ranges>
+#include <cstdint>
 #include <algorithm>
 
 namespace plexus::io::detail {
+
+enum class slot_claim : std::uint8_t
+{
+    held,
+    created,
+    endpoint_claimed,
+};
 
 // A dial in flight or a live session holds a slot to its endpoint until it settles, and a closed driver never dials again.
 template<typename Slot>

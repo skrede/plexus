@@ -69,7 +69,7 @@ struct forget_rig : slot_rebuild_fixture
 
     void reach()
     {
-        REQUIRE(registry.ensure_slot(peer, dialed, "peer-node"));
+        REQUIRE(registry.ensure_slot(peer, dialed, "peer-node") != plexus::io::detail::slot_claim::endpoint_claimed);
         registry.driver_for(peer).start();
     }
 

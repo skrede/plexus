@@ -58,27 +58,25 @@ public:
         return m_directory;
     }
 
-    // Returns whether a slot for id exists after the call: false when the endpoint is already claimed
-    // by another peer (no slot is created), so callers must not reach for the driver in that case.
     // A torn-down accepted slot still filed under id is moved aside first, since it will never dial; an idle dialed slot
     // whose card now names another endpoint leaves service the way a superseded slot does.
-    bool ensure_slot(const node_id &id, const endpoint &ep, const std::string &node_name)
+    detail::slot_claim ensure_slot(const node_id &id, const endpoint &ep, const std::string &node_name)
     {
         auto held        = m_slots.find(id);
         const bool stale = held != m_slots.end() && detail::stale_dial_target(*held->second, ep);
         if(held != m_slots.end() && (m_reclaims.closing() || !(stale || held->second->out_of_service())))
-            return true;
+            return detail::slot_claim::held;
         if(m_table.endpoint_claimed(id, ep))
         {
             detail::warn_endpoint_claimed(m_build.logger);
-            return false;
+            return detail::slot_claim::endpoint_claimed;
         }
         if(held != m_slots.end() && stale)
             m_table.leave_service(*held->second);
         else if(held != m_slots.end())
             m_table.vacate(*held->second);
         m_table.emplace_dialed(id, ep, node_name);
-        return true;
+        return detail::slot_claim::created;
     }
 
     void build_session_for_endpoint(const endpoint &ep, std::unique_ptr<channel_type> channel)

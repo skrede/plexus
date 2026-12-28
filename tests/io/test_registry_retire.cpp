@@ -62,7 +62,7 @@ TEST_CASE("registry_retire an accept whose next inbound id a slot already holds 
 {
     slot_rebuild_fixture fx;
     const plexus::node_id taken = plexus::io::detail::inbound_slot_id(1);
-    REQUIRE(fx.registry.ensure_slot(taken, {"tcp", "198.51.100.8:4300"}, "taken-node"));
+    REQUIRE(fx.registry.ensure_slot(taken, {"tcp", "198.51.100.8:4300"}, "taken-node") != plexus::io::detail::slot_claim::endpoint_claimed);
 
     const plexus::node_id accepted = fx.registry.accept_session(std::make_unique<slot_channel>(fx.executor, fx.probes.emplace_back()));
     REQUIRE(accepted != taken);
