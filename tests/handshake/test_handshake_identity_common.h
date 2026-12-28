@@ -78,7 +78,6 @@ inline void complete_inbound(plexus::io::handshake_fsm &fsm)
 
 inline void complete_outbound(plexus::io::handshake_fsm &fsm)
 {
-    fsm.on_dial_started();
     fsm.on_outbound_connected();
     REQUIRE(fsm.on_response(response_from(k_peer)).action == plexus::io::fsm_action::complete);
 }

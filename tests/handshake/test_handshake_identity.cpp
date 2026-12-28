@@ -69,7 +69,6 @@ TEST_CASE("identity: a request refused for its protocol version writes no identi
 TEST_CASE("identity: a response from a peer other than the expected one aborts with reject_identity", "[handshake][identity]")
 {
     handshake_fsm fsm(config_expecting(k_peer));
-    fsm.on_dial_started();
     fsm.on_outbound_connected();
     const auto r = fsm.on_response(response_from(k_other));
     CHECK(r.action == fsm_action::abort);
@@ -91,7 +90,6 @@ TEST_CASE("identity: a config with no expected peer accepts any peer", "[handsha
     handshake_fsm inbound(config_for(k_self));
     CHECK(inbound.on_request(request_from(k_other), true).action == fsm_action::complete);
     handshake_fsm outbound(config_for(k_self));
-    outbound.on_dial_started();
     outbound.on_outbound_connected();
     CHECK(outbound.on_response(response_from(k_other)).action == fsm_action::complete);
 }

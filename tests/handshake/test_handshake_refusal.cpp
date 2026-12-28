@@ -27,7 +27,6 @@ constexpr std::uint64_t k_fingerprint = 0x1234;
 handshake_fsm armed_outbound()
 {
     handshake_fsm fsm(config_for(k_self));
-    fsm.on_dial_started();
     fsm.on_outbound_connected();
     return fsm;
 }

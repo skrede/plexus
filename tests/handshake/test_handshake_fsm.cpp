@@ -7,6 +7,8 @@
 
 #include "plexus/io/handshake_fsm.h"
 
+#include "plexus/io/detail/handshake_resolve.h"
+
 #include "plexus/node_id.h"
 
 #include "plexus/wire/handshake.h"
@@ -110,16 +112,9 @@ handshake_response good_response(node_id peer) noexcept
 constexpr node_id k_self = id_with_tail(0x10);
 constexpr node_id k_peer = id_with_tail(0x20);
 
-handshake_fsm dialing(const handshake_fsm_config &cfg = config_for(k_self)) noexcept
-{
-    handshake_fsm fsm(cfg);
-    fsm.on_dial_started();
-    return fsm;
-}
-
 handshake_fsm handshaking(const handshake_fsm_config &cfg = config_for(k_self)) noexcept
 {
-    auto fsm = dialing(cfg);
+    handshake_fsm fsm(cfg);
     fsm.on_outbound_connected();
     return fsm;
 }
@@ -131,12 +126,9 @@ handshake_fsm resolved() noexcept
     return fsm;
 }
 
-// Drive one FSM whose self is `mine` through a simultaneous connect against a
-// peer `theirs`, returning the dedup verdict on the completing inbound.
 dedup_decision verdict_on_race(node_id mine, node_id theirs) noexcept
 {
-    auto fsm = handshaking(config_for(mine));
-    return fsm.on_request(good_request(theirs), false).dedup;
+    return plexus::io::detail::arbitrate_dedup(mine, theirs);
 }
 
 void not_connected_row_tail()
@@ -171,13 +163,6 @@ void not_connected_row()
 {
     SECTION("not_connected")
     {
-        SECTION("on_dial_started -> dialing/none")
-        {
-            handshake_fsm fsm(config_for(k_self));
-            auto r = fsm.on_dial_started();
-            REQUIRE(fsm.state() == peer_fsm_state::dialing);
-            REQUIRE(r.action == fsm_action::none);
-        }
         SECTION("on_outbound_connected -> handshaking/send_request")
         {
             handshake_fsm fsm(config_for(k_self));
@@ -194,63 +179,6 @@ void not_connected_row()
             REQUIRE(r.outcome == handshake_outcome::accept_inbound);
         }
         not_connected_row_tail();
-    }
-}
-
-void dialing_row_tail()
-{
-    SECTION("on_response -> none (unsolicited: connection not yet established)")
-    {
-        // The dial is in flight but no outbound connection exists yet, so no
-        // send_request was emitted. A response here is unsolicited and ignored
-        // (the corrected resolve_outbound state guard).
-        auto fsm = dialing();
-        auto r   = fsm.on_response(good_response(k_peer));
-        REQUIRE(fsm.state() == peer_fsm_state::dialing);
-        REQUIRE(r.action == fsm_action::none);
-    }
-    SECTION("on_timeout -> retry, state stays dialing")
-    {
-        auto fsm = dialing();
-        auto r   = fsm.on_timeout();
-        REQUIRE(fsm.state() == peer_fsm_state::dialing);
-        REQUIRE(r.action == fsm_action::retry);
-    }
-    SECTION("on_torn_down -> not_connected/none")
-    {
-        auto fsm = dialing();
-        auto r   = fsm.on_torn_down();
-        REQUIRE(fsm.state() == peer_fsm_state::not_connected);
-        REQUIRE(r.action == fsm_action::none);
-    }
-}
-
-void dialing_row()
-{
-    SECTION("dialing")
-    {
-        SECTION("on_dial_started again -> stays dialing/none (idempotent re-dial)")
-        {
-            auto fsm = dialing();
-            auto r   = fsm.on_dial_started();
-            REQUIRE(fsm.state() == peer_fsm_state::dialing);
-            REQUIRE(r.action == fsm_action::none);
-        }
-        SECTION("on_outbound_connected -> handshaking/send_request")
-        {
-            auto fsm = dialing();
-            auto r   = fsm.on_outbound_connected();
-            REQUIRE(fsm.state() == peer_fsm_state::handshaking);
-            REQUIRE(r.action == fsm_action::send_request);
-        }
-        SECTION("on_request(non-bootstrap) -> handshake_resolved/send_response")
-        {
-            auto fsm = dialing();
-            auto r   = fsm.on_request(good_request(k_peer), false);
-            REQUIRE(fsm.state() == peer_fsm_state::handshake_resolved);
-            REQUIRE(r.action == fsm_action::send_response);
-        }
-        dialing_row_tail();
     }
 }
 
@@ -284,15 +212,6 @@ void handshaking_row()
 {
     SECTION("handshaking")
     {
-        SECTION("on_dial_started -> no-op, stays handshaking (no regression)")
-        {
-            // A stray dial once an outbound connection is established must NOT
-            // regress the session back to dialing and discard the connection.
-            auto fsm = handshaking();
-            auto r   = fsm.on_dial_started();
-            REQUIRE(fsm.state() == peer_fsm_state::handshaking);
-            REQUIRE(r.action == fsm_action::none);
-        }
         SECTION("on_outbound_connected again -> no-op, no second send_request")
         {
             // A duplicate connected event must NOT re-emit send_request on a
@@ -344,14 +263,6 @@ void handshake_resolved_row()
 {
     SECTION("handshake_resolved")
     {
-        SECTION("on_dial_started -> no-op, stays resolved (no regression)")
-        {
-            // A stray dial on a resolved session must NOT reset it back to dialing.
-            auto fsm = resolved();
-            auto r   = fsm.on_dial_started();
-            REQUIRE(fsm.state() == peer_fsm_state::handshake_resolved);
-            REQUIRE(r.action == fsm_action::none);
-        }
         SECTION("on_outbound_connected -> no-op, no send_request on resolved session")
         {
             auto fsm = resolved();
@@ -372,26 +283,22 @@ void handshake_resolved_row()
 
 }
 
-// Group A — full state x event matrix. Every reachable peer_fsm_state (4) crossed
-// with every on_* event (6) = 24 cells, ALL present and asserted, including the
+// Group A — full state x event matrix. Every reachable peer_fsm_state (3) crossed
+// with every on_* event but on_external_complete (5) = 15 cells, ALL present and asserted, including the
 // "nonsensical" re-entry cells, so no cell is ever undefined. Each cell builds a
 // fresh FSM driven to the target state, then fires the event under test once.
 TEST_CASE("A: state x event matrix is total and defined", "[handshake]")
 {
     not_connected_row();
-    dialing_row();
     handshaking_row();
     handshake_resolved_row();
 }
 
 // Group B — the OUTBOUND path proven as one contiguous dialer happy-path sequence:
-// dial -> connect -> request-sent -> response accepted -> complete/accept_outbound.
+// connect -> request-sent -> response accepted -> complete/accept_outbound.
 TEST_CASE("B: outbound path completes accept_outbound", "[handshake]")
 {
     handshake_fsm fsm(config_for(k_self));
-
-    REQUIRE(fsm.on_dial_started().action == fsm_action::none);
-    REQUIRE(fsm.state() == peer_fsm_state::dialing);
 
     auto connected = fsm.on_outbound_connected();
     REQUIRE(connected.action == fsm_action::send_request);
@@ -400,33 +307,29 @@ TEST_CASE("B: outbound path completes accept_outbound", "[handshake]")
     auto done = fsm.on_response(good_response(k_peer));
     REQUIRE(done.action == fsm_action::complete);
     REQUIRE(done.outcome == handshake_outcome::accept_outbound);
-    REQUIRE(done.dedup == dedup_decision::none);
     REQUIRE(fsm.state() == peer_fsm_state::handshake_resolved);
 }
 
-// Group C — the INBOUND path (on_request): a mid-dial inbound awaiting a response,
+// Group C — the INBOUND path (on_request): a non-bootstrap inbound awaiting a response,
 // a simultaneous-connect inbound with an outbound in flight, and a post-latch
 // second inbound arrival that must not re-complete.
 TEST_CASE("C: inbound path", "[handshake]")
 {
-    SECTION("C1: mid-dial inbound -> send_response/accept_inbound, await response")
+    SECTION("C1: non-bootstrap inbound -> send_response/accept_inbound, await response")
     {
         handshake_fsm fsm(config_for(k_self));
-        fsm.on_dial_started();
         auto r = fsm.on_request(good_request(k_peer), false);
         REQUIRE(r.action == fsm_action::send_response);
         REQUIRE(r.outcome == handshake_outcome::accept_inbound);
         REQUIRE(fsm.state() == peer_fsm_state::handshake_resolved);
     }
 
-    SECTION("C2: simultaneous connect (outbound in flight) -> complete/accept_inbound/dedup")
+    SECTION("C2: simultaneous connect (outbound in flight) -> complete/accept_inbound")
     {
-        // self id 0x20 > peer id 0x10, so the local outbound is the survivor.
         auto fsm = handshaking(config_for(id_with_tail(0x20)));
         auto r   = fsm.on_request(good_request(id_with_tail(0x10)), false);
         REQUIRE(r.action == fsm_action::complete);
         REQUIRE(r.outcome == handshake_outcome::accept_inbound);
-        REQUIRE(r.dedup == dedup_decision::keep_outbound);
         REQUIRE(fsm.state() == peer_fsm_state::handshake_resolved);
     }
 
@@ -442,7 +345,7 @@ TEST_CASE("C: inbound path", "[handshake]")
 
 // Group D — the inbound-only bootstrap, the COMMON path under demand-driven lazy
 // dial: a fresh inbound with inbound_is_bootstrap=true and no counter-direction
-// dial completes inbound-only with dedup=none and the latch set.
+// dial completes inbound-only with the latch set.
 TEST_CASE("D: inbound-only bootstrap completes accept_inbound, dedup none", "[handshake]")
 {
     handshake_fsm fsm(config_for(k_self));
@@ -450,7 +353,6 @@ TEST_CASE("D: inbound-only bootstrap completes accept_inbound, dedup none", "[ha
     auto r = fsm.on_request(good_request(k_peer), true);
     REQUIRE(r.action == fsm_action::complete);
     REQUIRE(r.outcome == handshake_outcome::accept_inbound);
-    REQUIRE(r.dedup == dedup_decision::none);
     REQUIRE(fsm.state() == peer_fsm_state::handshake_resolved);
 
     // The latch is set: a following matching response must NOT re-complete.
@@ -639,7 +541,7 @@ TEST_CASE("F: identity collision aborts reject_identity", "[handshake]")
 // unsigned high-bit edge (a leading 0xFF must outrank a leading 0x01).
 TEST_CASE("G: dedup arbitration is greater-wins, symmetric, and convergent", "[handshake]")
 {
-    SECTION("G1: two FSMs converge to the same surviving connection")
+    SECTION("G1: both sides converge to the same surviving connection")
     {
         constexpr node_id high = id_with_tail(0xAA);
         constexpr node_id low  = id_with_tail(0x05);
@@ -649,20 +551,6 @@ TEST_CASE("G: dedup arbitration is greater-wins, symmetric, and convergent", "[h
         // inbound) — that is convergence.
         REQUIRE(verdict_on_race(high, low) == dedup_decision::keep_outbound);
         REQUIRE(verdict_on_race(low, high) == dedup_decision::keep_inbound);
-    }
-
-    SECTION("G2: symmetry across both id orderings")
-    {
-        // GENERATE over both orderings of an id pair; whichever side holds the
-        // greater id must get keep_outbound and the other keep_inbound — mirrored.
-        auto pair = GENERATE(std::pair<node_id, node_id>{id_with_tail(0x80), id_with_tail(0x01)}, std::pair<node_id, node_id>{id_with_tail(0x01), id_with_tail(0x80)},
-                             // The unsigned high-bit edge: a leading 0xFF outranks a leading 0x01.
-                             std::pair<node_id, node_id>{id_with_head(0xFF), id_with_head(0x01)}, std::pair<node_id, node_id>{id_with_head(0x01), id_with_head(0xFF)});
-
-        node_id mine   = pair.first;
-        node_id theirs = pair.second;
-        auto expected  = mine > theirs ? dedup_decision::keep_outbound : dedup_decision::keep_inbound;
-        REQUIRE(verdict_on_race(mine, theirs) == expected);
     }
 
     SECTION("G-edge: unsigned high-bit compare, 0xFF > 0x01")
@@ -710,13 +598,12 @@ TEST_CASE("H: install-once completion latch", "[handshake]")
 
         fsm.on_torn_down();
 
-        fsm.on_dial_started();
         fsm.on_outbound_connected();
         REQUIRE(fsm.on_response(good_response(k_peer)).action == fsm_action::complete);
     }
 }
 
-// Group I — on_torn_down reset: state, latch, and inbound-pending all return to a
+// Group I — on_torn_down reset: state and latch return to a
 // clean not_connected cycle, and a full outbound OR inbound cycle works afterward.
 TEST_CASE("I: on_torn_down resets to a clean reusable cycle", "[handshake]")
 {
@@ -728,15 +615,12 @@ TEST_CASE("I: on_torn_down resets to a clean reusable cycle", "[handshake]")
         REQUIRE(reset.action == fsm_action::none);
         REQUIRE(fsm.state() == peer_fsm_state::not_connected);
 
-        fsm.on_dial_started();
         fsm.on_outbound_connected();
         REQUIRE(fsm.on_response(good_response(k_peer)).action == fsm_action::complete);
     }
 
-    SECTION("reset clears inbound-pending: a fresh bootstrap completes dedup none")
+    SECTION("reset after a simultaneous connect: a fresh bootstrap completes")
     {
-        // First a simultaneous connect sets inbound-pending; after torn-down a
-        // fresh inbound-only bootstrap must arbitrate dedup=none, not keep_*.
         auto fsm = handshaking(config_for(id_with_tail(0x20)));
         fsm.on_request(good_request(id_with_tail(0x10)), false);
 
@@ -744,7 +628,6 @@ TEST_CASE("I: on_torn_down resets to a clean reusable cycle", "[handshake]")
 
         auto fresh = fsm.on_request(good_request(id_with_tail(0x10)), true);
         REQUIRE(fresh.action == fsm_action::complete);
-        REQUIRE(fresh.dedup == dedup_decision::none);
     }
 }
 
@@ -842,18 +725,10 @@ void handshaking_timeout_sections()
 // Group K — the bounded lost-handshake retransmit. With retry=0 (the default) the
 // first handshaking-state timeout aborts, byte-identical to the locked behavior; a
 // non-zero budget re-sends the request and STAYS handshaking for exactly that many
-// timeouts before the next one aborts; a dialing-state timeout is untouched.
+// timeouts before the next one aborts.
 TEST_CASE("K: bounded handshake-request retransmit on the handshaking timeout", "[handshake]")
 {
     handshaking_timeout_sections();
-
-    SECTION("K3: a dialing-state timeout still returns retry regardless of the budget")
-    {
-        auto fsm = dialing(config_with_retry(k_self, 3));
-        auto r   = fsm.on_timeout();
-        REQUIRE(r.action == fsm_action::retry);
-        REQUIRE(fsm.state() == peer_fsm_state::dialing);
-    }
 
     SECTION("K4: on_torn_down restores the full budget for a fresh cycle")
     {
@@ -862,7 +737,6 @@ TEST_CASE("K: bounded handshake-request retransmit on the handshaking timeout", 
         REQUIRE(fsm.on_timeout().action == fsm_action::abort);
 
         fsm.on_torn_down();
-        fsm.on_dial_started();
         fsm.on_outbound_connected();
         REQUIRE(fsm.on_timeout().action == fsm_action::send_request);
         REQUIRE(fsm.on_timeout().action == fsm_action::abort);
