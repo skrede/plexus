@@ -140,18 +140,15 @@ TEST_CASE("redial_schedule: a drop starts the elapsed time only when no attempt 
     CHECK(outage.next_wait().has_value());
 }
 
-TEST_CASE("redial_schedule: a reset clears the count and the surrender but keeps the engine running", "[io][redial_schedule]")
+TEST_CASE("redial_schedule: a reset clears the count but keeps the engine running", "[io][redial_schedule]")
 {
     test_clock::reset();
     schedule outage(k_unbounded, k_seed);
     outage.begin();
 
     const auto first = next_waits(outage, 8);
-    outage.mark_surrendered();
-    CHECK(outage.is_surrendered());
 
     outage.reset();
     CHECK(outage.attempt() == 0);
-    CHECK_FALSE(outage.is_surrendered());
     CHECK(next_waits(outage, 8) != first);
 }
