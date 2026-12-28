@@ -1,0 +1,84 @@
+#ifndef HPP_GUARD_PLEXUS_IO_DETAIL_REDIAL_PROGRESS_H
+#define HPP_GUARD_PLEXUS_IO_DETAIL_REDIAL_PROGRESS_H
+
+#include "plexus/io/redial_state.h"
+
+namespace plexus::io::detail {
+
+// A public base of the redial driver, so that whoever holds the driver reads the state and only the driver moves it.
+class redial_progress
+{
+public:
+    redial_progress() noexcept
+            : m_state(redial_state::idle)
+    {
+    }
+
+    redial_state state() const noexcept
+    {
+        return m_state;
+    }
+
+    // An answered dial stays in flight until its channel is installed.
+    bool dialing() const noexcept
+    {
+        return m_state == redial_state::dialing || m_state == redial_state::installing;
+    }
+
+    bool redial_denied() const noexcept
+    {
+        return m_state == redial_state::denied || m_state == redial_state::closed;
+    }
+
+protected:
+    // The only way out of a denial.
+    void begin_dial() noexcept
+    {
+        if(m_state != redial_state::closed)
+            m_state = redial_state::dialing;
+    }
+
+    void answer_dial() noexcept
+    {
+        if(m_state == redial_state::dialing)
+            m_state = redial_state::installing;
+    }
+
+    void hand_over() noexcept
+    {
+        if(dialing())
+            m_state = redial_state::handed_over;
+    }
+
+    // No result moves a denied or a closed driver. The switch has no default arm so that a new state fails the build
+    // under -Wswitch until it is given a verdict here.
+    void leave_for(redial_state next) noexcept
+    {
+        switch(m_state)
+        {
+            case redial_state::closed:
+                return;
+            case redial_state::denied:
+                if(next == redial_state::closed)
+                    m_state = next;
+                return;
+            case redial_state::idle:
+            case redial_state::dialing:
+            case redial_state::installing:
+            case redial_state::handed_over:
+            case redial_state::connected:
+            case redial_state::backing_off:
+            case redial_state::surrendered:
+            case redial_state::refused:
+                m_state = next;
+                return;
+        }
+    }
+
+private:
+    redial_state m_state;
+};
+
+}
+
+#endif

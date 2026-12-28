@@ -9,6 +9,7 @@
 #include "plexus/io/detail/pending_ops.h"
 #include "plexus/io/detail/bounded_dial.h"
 #include "plexus/io/detail/io_error_class.h"
+#include "plexus/io/detail/redial_progress.h"
 #include "plexus/io/detail/redial_schedule.h"
 
 #include "plexus/policy.h"
@@ -23,18 +24,18 @@ namespace plexus::io {
 
 template<typename Policy, typename Transport, typename Clock = std::chrono::steady_clock>
     requires plexus::Policy<Policy>
-class reconnect
+class reconnect : public io::detail::redial_progress
 {
 public:
     using timer_type = typename Policy::timer_type;
 
     reconnect(Transport &transport, typename Policy::executor_type executor, const reconnect_options &cfg, io::endpoint endpoint, std::uint64_t seed = 0,
               std::chrono::nanoseconds dial_timeout = {})
-            : m_ops()
+            : io::detail::redial_progress()
+            , m_ops()
             , m_timer(executor, m_ops)
             , m_outage(cfg, seed)
             , m_dial(transport, std::move(endpoint), dial_timeout, m_timer)
-            , m_denied(false)
     {
     }
 
@@ -53,9 +54,8 @@ public:
     // use-after-free on the write completion.
     void start()
     {
-        if(m_dial.in_flight() || m_ops.closing())
+        if(dialing() || m_ops.closing())
             return;
-        m_denied = false;
         m_outage.begin();
         m_timer.cancel();
         dial();
@@ -68,27 +68,29 @@ public:
         if(e == io_error::operation_aborted)
             return;
         mark_dial_settled();
-        if(io::detail::is_permanent(e) && !m_denied)
-            return report_dead();
+        if(io::detail::is_permanent(e) && !redial_denied())
+            return give_up(redial_state::refused);
         schedule_redial();
     }
 
     void mark_dial_settled()
     {
-        m_dial.settle();
+        note_dial_answered();
+        hand_over();
     }
 
     void note_dial_answered()
     {
-        m_dial.answer();
+        if(dialing())
+            m_timer.cancel();
+        answer_dial();
     }
 
     // A completed session ends the outage, so no backoff may outlive it: left armed it would tear the session down.
     void note_connected()
     {
         m_outage.reset();
-        m_timer.cancel();
-        m_dial.cancel();
+        leave_dial_for(redial_state::connected);
     }
 
     // Forget means forget: awareness for this peer was withdrawn, so an armed backoff or a dial in flight is canceled
@@ -96,25 +98,13 @@ public:
     // the build seam, which consults redial_denied().
     void deny_redial()
     {
-        m_denied = true;
-        m_timer.cancel();
-        m_dial.cancel();
-    }
-
-    bool redial_denied() const noexcept
-    {
-        return m_denied;
-    }
-
-    bool dialing() const noexcept
-    {
-        return m_dial.in_flight();
+        leave_dial_for(redial_state::denied);
     }
 
     // Denies every redial for good; pending() settles once an armed wait has completed.
     void close()
     {
-        deny_redial();
+        leave_dial_for(redial_state::closed);
         m_ops.close();
     }
 
@@ -148,32 +138,42 @@ private:
     io::detail::timed_wait<timer_type> m_timer;
     io::detail::redial_schedule<Clock> m_outage;
     io::detail::bounded_dial<Policy, Transport> m_dial;
-    bool m_denied;
     plexus::detail::move_only_function<void()> m_on_redial_cb;
     plexus::detail::move_only_function<void()> m_on_dead_cb;
 
     void schedule_redial()
     {
-        if(m_denied)
+        if(redial_denied())
             return;
         const auto wait = m_outage.next_wait();
         if(!wait)
-            return report_dead();
+            return give_up(redial_state::surrendered);
+        leave_for(redial_state::backing_off);
         m_timer.arm(*wait, [this] { dial(); });
     }
 
     void dial()
     {
-        m_dial.reserve();
+        begin_dial();
         if(m_on_redial_cb)
             m_on_redial_cb();
         // Tearing the old session down can end in a forget or a close, which leaves nothing to dial.
-        if(m_dial.in_flight())
+        if(dialing())
             m_dial.issue([this] { notify_dial_failed(io_error::timed_out); });
     }
 
-    void report_dead()
+    void leave_dial_for(redial_state next)
     {
+        const bool in_flight = dialing();
+        leave_for(next);
+        m_timer.cancel();
+        if(in_flight)
+            m_dial.cancel();
+    }
+
+    void give_up(redial_state end)
+    {
+        leave_for(end);
         m_outage.mark_surrendered();
         if(m_on_dead_cb)
             m_on_dead_cb();
