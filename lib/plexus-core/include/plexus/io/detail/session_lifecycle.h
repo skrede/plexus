@@ -5,6 +5,7 @@
 #include "plexus/io/detail/pending_ops.h"
 #include "plexus/io/detail/engine_internal.h"
 
+#include "plexus/io/session_state.h"
 #include "plexus/io/lifecycle_event.h"
 #include "plexus/io/disconnect_cause.h"
 
@@ -19,22 +20,18 @@ template<typename Policy>
 class session_events;
 
 // Public because the session's parts share it: the handshake and the subscribe retry arm their waits on the timer, and
-// teardown and the intake read and reset the flags and epochs. The waits are declared before the timer that counts on them.
+// teardown and the intake read and move the state and the epochs. The waits are declared before the timer that counts on them.
 template<typename Policy>
 struct session_lifecycle
 {
     using clock_type = plexus::timer_clock_t<typename Policy::timer_type>;
 
     explicit session_lifecycle(typename Policy::executor_type executor)
-            : torn_down(false)
-            , waits()
-            , quiet_teardown(false)
+            : waits()
+            , state(session_state::handshaking)
             , session_id(0)
-            , forwarders_installed(false)
             , timer(executor, waits)
             , peer_session_id(0)
-            , ready_latched_this_cycle(false)
-            , closed_for_protocol_error(false)
             , disconnect_cause(io::disconnect_cause::unspecified)
             , last_admitted()
     {
@@ -55,26 +52,22 @@ struct session_lifecycle
 
     bool is_demoted(detail::engine_internal_t) const noexcept
     {
-        return quiet_teardown;
+        return state == session_state::demoted;
     }
 
     void maybe_fire_ready(bool subscribes_idle, session_events<Policy> &events)
     {
-        if(!forwarders_installed || !subscribes_idle || ready_latched_this_cycle)
+        if(!subscribes_idle || state != session_state::established)
             return;
-        ready_latched_this_cycle = true;
+        state = session_state::ready;
         events.fire_lifecycle(lifecycle_edge::ready);
     }
 
-    bool torn_down;
     pending_ops waits;
-    bool quiet_teardown;
+    session_state state;
     std::uint64_t session_id;
-    bool forwarders_installed;
     timed_wait<typename Policy::timer_type> timer;
     std::uint64_t peer_session_id;
-    bool ready_latched_this_cycle;
-    bool closed_for_protocol_error;
     io::disconnect_cause disconnect_cause;
     typename clock_type::time_point last_admitted;
 };

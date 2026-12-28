@@ -6,6 +6,7 @@
 #include "plexus/io/detail/session_lifecycle.h"
 #include "plexus/io/detail/subscribe_tracker.h"
 
+#include "plexus/io/session_state.h"
 #include "plexus/io/security_event.h"
 #include "plexus/io/lifecycle_event.h"
 #include "plexus/io/disconnect_cause.h"
@@ -60,20 +61,7 @@ public:
 
     void tear_down()
     {
-        const bool was_complete = m_lifecycle.forwarders_installed;
-        m_lifecycle.torn_down   = true;
-        m_lifecycle.timer.cancel();
-        m_lifecycle.waits.close();
-        m_messages.detach_all(m_session.status().msg_peer());
-        m_procedures.detach_all(m_session.status().rpc_peer());
-        m_lifecycle.peer_session_id          = 0;
-        m_lifecycle.forwarders_installed     = false;
-        m_lifecycle.ready_latched_this_cycle = false;
-        m_subscribes.reset();
-        m_handshake.on_torn_down();
-        m_channel.close();
-        if(was_complete && !m_lifecycle.quiet_teardown)
-            m_events.fire_lifecycle(lifecycle_edge::disconnected);
+        end(is_established(m_lifecycle.state));
     }
 
     void tear_down_with_cause(disconnect_cause cause)
@@ -84,8 +72,7 @@ public:
 
     void quiet_tear_down()
     {
-        m_lifecycle.quiet_teardown = true;
-        tear_down();
+        end(false);
     }
 
     // The close waits one handshake window, within which the remote demotes its own end, so it never crosses the remote's survivor completion.
@@ -93,31 +80,25 @@ public:
     {
         m_messages.detach_all(m_session.status().msg_peer());
         m_procedures.detach_all(m_session.status().rpc_peer());
-        m_lifecycle.forwarders_installed = false;
-        m_lifecycle.quiet_teardown       = true;
+        if(!has_ended(m_lifecycle.state))
+            m_lifecycle.state = session_state::demoted;
         m_subscribes.reset();
-        m_lifecycle.timer.arm(m_timeout,
-                              [this]
-                              {
-                                  if(!m_lifecycle.torn_down)
-                                      quiet_tear_down();
-                              });
+        m_lifecycle.timer.arm(m_timeout, [this] { tear_down(); });
     }
 
     void close_for_protocol_error(wire::close_cause)
     {
-        if(m_lifecycle.torn_down)
+        if(has_ended(m_lifecycle.state))
             return;
-        m_lifecycle.closed_for_protocol_error = true;
         m_logger.warn("plexus: peer_session protocol_close");
         tear_down();
     }
 
     void protocol_close(wire::close_cause cause)
     {
-        if(m_lifecycle.torn_down)
+        if(has_ended(m_lifecycle.state))
             return;
-        if(m_negotiator.engaged() && m_lifecycle.forwarders_installed)
+        if(m_negotiator.engaged() && is_established(m_lifecycle.state))
             m_events.fire_security(security_kind::stream_tamper_teardown, security_cause::tag_verify_failed);
         close_for_protocol_error(cause);
     }
@@ -134,6 +115,21 @@ private:
     attach_negotiator<Policy> &m_negotiator;
     const std::chrono::nanoseconds &m_timeout;
     procedure_forwarder<Policy> &m_procedures;
+
+    // The detach completes outstanding calls, whose callbacks still find the session in the state it ends from.
+    void end(bool announced)
+    {
+        m_lifecycle.timer.cancel();
+        m_lifecycle.waits.close();
+        m_messages.detach_all(m_session.status().msg_peer());
+        m_procedures.detach_all(m_session.status().rpc_peer());
+        m_lifecycle.state = session_state::closed;
+        m_subscribes.reset();
+        m_handshake.on_torn_down();
+        m_channel.close();
+        if(announced)
+            m_events.fire_lifecycle(lifecycle_edge::disconnected);
+    }
 };
 
 }

@@ -7,6 +7,7 @@
 
 #include "plexus/io/endpoint.h"
 #include "plexus/io/handshake_fsm.h"
+#include "plexus/io/session_state.h"
 #include "plexus/io/handshake_protocol.h"
 
 #include "plexus/log/logger.h"
@@ -36,11 +37,10 @@ class handshake_window
 
 public:
     handshake_window(session_type &session, bool is_inbound_bootstrap, handshake_fsm &fsm, handshake_replies<Policy> &replies, timed_wait<typename Policy::timer_type> &timer,
-                     const std::chrono::nanoseconds &timeout, const bool &torn_down, channel_type &channel, log::logger &logger)
+                     const std::chrono::nanoseconds &timeout, session_state &state, channel_type &channel, log::logger &logger)
             : m_fsm(fsm)
             , m_logger(logger)
-            , m_key_unconfirmed(false)
-            , m_torn_down(torn_down)
+            , m_state(state)
             , m_channel(channel)
             , m_session(session)
             , m_is_inbound_bootstrap(is_inbound_bootstrap)
@@ -53,9 +53,10 @@ public:
     handshake_window(const handshake_window &)            = delete;
     handshake_window &operator=(const handshake_window &) = delete;
 
+    // False again once the wait ends, so a frame handled while the admission is still being asked confirms nothing.
     bool awaiting_confirmation() const noexcept
     {
-        return m_key_unconfirmed;
+        return m_state == session_state::awaiting_confirm && m_timer.armed();
     }
 
     template<typename OnTimeout>
@@ -68,11 +69,12 @@ public:
     template<typename Close>
     void await_confirmation(Close close)
     {
-        m_key_unconfirmed = true;
+        if(!has_ended(m_state))
+            m_state = session_state::awaiting_confirm;
         m_timer.arm(m_timeout,
                     [this, close = std::move(close)]() mutable
                     {
-                        if(m_torn_down || !m_key_unconfirmed)
+                        if(m_state != session_state::awaiting_confirm)
                             return;
                         warn_unconfirmed();
                         close();
@@ -81,20 +83,13 @@ public:
 
     void cancel()
     {
-        m_key_unconfirmed = false;
         m_timer.cancel();
-    }
-
-    void reset() noexcept
-    {
-        m_key_unconfirmed = false;
     }
 
 private:
     handshake_fsm &m_fsm;
     log::logger &m_logger;
-    bool m_key_unconfirmed;
-    const bool &m_torn_down;
+    session_state &m_state;
     channel_type &m_channel;
     session_type &m_session;
     bool m_is_inbound_bootstrap;
@@ -105,8 +100,6 @@ private:
     template<typename OnTimeout>
     void expire(OnTimeout on_timeout)
     {
-        if(m_torn_down)
-            return;
         const fsm_step_result step = m_fsm.on_timeout();
         if(step.action == fsm_action::none && dialer_never_spoke())
             return m_replies.on_abort(handshake_outcome::none);

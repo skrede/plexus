@@ -13,6 +13,7 @@
 #include "plexus/io/peer_kind.h"
 #include "plexus/io/peer_context.h"
 #include "plexus/io/handshake_fsm.h"
+#include "plexus/io/session_state.h"
 #include "plexus/io/attach_negotiator.h"
 #include "plexus/io/handshake_protocol.h"
 
@@ -49,14 +50,14 @@ class handshake_driver
 public:
     handshake_driver(session_type &session, session_hooks &hooks, bool is_inbound_bootstrap, attach_negotiator<Policy> &negotiator, const handshake_fsm_config &fsm_cfg,
                      control_sender<Policy> &sender, session_events<Policy> &events, timed_wait<typename Policy::timer_type> &timer, const std::chrono::nanoseconds &timeout,
-                     const bool &torn_down, std::uint64_t &session_id, peer_context<Policy> &ctx, channel_type &channel, log::logger &logger)
+                     session_state &state, std::uint64_t &session_id, peer_context<Policy> &ctx, channel_type &channel, log::logger &logger)
             : m_fsm(fsm_cfg)
             , m_session(session)
             , m_events(events)
             , m_replies(session, negotiator, fsm_cfg, sender, events)
             , m_fsm_cfg(fsm_cfg)
             , m_negotiator(negotiator)
-            , m_window(session, is_inbound_bootstrap, m_fsm, m_replies, timer, timeout, torn_down, channel, logger)
+            , m_window(session, is_inbound_bootstrap, m_fsm, m_replies, timer, timeout, state, channel, logger)
             , m_admission(session, hooks, is_inbound_bootstrap, m_fsm, m_replies, negotiator, m_window, session_id, ctx, channel)
     {
     }
@@ -86,7 +87,6 @@ public:
 
     void on_torn_down() noexcept
     {
-        m_window.reset();
         m_fsm.on_torn_down();
     }
 

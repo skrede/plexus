@@ -9,6 +9,7 @@
 #include "plexus/io/detail/session_establishment.h"
 
 #include "plexus/io/peer_context.h"
+#include "plexus/io/session_state.h"
 #include "plexus/io/companion_event.h"
 #include "plexus/io/message_forwarder.h"
 #include "plexus/io/subscribe_retry_options.h"
@@ -159,22 +160,21 @@ private:
     void on_retry_due()
     {
         for(const auto &u : m_retry.take_due())
-            if(!m_lifecycle.torn_down)
+            if(!has_ended(m_lifecycle.state))
                 settle(u);
         arm();
     }
 
-    // The handshake owns the session timer until completion; the retry owns it after.
+    // The handshake owns the session timer until completion; the retry owns it after. A send that fails while the session
+    // establishes can tear it down there, so a session may be complete with its waits already closing.
     void arm()
     {
-        if(m_armed || !m_retry.waiting() || !m_session.status().is_complete())
+        if(m_armed || m_lifecycle.waits.closing() || !m_retry.waiting() || !m_session.status().is_complete())
             return;
         m_armed = true;
         m_lifecycle.timer.arm(m_retry.next_wait(),
                               [this]
                               {
-                                  if(m_lifecycle.torn_down)
-                                      return;
                                   m_armed = false;
                                   on_retry_due();
                               });

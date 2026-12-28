@@ -14,8 +14,8 @@
 #include "plexus/io/detail/subscribe_tracker.h"
 
 #include "plexus/io/io_error.h"
+#include "plexus/io/session_state.h"
 #include "plexus/io/object_carrier.h"
-#include "plexus/io/disconnect_cause.h"
 #include "plexus/io/attach_negotiator.h"
 
 #include "plexus/wire/frame.h"
@@ -67,10 +67,6 @@ public:
 
     void start()
     {
-        m_lifecycle.torn_down                 = false;
-        m_lifecycle.quiet_teardown            = false;
-        m_lifecycle.closed_for_protocol_error = false;
-        m_lifecycle.disconnect_cause          = disconnect_cause::unspecified;
         m_delivery.forget_unsolicited();
         m_negotiator.prime(engine_internal_t{});
         wire_channel_seams();
@@ -81,7 +77,7 @@ public:
     // The establishment gate runs first, so a refused frame can never latch an epoch. Confirming the key may tear the session down.
     void receive(std::span<const std::byte> frame)
     {
-        if(m_lifecycle.torn_down)
+        if(has_ended(m_lifecycle.state))
             return m_events.report_drop(drop_cause::unestablished);
         auto hdr = wire::decode_header(frame);
         if(!hdr)
@@ -90,7 +86,7 @@ public:
             return m_teardown.close_for_protocol_error(wire::close_cause::invalid_magic);
         }
         m_handshake.confirm_key();
-        switch(m_lifecycle.torn_down ? gate_verdict::unestablished : detail::classify(m_session.status().is_complete(), hdr->type))
+        switch(has_ended(m_lifecycle.state) ? gate_verdict::unestablished : detail::classify(m_session.status().is_complete(), hdr->type))
         {
             case gate_verdict::unestablished:
                 return m_events.report_drop(drop_cause::unestablished);
@@ -125,7 +121,7 @@ private:
                     // transport-drop reconnect.
                     if(e == io_error::would_block || e == io_error::message_too_large)
                         return;
-                    if(!m_lifecycle.torn_down && !m_lifecycle.closed_for_protocol_error)
+                    if(!has_ended(m_lifecycle.state))
                         m_hooks.fire_transport_drop();
                 });
         m_channel.on_protocol_close([this](wire::close_cause cause) { m_teardown.protocol_close(cause); });

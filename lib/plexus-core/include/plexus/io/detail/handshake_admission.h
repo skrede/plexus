@@ -10,6 +10,7 @@
 #include "plexus/io/peer_context.h"
 #include "plexus/io/handshake_fsm.h"
 #include "plexus/io/security_seam.h"
+#include "plexus/io/session_state.h"
 #include "plexus/io/host_fingerprint.h"
 #include "plexus/io/sealable_channel.h"
 #include "plexus/io/attach_negotiator.h"
@@ -107,7 +108,7 @@ private:
     bool hook_admits()
     {
         const bool refused = m_hooks.admit_refused(m_session.status().peer_identity(), kind());
-        if(m_session.lifecycle(engine_internal_t{}).torn_down)
+        if(has_ended(m_session.lifecycle(engine_internal_t{}).state))
             return false;
         if(refused)
             m_session.demote_loser(engine_internal_t{});

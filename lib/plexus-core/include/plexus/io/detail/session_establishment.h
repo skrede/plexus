@@ -8,6 +8,7 @@
 
 #include "plexus/io/peer_kind.h"
 #include "plexus/io/peer_context.h"
+#include "plexus/io/session_state.h"
 #include "plexus/io/lifecycle_event.h"
 #include "plexus/io/attach_negotiator.h"
 #include "plexus/io/message_forwarder.h"
@@ -54,8 +55,8 @@ public:
     {
         if(m_negotiator.engaged() && m_handshake.kind() == peer_kind::dialed)
             m_session.sender().emit_heartbeat();
-        m_lifecycle.last_admitted        = clock_type::now();
-        m_lifecycle.forwarders_installed = true;
+        m_lifecycle.last_admitted = clock_type::now();
+        m_lifecycle.state         = session_state::established;
         fire_connect_edge();
         if(!m_session.status().is_complete())
             return;

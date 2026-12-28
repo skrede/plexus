@@ -6,6 +6,7 @@
 #include "plexus/io/detail/session_lifecycle.h"
 
 #include "plexus/io/peer_context.h"
+#include "plexus/io/session_state.h"
 #include "plexus/io/message_forwarder.h"
 #include "plexus/io/procedure_forwarder.h"
 
@@ -31,7 +32,7 @@ public:
 
     bool is_complete() const noexcept
     {
-        return m_lifecycle.forwarders_installed;
+        return is_established(m_lifecycle.state);
     }
 
     // The identity the peer proved in the handshake. It differs from the slot's key on a dial by
