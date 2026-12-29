@@ -12,6 +12,7 @@
 
 #include <chrono>
 #include <vector>
+#include <cstddef>
 #include <cstdint>
 #include <utility>
 #include <optional>
@@ -96,7 +97,8 @@ public:
     }
 
     // Settling runs user callbacks, which may subscribe again or tear the session down, so the settled entries are
-    // handed out as a copy and the kept ones re-sent first.
+    // handed out as a copy and the kept ones re-sent first. A re-send that fails may end the session, which clears the
+    // kept entries.
     std::vector<unacked_subscribe> take_due()
     {
         std::vector<unacked_subscribe> kept;
@@ -105,7 +107,9 @@ public:
             (is_settled(u) ? settled : kept).push_back(u);
         m_unacked = std::move(kept);
         for(auto &u : m_unacked)
-            resend(u);
+            ++u.attempts;
+        for(std::size_t i = 0; i < m_unacked.size(); ++i)
+            resend(m_unacked[i].topic_hash);
         return settled;
     }
 
@@ -130,13 +134,10 @@ private:
     }
 
     // The re-send bypasses attach(): its subscribe gate holds demand as a set, so a second attach emits nothing.
-    void resend(unacked_subscribe &entry)
+    void resend(std::uint64_t topic_hash)
     {
-        if(const remembered_demand *d = demand_for(entry.topic_hash))
-        {
-            m_messages.demand().send_subscribe(engine_internal_t{}, m_channel, d->fqn, entry.topic_hash, d->type_id, d->qos, d->type_name);
-            ++entry.attempts;
-        }
+        if(const remembered_demand *d = demand_for(topic_hash))
+            m_messages.demand().send_subscribe(engine_internal_t{}, m_channel, d->fqn, topic_hash, d->type_id, d->qos, d->type_name);
     }
 };
 

@@ -232,6 +232,40 @@ TEST_CASE("session_failed_send a session torn down because a replayed subscribe 
     CHECK(a.messages.attach(a.session->status().msg_peer(), "failed/second"));
 }
 
+TEST_CASE("session_failed_send a session torn down because a repeated subscribe failed repeats no other", "[io][session_failed_send]")
+{
+    dropping_session a{false, true, 4};
+    a.demand("failed/first");
+    a.demand("failed/second");
+    a.claim(false);
+    REQUIRE(a.probe.sends == 3);
+    a.queue_expiry();
+    a.run();
+
+    CHECK(a.edges == std::vector{lifecycle_edge::connected, lifecycle_edge::disconnected});
+    a.check_ended();
+}
+
+TEST_CASE("session_failed_send a topic subscribed while a repeated subscribe fails leaves the attempts of the others counted", "[io][session_failed_send]")
+{
+    accepted_session a{false, true};
+    std::vector<std::uint64_t> settled;
+    plexus::testing::inspect(*a.session).hooks().on_transport_drop([&a] { a.session->subscribe("failed/third"); });
+    plexus::testing::inspect(*a.session).hooks().on_frame_dropped([&settled](const plexus::io::detail::drop_event &e) { settled.push_back(e.topic_hash); });
+    a.messages.demand().record(a.ctx.node_name, "failed/first");
+    a.messages.demand().record(a.ctx.node_name, "failed/second");
+    a.probe.fail_send = 4;
+    a.claim(false);
+
+    for(std::int32_t expiries = 0; settled.empty() && expiries < 20; ++expiries)
+    {
+        a.queue_expiry();
+        a.run();
+    }
+    CHECK(a.probe.closed);
+    CHECK(settled == std::vector{plexus::wire::fqn_topic_hash("failed/first"), plexus::wire::fqn_topic_hash("failed/second")});
+}
+
 TEST_CASE("session_failed_send a session torn down because a declaration failed sends no other", "[io][session_failed_send]")
 {
     dropping_session a{false, true, 2};
