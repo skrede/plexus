@@ -54,13 +54,14 @@ public:
 
 protected:
     // The only way out of a denial.
-    void begin_dial() noexcept
+    dial_token begin_dial() noexcept
     {
         if(m_state == redial_state::closed)
-            return;
+            return m_token;
         m_state = redial_state::dialing;
         if(++m_token.generation == 0)
             ++m_token.generation;
+        return m_token;
     }
 
     void answer_dial() noexcept

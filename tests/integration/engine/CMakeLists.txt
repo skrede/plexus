@@ -41,6 +41,10 @@ plexus_add_catch_test(test_dial_cancel_inproc
     SOURCES test_dial_cancel_inproc.cpp
     LINKS plexus::core plexus::wire plexus::inproc)
 
+plexus_add_catch_test(test_redial_reentry_inproc
+    SOURCES test_redial_reentry_inproc.cpp
+    LINKS plexus::core plexus::wire plexus::inproc)
+
 plexus_add_catch_test(test_shared_receive_route
     SOURCES test_shared_receive_route.cpp
     LINKS plexus::core plexus::wire plexus::inproc)

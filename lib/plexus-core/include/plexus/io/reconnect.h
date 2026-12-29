@@ -150,12 +150,12 @@ private:
 
     void dial()
     {
-        begin_dial();
+        const auto minted = begin_dial();
         if(m_on_redial_cb)
             m_on_redial_cb();
-        // Tearing the old session down can end in a forget or a close, which leaves nothing to dial.
-        if(dialing())
-            m_dial.issue(token(), [this] { notify_dial_failed(io_error::timed_out); });
+        // Tearing the old session down can end in a forget, a close or a newer dial, which leaves nothing to dial here.
+        if(dialing() && token() == minted)
+            m_dial.issue(minted, [this] { notify_dial_failed(io_error::timed_out); });
     }
 
     void leave_dial_for(redial_state next)
