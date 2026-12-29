@@ -92,6 +92,10 @@ plexus_add_catch_test(test_mux_unserved_scheme
     SOURCES test_mux_unserved_scheme.cpp
     LINKS plexus::plexus plexus::asio plexus::testing plexus::discovery)
 
+plexus_add_catch_test(test_mux_dial_token
+    SOURCES test_mux_dial_token.cpp
+    LINKS plexus::core plexus::wire plexus::asio)
+
 plexus_add_catch_test(test_mux_close_pending_dial
     SOURCES test_mux_close_pending_dial.cpp
     LINKS plexus::core plexus::wire plexus::inproc)

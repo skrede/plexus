@@ -3,6 +3,7 @@
 
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
+#include "plexus/io/dial_token.h"
 #include "plexus/io/accept_config.h"
 #include "plexus/io/mux_selection.h"
 #include "plexus/io/bound_endpoint.h"
@@ -89,18 +90,18 @@ public:
         return bound;
     }
 
-    void dial(const endpoint &ep)
+    void dial(const endpoint &ep, dial_token token = {})
     {
         const std::size_t route = route_of(ep);
         if(route >= sizeof...(Members))
-            return refuse_dial(ep);
-        dispatch(route, [&](auto &m) { m.dial(ep); });
+            return refuse_dial(ep, token);
+        dispatch(route, [&](auto &m) { detail::mux_dial(m, ep, token); });
     }
 
     // Never routed: the selection hook may acquire a medium, or pick another member than the one that dialed.
-    void cancel_dial(const endpoint &ep)
+    void cancel_dial(const endpoint &ep, dial_token token = {})
     {
-        std::apply([&](auto &...m) { (detail::mux_cancel_dial(m, ep), ...); }, m_members);
+        std::apply([&](auto &...m) { (detail::mux_cancel_dial(m, ep, token), ...); }, m_members);
     }
 
     void set_accept_config(const accept_config &cfg)
@@ -161,14 +162,14 @@ private:
     }
 
     // The count ends before the report runs, because the sink it reaches may destroy the multiplexer.
-    void refuse_dial(const endpoint &ep)
+    void refuse_dial(const endpoint &ep, dial_token token = {})
     {
         m_settle.pending().begin();
         this->post(
-                [this, ep]
+                [this, ep, token]
                 {
                     m_settle.pending().end();
-                    this->report_dial_failed(ep, io_error::unsupported);
+                    this->report_dial_failed(ep, io_error::unsupported, token);
                 });
     }
 

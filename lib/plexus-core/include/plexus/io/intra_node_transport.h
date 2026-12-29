@@ -3,6 +3,7 @@
 
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
+#include "plexus/io/dial_token.h"
 #include "plexus/io/accept_config.h"
 #include "plexus/io/bound_endpoint.h"
 #include "plexus/io/transport_selector.h"
@@ -63,11 +64,11 @@ public:
         return plexus::detail::unexpected(io_error::unsupported);
     }
 
-    void dial(const endpoint &)
+    void dial(const endpoint &, dial_token = {})
     {
     }
 
-    void cancel_dial(const endpoint &)
+    void cancel_dial(const endpoint &, dial_token = {})
     {
     }
 
