@@ -27,6 +27,8 @@ struct channel_probe
     std::int32_t sends  = 0;
     std::int32_t closes = 0;
     bool closed         = false;
+    // The send, counted from 1, that breaks the channel and reports it before returning.
+    std::int32_t fail_send = 0;
     std::vector<std::string> events;
 };
 
@@ -64,7 +66,8 @@ public:
 
     void send(std::span<const std::byte>)
     {
-        ++m_probe.sends;
+        if(++m_probe.sends == m_probe.fail_send)
+            fail();
     }
 
     void close()
@@ -113,6 +116,14 @@ private:
     plexus::detail::move_only_function<void(io::io_error)> m_on_error_cb;
     plexus::detail::move_only_function<void(wire::close_cause)> m_on_protocol_close_cb;
     plexus::detail::move_only_function<void(std::span<const std::byte>)> m_on_data_cb;
+
+    void fail()
+    {
+        auto on_error = std::exchange(m_on_error_cb, nullptr);
+        close();
+        if(on_error)
+            on_error(io::io_error::connection_reset);
+    }
 
     void notify_closed()
     {

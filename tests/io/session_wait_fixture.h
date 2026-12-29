@@ -58,7 +58,13 @@ inline io::security::hmac_fn constant_mac()
 
 inline io::handshake_fsm_config responder_cfg(const io::security::attach_policy *policy)
 {
-    return {.self_id = node_id{std::byte{0x0a}}, .version_major = 1, .version_minor = 0, .compatible_version_major = 1, .compatible_version_minor = 0, .attach_policy = policy};
+    return {.self_id                  = node_id{std::byte{0x0a}},
+            .version_major            = 1,
+            .version_minor            = 0,
+            .compatible_version_major = 1,
+            .compatible_version_minor = 0,
+            .attach_policy            = policy,
+            .handshake_retry          = 1};
 }
 
 // The responder answers a request naming a key id it holds before the dialer proves that key, so a proof-less request
@@ -102,11 +108,11 @@ struct warn_count final : log::logger
     }
 };
 
-// One accepted session over the race harness, so a test decides when its timer's expiry is queued and when it runs.
+// One session over the race harness, so a test decides when its timer's expiry is queued and when it runs.
 // The admission hook answers `first` once and admits after that.
 struct accepted_session
 {
-    accepted_session(bool secured, bool admitted)
+    accepted_session(bool secured, bool admitted, bool inbound = true)
             : first(admitted)
             , logger()
             , asked(0)
@@ -121,7 +127,7 @@ struct accepted_session
             , session()
     {
         ctx.channel = std::make_unique<slot_channel>(executor, probe);
-        session.emplace(ctx, executor, responder_cfg(secured ? &policy : nullptr), std::chrono::seconds(1), messages, procedures, true, logger);
+        session.emplace(ctx, executor, responder_cfg(secured ? &policy : nullptr), std::chrono::seconds(1), messages, procedures, inbound, logger);
         if(secured)
             secure();
         session->subscribes().configure(io::subscribe_retry_options{});

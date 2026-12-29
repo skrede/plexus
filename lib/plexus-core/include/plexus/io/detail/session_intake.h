@@ -130,12 +130,14 @@ private:
     }
 
     // A frame whose non-zero session_id differs from the latched epoch is a previous-session straggler; it is dropped and
-    // the session stays open.
+    // the session stays open. Noting the frame may send declarations, and one that fails to send may end the session.
     void admit_frame(const wire::frame_header &hdr, std::span<const std::byte> frame)
     {
         if(hdr.session_id != 0 && m_lifecycle.peer_session_id != 0 && hdr.session_id != m_lifecycle.peer_session_id)
             return m_events.report_drop(drop_cause::foreign_session);
         note_admitted(hdr);
+        if(has_ended(m_lifecycle.state))
+            return m_events.report_drop(drop_cause::unestablished);
         m_dispatch.route(frame);
     }
 

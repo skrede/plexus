@@ -104,8 +104,9 @@ private:
         if(step.action == fsm_action::none && dialer_never_spoke())
             return m_replies.on_abort(handshake_outcome::none);
         on_timeout(step);
-        // A bounded handshake re-send keeps the window open: re-arm here so a subsequent loss is also bounded.
-        if(step.action == fsm_action::send_request)
+        // A bounded handshake re-send keeps the window open: re-arm here so a subsequent loss is also bounded. One that
+        // fails to send may have ended the session.
+        if(step.action == fsm_action::send_request && !has_ended(m_state))
             arm(std::move(on_timeout));
     }
 

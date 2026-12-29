@@ -165,11 +165,10 @@ private:
         arm();
     }
 
-    // The handshake owns the session timer until completion; the retry owns it after. A send that fails while the session
-    // establishes can tear it down there, so a session may be complete with its waits already closing.
+    // The handshake owns the session timer until completion; the retry owns it after.
     void arm()
     {
-        if(m_armed || m_lifecycle.waits.closing() || !m_retry.waiting() || !m_session.status().is_complete())
+        if(m_armed || !m_retry.waiting() || !m_session.status().is_complete())
             return;
         m_armed = true;
         m_lifecycle.timer.arm(m_retry.next_wait(),

@@ -50,11 +50,14 @@ public:
     session_establishment &operator=(const session_establishment &) = delete;
 
     // The dialer's heartbeat goes out first, so the responder's confirmation never waits for the heartbeat interval.
-    // The connect edge may tear the session down; a subscribe replayed after that would block the next session's.
+    // A send that fails, or the connect edge, may end the session; a subscribe replayed after that would block the next
+    // session's.
     void establish(detail::engine_internal_t)
     {
         if(m_negotiator.engaged() && m_handshake.kind() == peer_kind::dialed)
             m_session.sender().emit_heartbeat();
+        if(has_ended(m_lifecycle.state))
+            return;
         m_lifecycle.last_admitted = clock_type::now();
         m_lifecycle.state         = session_state::established;
         fire_connect_edge();
@@ -70,7 +73,12 @@ public:
     // resubscribe_all replays the demand. Declarations survive teardown; only a re-declare rewrites one.
     void redeclare_all()
     {
-        m_messages.declarations().for_each([this](const wire::topic_declaration &td) { m_session.declare(td); });
+        m_messages.declarations().for_each(
+                [this](const wire::topic_declaration &td)
+                {
+                    if(!has_ended(m_lifecycle.state))
+                        m_session.declare(td);
+                });
     }
 
 private:
@@ -97,7 +105,11 @@ private:
     void resubscribe_all()
     {
         for(const auto &demand : m_messages.demand().remembered_topics(m_ctx.node_name))
+        {
             m_session.subscribe(demand.fqn, demand.qos, demand.type_id, demand.type_name);
+            if(has_ended(m_lifecycle.state))
+                return;
+        }
     }
 };
 

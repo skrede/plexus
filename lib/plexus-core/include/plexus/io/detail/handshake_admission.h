@@ -62,13 +62,15 @@ public:
 
     // Install-once: a second complete (the simultaneous-connect tail) no-ops, as does one while the keys await
     // confirmation. A bootstrap inbound still sends the accept response — that is how the dialer learns it was
-    // accepted and mints its own epoch.
+    // accepted and mints its own epoch. A response that fails to send may end the session before it returns.
     void on_complete()
     {
         if(m_session.status().is_complete() || m_window.awaiting_confirmation())
             return;
         if(m_is_inbound_bootstrap && !m_replies.send_response(handshake_outcome::accept_inbound))
             return m_replies.refuse_degraded();
+        if(ended())
+            return;
         m_window.cancel();
         m_session_id = m_ctx.epochs.next();
         record_same_host();
@@ -98,6 +100,11 @@ private:
     handshake_replies<Policy> &m_replies;
     attach_negotiator<Policy> &m_negotiator;
 
+    bool ended() const noexcept
+    {
+        return has_ended(m_session.lifecycle(engine_internal_t{}).state);
+    }
+
     // A null/absent peer fingerprint is conservatively NOT same-host.
     void record_same_host() noexcept
     {
@@ -108,7 +115,7 @@ private:
     bool hook_admits()
     {
         const bool refused = m_hooks.admit_refused(m_session.status().peer_identity(), kind());
-        if(has_ended(m_session.lifecycle(engine_internal_t{}).state))
+        if(ended())
             return false;
         if(refused)
             m_session.demote_loser(engine_internal_t{});
