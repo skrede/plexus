@@ -76,7 +76,7 @@ struct lone_session
     {
         prime();
         transport.on_accepted([this, accepted, self](std::unique_ptr<inproc_channel<>> ch) { accepted ? build(std::move(ch), self, true) : hold(std::move(ch)); });
-        transport.on_dialed([this, accepted, self](std::unique_ptr<inproc_channel<>> ch, const plexus::io::endpoint &)
+        transport.on_dialed([this, accepted, self](std::unique_ptr<inproc_channel<>> ch, const plexus::io::endpoint &, plexus::io::dial_token)
                             { accepted ? hold(std::move(ch)) : build(std::move(ch), self, false); });
         transport.listen({"inproc", "svc"});
         transport.dial({"inproc", "svc"});

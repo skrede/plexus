@@ -130,7 +130,7 @@ TEST_CASE("engine close holds nothing after the report, so a destroyed engine le
     rig.ex.drain();
     REQUIRE(closing->pending().settled());
 
-    rig.inner.on_dial_failed([&failures](const endpoint &, plexus::io::io_error) { ++failures; });
+    rig.inner.on_dial_failed([&failures](const endpoint &, plexus::io::io_error, plexus::io::dial_token) { ++failures; });
     closing.reset();
     rig.inner.dial(k_peer);
     rig.ex.drain();

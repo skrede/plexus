@@ -77,7 +77,7 @@ struct lone_responder
                     responder.emplace(resp_ctx, ex, make_cfg(0x01), k_long_timeout, resp_messages, resp_procedures, true, sink);
                     responder->start();
                 });
-        transport.on_dialed([this](std::unique_ptr<plexus::inproc::inproc_channel<>> ch, const plexus::io::endpoint &) { dialer_channel = std::move(ch); });
+        transport.on_dialed([this](std::unique_ptr<plexus::inproc::inproc_channel<>> ch, const plexus::io::endpoint &, plexus::io::dial_token) { dialer_channel = std::move(ch); });
         transport.listen({"inproc", "svc"});
         transport.dial({"inproc", "svc"});
         ex.drain();

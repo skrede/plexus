@@ -120,7 +120,7 @@ TEST_CASE("session gate latch: an engine observer counts a frame refused before 
     nodes.a.observation().fanout().add(recorder);
     routing_inproc_fixture::transport_t raw(nodes.ex, nodes.bus);
     std::unique_ptr<inproc_channel<engine_clock>> channel;
-    raw.on_dialed([&channel](std::unique_ptr<inproc_channel<engine_clock>> ch, const plexus::io::endpoint &) { channel = std::move(ch); });
+    raw.on_dialed([&channel](std::unique_ptr<inproc_channel<engine_clock>> ch, const plexus::io::endpoint &, plexus::io::dial_token) { channel = std::move(ch); });
     raw.dial(nodes.ep_a);
     nodes.drive();
     REQUIRE(channel);

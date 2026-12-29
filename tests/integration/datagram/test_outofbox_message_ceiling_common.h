@@ -120,7 +120,7 @@ struct stream_pair
                     accepted = std::move(ch);
                     accepted->on_data([this](std::span<const std::byte> d) { got.assign(d.begin(), d.end()); });
                 });
-        client.on_dialed([this](std::unique_ptr<Channel> ch, const pio::endpoint &) { dialed = std::move(ch); });
+        client.on_dialed([this](std::unique_ptr<Channel> ch, const pio::endpoint &, pio::dial_token) { dialed = std::move(ch); });
     }
 
     Transport server;

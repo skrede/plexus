@@ -3,6 +3,7 @@
 
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
+#include "plexus/io/dial_token.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -32,8 +33,8 @@ struct outcome
     template<typename Transport>
     void record(Transport &t)
     {
-        t.on_dialed([this](std::unique_ptr<Channel> ch, const plexus::io::endpoint &) { dialed.push_back(std::move(ch)); });
-        t.on_dial_failed([this](const plexus::io::endpoint &, plexus::io::io_error e) { failures.push_back(e); });
+        t.on_dialed([this](std::unique_ptr<Channel> ch, const plexus::io::endpoint &, plexus::io::dial_token) { dialed.push_back(std::move(ch)); });
+        t.on_dial_failed([this](const plexus::io::endpoint &, plexus::io::io_error e, plexus::io::dial_token) { failures.push_back(e); });
         t.on_accepted([this](std::unique_ptr<Channel> ch) { accepted.push_back(std::move(ch)); });
     }
 };

@@ -96,7 +96,7 @@ struct local_dial_link
             , mux{[this](auto fn) { pasio::asio_policy::post(io, std::move(fn)); }, local, remote, secure, datagram, secure_datagram}
     {
         mux.on_dialed(
-                [this](std::unique_ptr<pio::polymorphic_byte_channel> ch, const pio::endpoint &ep)
+                [this](std::unique_ptr<pio::polymorphic_byte_channel> ch, const pio::endpoint &ep, pio::dial_token)
                 {
                     dialed = std::move(ch);
                     dialed_ep.emplace(ep);

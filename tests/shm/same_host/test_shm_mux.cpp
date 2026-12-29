@@ -167,7 +167,7 @@ TEST_CASE("shm.mux the preference hook routes a same-host dial to the SHM member
         // re-emits it; the dialed channel's scheme survives the erasure, so a "shm"-scheme
         // channel arriving here proves the SHM member served the dial.
         std::string dialed_scheme;
-        mux.on_dialed([&](std::unique_ptr<pio::polymorphic_byte_channel> ch, const pio::endpoint &) { dialed_scheme = ch->remote_endpoint().scheme; });
+        mux.on_dialed([&](std::unique_ptr<pio::polymorphic_byte_channel> ch, const pio::endpoint &, pio::dial_token) { dialed_scheme = ch->remote_endpoint().scheme; });
 
         mux.dial({"shm", "topic.same_host"});
 
@@ -198,7 +198,7 @@ TEST_CASE("shm.mux the SAME dial falls back to the stream member when the ring a
         mux_t mux{posted.post(), shm, stream, {}, prefer_upgradeable_hook(shm)};
 
         std::string dialed_scheme;
-        mux.on_dialed([&](std::unique_ptr<pio::polymorphic_byte_channel> ch, const pio::endpoint &) { dialed_scheme = ch->remote_endpoint().scheme; });
+        mux.on_dialed([&](std::unique_ptr<pio::polymorphic_byte_channel> ch, const pio::endpoint &, pio::dial_token) { dialed_scheme = ch->remote_endpoint().scheme; });
 
         mux.dial({"shm", "topic.same_host"});
 
@@ -228,7 +228,7 @@ TEST_CASE("shm.mux a congestion-blocked send drives on_drop with cause=blocked t
         shm_member shm{broker, posted.post(), plexus::io::reliability::reliable, plexus::io::congestion::block};
 
         std::unique_ptr<shm_member::channel_type> ch;
-        shm.on_dialed([&](std::unique_ptr<shm_member::channel_type> c, const pio::endpoint &) { ch = std::move(c); });
+        shm.on_dialed([&](std::unique_ptr<shm_member::channel_type> c, const pio::endpoint &, pio::dial_token) { ch = std::move(c); });
         shm.dial({"shm", "topic.blocked"});
         REQUIRE(ch);
 

@@ -114,7 +114,7 @@ TEST_CASE("dtls.cookie_flood: 10 000 hellos without a cookie from 100 sources ta
 
     ptls::dtls_transport client{io, client_cred};
     std::unique_ptr<ptls::dtls_channel> dialed;
-    client.on_dialed([&dialed](std::unique_ptr<ptls::dtls_channel> ch, const pio::endpoint &) { dialed = std::move(ch); });
+    client.on_dialed([&dialed](std::unique_ptr<ptls::dtls_channel> ch, const pio::endpoint &, pio::dial_token) { dialed = std::move(ch); });
     client.dial({"dtls", "127.0.0.1:" + std::to_string(target.port())});
     REQUIRE(plexus::testing::pump_until(io, [&] { return dialed != nullptr && server.accepted.size() == 1; }, 5s));
     CHECK(server.transport.association_count() == before + 1);

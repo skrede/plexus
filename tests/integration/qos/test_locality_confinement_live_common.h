@@ -81,7 +81,7 @@ struct live_link
                     subscriber->start();
                 });
         transport.on_dialed(
-                [this](std::unique_ptr<Channel> ch, const pio::endpoint &)
+                [this](std::unique_ptr<Channel> ch, const pio::endpoint &, pio::dial_token)
                 {
                     pub_ctx.channel   = std::move(ch);
                     pub_ctx.node_name = "subscriber-node";

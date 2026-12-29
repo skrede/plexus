@@ -45,8 +45,8 @@ TEST_CASE("dtls.pending_abort: a transport destroyed mid-handshake frees the pen
 
         bool dialed = false;
         bool failed = false;
-        client.on_dialed([&](std::unique_ptr<ptls::dtls_channel>, const pdt::pio::endpoint &) { dialed = true; });
-        client.on_dial_failed([&](const pdt::pio::endpoint &, pdt::pio::io_error) { failed = true; });
+        client.on_dialed([&](std::unique_ptr<ptls::dtls_channel>, const pdt::pio::endpoint &, pdt::pio::dial_token) { dialed = true; });
+        client.on_dial_failed([&](const pdt::pio::endpoint &, pdt::pio::io_error, pdt::pio::dial_token) { failed = true; });
 
         // 127.0.0.1:1 — a port nothing listens on; the ClientHello is sent, no peer
         // ever answers, the dial stays pending with the retransmit timer armed.
@@ -85,7 +85,7 @@ TEST_CASE("dtls.pending_abort: a silent listening server leaves the dial pending
         ptls::dtls_transport client(io, client_cred);
 
         bool dialed = false;
-        client.on_dialed([&](std::unique_ptr<ptls::dtls_channel>, const pdt::pio::endpoint &) { dialed = true; });
+        client.on_dialed([&](std::unique_ptr<ptls::dtls_channel>, const pdt::pio::endpoint &, pdt::pio::dial_token) { dialed = true; });
 
         server.listen({"dtls", "127.0.0.1:0"});
         auto link = std::make_unique<pdt::relay>(io, server.port());

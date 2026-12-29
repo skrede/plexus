@@ -85,7 +85,7 @@ std::chrono::milliseconds roundtrip_once(const large_envelope &env, std::size_t 
     std::unique_ptr<pasio::udp_channel> accepted, dialed;
     std::vector<std::vector<std::byte>> got;
     listen_collecting(io, server, accepted, got);
-    client.on_dialed([&](std::unique_ptr<pasio::udp_channel> ch, const pio::endpoint &) { dialed = std::move(ch); });
+    client.on_dialed([&](std::unique_ptr<pasio::udp_channel> ch, const pio::endpoint &, pio::dial_token) { dialed = std::move(ch); });
     client.dial({"udpr", "127.0.0.1:" + std::to_string(server.port())});
     plexus::testing::pump_until(io, [&] { return dialed && accepted; }, k_pump_bound);
     REQUIRE(dialed != nullptr);

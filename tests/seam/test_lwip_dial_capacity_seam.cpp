@@ -71,8 +71,8 @@ bool pump_until(accept_transport<MaxClients> &transport, plexus::freertos::freer
 template<std::size_t MaxClients>
 void record_dials(accept_transport<MaxClients> &transport, dial_outcomes &out)
 {
-    transport.on_dialed([&out](std::unique_ptr<lwip_channel> ch, const plexus::io::endpoint &) { out.dialed.push_back(std::move(ch)); });
-    transport.on_dial_failed([&out](const plexus::io::endpoint &ep, plexus::io::io_error e) { out.failed.emplace_back(ep, e); });
+    transport.on_dialed([&out](std::unique_ptr<lwip_channel> ch, const plexus::io::endpoint &, plexus::io::dial_token) { out.dialed.push_back(std::move(ch)); });
+    transport.on_dial_failed([&out](const plexus::io::endpoint &ep, plexus::io::io_error e, plexus::io::dial_token) { out.failed.emplace_back(ep, e); });
 }
 
 }

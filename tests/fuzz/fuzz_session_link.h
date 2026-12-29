@@ -126,7 +126,7 @@ public:
             , m_responder(m_ex, m_sink)
     {
         m_transport.on_accepted([this](std::unique_ptr<channel> ch) { open(m_responder, std::move(ch), 0x01, 0x02, true); });
-        m_transport.on_dialed([this](std::unique_ptr<channel> ch, const plexus::io::endpoint &) { open(m_requester, std::move(ch), 0x02, 0x01, false); });
+        m_transport.on_dialed([this](std::unique_ptr<channel> ch, const plexus::io::endpoint &, plexus::io::dial_token) { open(m_requester, std::move(ch), 0x02, 0x01, false); });
         m_transport.listen({"inproc", "svc"});
         m_transport.dial({"inproc", "svc"});
         connect();

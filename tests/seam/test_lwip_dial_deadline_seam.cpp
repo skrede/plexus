@@ -42,8 +42,8 @@ struct dial_rig
             , failed()
             , dialed()
     {
-        transport.on_dialed([this](std::unique_ptr<channel_type> ch, const plexus::io::endpoint &ep) { dialed.emplace_back(std::move(ch), ep); });
-        transport.on_dial_failed([this](const plexus::io::endpoint &ep, plexus::io::io_error e) { failed.emplace_back(ep, e); });
+        transport.on_dialed([this](std::unique_ptr<channel_type> ch, const plexus::io::endpoint &ep, plexus::io::dial_token) { dialed.emplace_back(std::move(ch), ep); });
+        transport.on_dial_failed([this](const plexus::io::endpoint &ep, plexus::io::io_error e, plexus::io::dial_token) { failed.emplace_back(ep, e); });
     }
 
     void pump()

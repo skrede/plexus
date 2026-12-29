@@ -107,7 +107,7 @@ TEST_CASE("uart transport: a dialed channel's teardown and a closed transport de
         example::uart_transport transport{ex};
         transport.on_accepted([&kept](channel_ptr ch) { kept.push_back(std::move(ch)); });
         transport.on_dialed(
-                [&kept, &dialed](channel_ptr ch, const plexus::io::endpoint &)
+                [&kept, &dialed](channel_ptr ch, const plexus::io::endpoint &, plexus::io::dial_token)
                 {
                     ++dialed;
                     kept.push_back(std::move(ch));
@@ -137,7 +137,7 @@ TEST_CASE("uart transport: a channel closed after its transport is destroyed nev
     std::vector<channel_ptr> kept;
     auto transport = std::make_unique<example::uart_transport>(ex);
     transport->on_accepted([&kept](channel_ptr ch) { kept.push_back(std::move(ch)); });
-    transport->on_dialed([&kept](channel_ptr ch, const plexus::io::endpoint &) { kept.push_back(std::move(ch)); });
+    transport->on_dialed([&kept](channel_ptr ch, const plexus::io::endpoint &, plexus::io::dial_token) { kept.push_back(std::move(ch)); });
     transport->listen({"serial", ""});
     transport->dial({"serial", ""});
     REQUIRE(kept.size() == 2);

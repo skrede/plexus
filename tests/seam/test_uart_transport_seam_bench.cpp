@@ -25,7 +25,7 @@ TEST_CASE("uart transport: the bench transport's poll after a destroyed dialed c
     example::bench_uart_transport transport{ex};
     std::vector<std::unique_ptr<uart_channel>> delivered;
     transport.on_accepted([&delivered](std::unique_ptr<uart_channel> ch) { delivered.push_back(std::move(ch)); });
-    transport.on_dialed([&delivered](std::unique_ptr<uart_channel> ch, const plexus::io::endpoint &) { delivered.push_back(std::move(ch)); });
+    transport.on_dialed([&delivered](std::unique_ptr<uart_channel> ch, const plexus::io::endpoint &, plexus::io::dial_token) { delivered.push_back(std::move(ch)); });
     transport.dial({"serial", "uart1"});
     REQUIRE(delivered.size() == 1);
 
@@ -48,7 +48,7 @@ TEST_CASE("uart transport: the bench transport and its channel are destroyed unc
     freertos_executor ex;
     std::unique_ptr<uart_channel> kept;
     auto transport = std::make_unique<example::bench_uart_transport>(ex);
-    transport->on_dialed([&kept](std::unique_ptr<uart_channel> ch, const plexus::io::endpoint &) { kept = std::move(ch); });
+    transport->on_dialed([&kept](std::unique_ptr<uart_channel> ch, const plexus::io::endpoint &, plexus::io::dial_token) { kept = std::move(ch); });
 
     transport->dial({"serial", "uart1"});
     REQUIRE(kept);

@@ -119,7 +119,7 @@ struct session_link
                     responder->start();
                 });
         transport.on_dialed(
-                [this, timeout](std::unique_ptr<inproc_channel<>> ch, const plexus::io::endpoint &)
+                [this, timeout](std::unique_ptr<inproc_channel<>> ch, const plexus::io::endpoint &, plexus::io::dial_token)
                 {
                     req_ctx.channel   = std::move(ch);
                     req_ctx.node_name = "responder-node";

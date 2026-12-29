@@ -36,8 +36,8 @@ TEST_CASE("dtls.handshake_timeout: a dial whose peer never answers fails with ti
     ptls::dtls_transport client = pdt::transport_with_ceiling(io, cred, 20ms);
     std::vector<std::pair<pio::endpoint, pio::io_error>> failures;
     std::int32_t dialed = 0;
-    client.on_dialed([&dialed](std::unique_ptr<ptls::dtls_channel>, const pio::endpoint &) { ++dialed; });
-    client.on_dial_failed([&failures](const pio::endpoint &ep, pio::io_error e) { failures.emplace_back(ep, e); });
+    client.on_dialed([&dialed](std::unique_ptr<ptls::dtls_channel>, const pio::endpoint &, pio::dial_token) { ++dialed; });
+    client.on_dial_failed([&failures](const pio::endpoint &ep, pio::io_error e, pio::dial_token) { failures.emplace_back(ep, e); });
 
     client.dial(peer.endpoint());
     plexus::testing::pump_until(io, [&failures] { return !failures.empty(); }, 2s);

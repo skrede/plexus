@@ -133,7 +133,7 @@ TEST_CASE("crypto.sealing_channel round-trips sealed frames over a TCP pair", "[
     frames at_server, at_client;
     std::unique_ptr<sealed_tcp::channel_type> server, client;
     transport.on_accepted([&](std::unique_ptr<sealed_tcp::channel_type> ch) { server = std::move(ch); });
-    transport.on_dialed([&](std::unique_ptr<sealed_tcp::channel_type> ch, const plexus::io::endpoint &) { client = std::move(ch); });
+    transport.on_dialed([&](std::unique_ptr<sealed_tcp::channel_type> ch, const plexus::io::endpoint &, plexus::io::dial_token) { client = std::move(ch); });
     transport.listen({"tcp", "127.0.0.1:0"});
     transport.dial({"tcp", "127.0.0.1:" + std::to_string(transport.port())});
     run_until(io, [&] { return server && client; });

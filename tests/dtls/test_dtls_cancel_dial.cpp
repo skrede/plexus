@@ -47,8 +47,8 @@ struct dialer
             , failures()
             , dialed()
     {
-        transport.on_dialed([this](std::unique_ptr<ptls::dtls_channel> ch, const pio::endpoint &) { dialed.push_back(std::move(ch)); });
-        transport.on_dial_failed([this](const pio::endpoint &ep, pio::io_error e) { failures.push_back({ep, e}); });
+        transport.on_dialed([this](std::unique_ptr<ptls::dtls_channel> ch, const pio::endpoint &, pio::dial_token) { dialed.push_back(std::move(ch)); });
+        transport.on_dial_failed([this](const pio::endpoint &ep, pio::io_error e, pio::dial_token) { failures.push_back({ep, e}); });
     }
 };
 

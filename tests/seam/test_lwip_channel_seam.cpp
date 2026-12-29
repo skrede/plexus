@@ -147,7 +147,7 @@ TEST_CASE("lwip_transport dials a real loopback listener and delivers one channe
     std::unique_ptr<lwip_channel> dialed;
     plexus::io::endpoint dialed_ep;
     transport.on_dialed(
-            [&](std::unique_ptr<lwip_channel> ch, const plexus::io::endpoint &ep)
+            [&](std::unique_ptr<lwip_channel> ch, const plexus::io::endpoint &ep, plexus::io::dial_token)
             {
                 dialed    = std::move(ch);
                 dialed_ep = ep;
@@ -177,7 +177,7 @@ TEST_CASE("lwip_transport reports a refused dial through on_dial_failed with the
     plexus::io::io_error failed_error = plexus::io::io_error::unknown;
     bool failed                       = false;
     transport.on_dial_failed(
-            [&](const plexus::io::endpoint &ep, plexus::io::io_error e)
+            [&](const plexus::io::endpoint &ep, plexus::io::io_error e, plexus::io::dial_token)
             {
                 failed       = true;
                 failed_ep    = ep;

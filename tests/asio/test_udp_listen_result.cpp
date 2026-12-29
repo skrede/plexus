@@ -44,8 +44,8 @@ struct member
             , closed(0)
     {
         transport.on_error([this](pio::io_error e) { errors.push_back(e); });
-        transport.on_dial_failed([this](const pio::endpoint &, pio::io_error e) { dial_failures.push_back(e); });
-        transport.on_dialed([this](std::unique_ptr<pasio::udp_channel> ch, const pio::endpoint &) { dialed.push_back(std::move(ch)); });
+        transport.on_dial_failed([this](const pio::endpoint &, pio::io_error e, pio::dial_token) { dial_failures.push_back(e); });
+        transport.on_dialed([this](std::unique_ptr<pasio::udp_channel> ch, const pio::endpoint &, pio::dial_token) { dialed.push_back(std::move(ch)); });
         transport.on_closed([this] { ++closed; });
     }
 };

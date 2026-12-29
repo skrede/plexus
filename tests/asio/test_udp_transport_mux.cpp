@@ -70,7 +70,7 @@ struct mux_pair
     {
         listen_face.mux.on_accepted([this](std::unique_ptr<pio::polymorphic_byte_channel> ch) { accepted = std::move(ch); });
         dial_face.mux.on_dialed(
-                [this](std::unique_ptr<pio::polymorphic_byte_channel> ch, const plexus::io::endpoint &ep)
+                [this](std::unique_ptr<pio::polymorphic_byte_channel> ch, const plexus::io::endpoint &ep, plexus::io::dial_token)
                 {
                     dialed = std::move(ch);
                     dialed_ep.emplace(ep);

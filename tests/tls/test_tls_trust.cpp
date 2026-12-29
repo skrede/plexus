@@ -163,12 +163,12 @@ struct trust_link
                     accepted->on_data([this](std::span<const std::byte> d) { accepter_received.emplace_back(d.begin(), d.end()); });
                 });
         dialer.on_dialed(
-                [this](std::unique_ptr<ptls::tls_channel> ch, const pio::endpoint &)
+                [this](std::unique_ptr<ptls::tls_channel> ch, const pio::endpoint &, pio::dial_token)
                 {
                     dialed = std::move(ch);
                     dialed->on_error([this](pio::io_error) { dialed_errored = true; });
                 });
-        dialer.on_dial_failed([this](const pio::endpoint &, pio::io_error) { dial_failed = true; });
+        dialer.on_dial_failed([this](const pio::endpoint &, pio::io_error, pio::dial_token) { dial_failed = true; });
 
         accepter.listen({"tls", "127.0.0.1:0"});
         dialer.dial({"tls", "127.0.0.1:" + std::to_string(accepter.port())});

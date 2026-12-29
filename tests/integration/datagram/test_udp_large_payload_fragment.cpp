@@ -132,7 +132,7 @@ TEST_CASE("udp_large_payload: a 16 MB datagram message spans many uint32 fragmen
     plexus::testing::accept_on_loopback(io, server, accepted, [](std::span<const std::byte>) {}, k_pump_bound);
 
     fragment_observer obs{io, server.port()};
-    client.on_dialed([&](std::unique_ptr<pasio::udp_channel> ch, const pio::endpoint &) { dialed = std::move(ch); });
+    client.on_dialed([&](std::unique_ptr<pasio::udp_channel> ch, const pio::endpoint &, pio::dial_token) { dialed = std::move(ch); });
     client.dial({"udp", "127.0.0.1:" + std::to_string(obs.port())}); // best-effort: fragments are wire-visible
     plexus::testing::pump_until(io, [&] { return dialed && accepted; }, k_pump_bound);
     REQUIRE(dialed != nullptr);

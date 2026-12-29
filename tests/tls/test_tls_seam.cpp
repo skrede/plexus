@@ -190,8 +190,8 @@ struct dial_tls_link
                     accepted = std::move(ch);
                     accepted->on_data([this](std::span<const std::byte> d) { server_received.emplace_back(d.begin(), d.end()); });
                 });
-        client.on_dialed([this](std::unique_ptr<ptls::tls_channel> ch, const pio::endpoint &) { dialed = std::move(ch); });
-        client.on_dial_failed([this](const pio::endpoint &, pio::io_error) { dial_failed = true; });
+        client.on_dialed([this](std::unique_ptr<ptls::tls_channel> ch, const pio::endpoint &, pio::dial_token) { dialed = std::move(ch); });
+        client.on_dial_failed([this](const pio::endpoint &, pio::io_error, pio::dial_token) { dial_failed = true; });
 
         server.listen({"tls", "127.0.0.1:0"});
         client.dial({"tls", "127.0.0.1:" + std::to_string(server.port())});

@@ -63,7 +63,7 @@ struct secured_bridge
             , resp_procedures{ex, k_long_timeout, sink}
     {
         transport.on_accepted([this, id_req](std::unique_ptr<inproc_channel<>> ch) { build_responder(std::move(ch), id_req); });
-        transport.on_dialed([this, id_resp](std::unique_ptr<inproc_channel<>> ch, const plexus::io::endpoint &) { build_requester(std::move(ch), id_resp); });
+        transport.on_dialed([this, id_resp](std::unique_ptr<inproc_channel<>> ch, const plexus::io::endpoint &, plexus::io::dial_token) { build_requester(std::move(ch), id_resp); });
         transport.listen({"inproc", "svc"});
         transport.dial({"inproc", "svc"});
     }

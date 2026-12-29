@@ -39,7 +39,7 @@ struct dialed_channel
             , shm(broker, queue.post(), plexus::io::reliability::reliable, plexus::io::congestion::block)
             , channel()
     {
-        shm.on_dialed([this](std::unique_ptr<member::channel_type> ch, const plexus::io::endpoint &) { channel = std::move(ch); });
+        shm.on_dialed([this](std::unique_ptr<member::channel_type> ch, const plexus::io::endpoint &, plexus::io::dial_token) { channel = std::move(ch); });
         shm.dial(plexus::io::endpoint{"shm", std::string("byte_channel_retire.") + tag + "." + std::to_string(plexus::testing::process_id())});
     }
 

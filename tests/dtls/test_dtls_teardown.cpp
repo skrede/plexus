@@ -195,8 +195,8 @@ struct dial_link
             , dial_failed(false)
     {
         server.on_accepted([this](std::unique_ptr<ptls::dtls_channel> ch) { accepted = std::move(ch); });
-        client.on_dialed([this](std::unique_ptr<ptls::dtls_channel> ch, const pdt::pio::endpoint &) { dialed = std::move(ch); });
-        client.on_dial_failed([this](const pdt::pio::endpoint &, pdt::pio::io_error) { dial_failed = true; });
+        client.on_dialed([this](std::unique_ptr<ptls::dtls_channel> ch, const pdt::pio::endpoint &, pdt::pio::dial_token) { dialed = std::move(ch); });
+        client.on_dial_failed([this](const pdt::pio::endpoint &, pdt::pio::io_error, pdt::pio::dial_token) { dial_failed = true; });
 
         server.listen({"dtls", "127.0.0.1:0"});
         client.dial({"dtls", "127.0.0.1:" + std::to_string(server.port())});

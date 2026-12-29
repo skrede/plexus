@@ -22,7 +22,7 @@ TEST_CASE("udp handshake_arq: the session establishes under injected loss via re
         // first hs_response) is lost, so the ARQ must retransmit to establish.
         lossy_relay relay{io, server.port(), /*drops=*/1};
 
-        client.on_dialed([&](std::unique_ptr<pasio::udp_channel> ch, const plexus::io::endpoint &) { dialed = std::move(ch); });
+        client.on_dialed([&](std::unique_ptr<pasio::udp_channel> ch, const plexus::io::endpoint &, plexus::io::dial_token) { dialed = std::move(ch); });
         client.dial({"udp", "127.0.0.1:" + std::to_string(relay.port())});
 
         plexus::testing::pump_until(io, [&] { return dialed != nullptr && accepted; }, k_pump_bound);
@@ -51,8 +51,8 @@ TEST_CASE("udp handshake_arq: dropping every datagram surfaces a handshake-timeo
 
         std::optional<plexus::io::io_error> dial_fail;
         bool dialed = false;
-        client.on_dialed([&](std::unique_ptr<pasio::udp_channel>, const plexus::io::endpoint &) { dialed = true; });
-        client.on_dial_failed([&](const plexus::io::endpoint &, plexus::io::io_error e) { dial_fail = e; });
+        client.on_dialed([&](std::unique_ptr<pasio::udp_channel>, const plexus::io::endpoint &, plexus::io::dial_token) { dialed = true; });
+        client.on_dial_failed([&](const plexus::io::endpoint &, plexus::io::io_error e, plexus::io::dial_token) { dial_fail = e; });
         client.dial({"udp", "127.0.0.1:" + std::to_string(relay.port())});
 
         plexus::testing::pump_until(io, [&] { return dial_fail.has_value(); }, k_pump_bound);

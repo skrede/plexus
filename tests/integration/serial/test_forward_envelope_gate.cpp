@@ -241,9 +241,9 @@ struct refragment_line
 
     void dial()
     {
-        relay_out.on_dialed([&](std::unique_ptr<pasio::udp_channel> ch, const pio::endpoint &) { relay_out_ch = std::move(ch); });
+        relay_out.on_dialed([&](std::unique_ptr<pasio::udp_channel> ch, const pio::endpoint &, pio::dial_token) { relay_out_ch = std::move(ch); });
         relay_out.dial({"udpr", "127.0.0.1:" + std::to_string(consumer.port())});
-        origin.on_dialed([&](std::unique_ptr<pasio::udp_channel> ch, const pio::endpoint &) { origin_ch = std::move(ch); });
+        origin.on_dialed([&](std::unique_ptr<pasio::udp_channel> ch, const pio::endpoint &, pio::dial_token) { origin_ch = std::move(ch); });
         origin.dial({"udpr", "127.0.0.1:" + std::to_string(relay_in.port())});
         plexus::testing::pump_until(io, [&] { return relay_out_ch && origin_ch && relay_in_ch; }, k_udp_pump_bound);
     }

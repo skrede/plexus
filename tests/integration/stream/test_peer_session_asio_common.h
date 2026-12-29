@@ -145,7 +145,7 @@ struct tcp_link
                     responder->start();
                 });
         transport.on_dialed(
-                [this, timeout](std::unique_ptr<pasio::asio_channel> ch, const pio::endpoint &)
+                [this, timeout](std::unique_ptr<pasio::asio_channel> ch, const pio::endpoint &, pio::dial_token)
                 {
                     req_ctx.channel   = std::move(ch);
                     req_ctx.node_name = "responder-node";

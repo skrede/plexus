@@ -130,7 +130,7 @@ struct session_link
                     producer->start();
                 });
         transport.on_dialed(
-                [this](std::unique_ptr<inproc_channel<>> ch, const plexus::io::endpoint &)
+                [this](std::unique_ptr<inproc_channel<>> ch, const plexus::io::endpoint &, plexus::io::dial_token)
                 {
                     sub_ctx.channel   = std::move(ch);
                     sub_ctx.node_name = "producer-node";

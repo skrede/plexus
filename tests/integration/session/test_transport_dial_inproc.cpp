@@ -90,14 +90,14 @@ struct dial_link
                     responder->start();
                 });
         transport.on_dialed(
-                [this, timeout](std::unique_ptr<inproc_channel<>> ch, const plexus::io::endpoint &)
+                [this, timeout](std::unique_ptr<inproc_channel<>> ch, const plexus::io::endpoint &, plexus::io::dial_token)
                 {
                     req_ctx.channel   = std::move(ch);
                     req_ctx.node_name = "responder-node";
                     requester.emplace(req_ctx, ex, make_cfg(0x02), timeout, req_messages, req_procedures, false, sink);
                     requester->start();
                 });
-        transport.on_dial_failed([this](const plexus::io::endpoint &, plexus::io::io_error) { dial_refused = true; });
+        transport.on_dial_failed([this](const plexus::io::endpoint &, plexus::io::io_error, plexus::io::dial_token) { dial_refused = true; });
 
         transport.listen({"inproc", "svc"});
         transport.dial({"inproc", "svc"});
@@ -149,8 +149,8 @@ TEST_CASE("inproc transport: dialing an unregistered endpoint surfaces connectio
 
     std::optional<plexus::io::io_error> failed;
     bool dialed = false;
-    transport.on_dial_failed([&](const plexus::io::endpoint &, plexus::io::io_error e) { failed = e; });
-    transport.on_dialed([&](std::unique_ptr<inproc_channel<>>, const plexus::io::endpoint &) { dialed = true; });
+    transport.on_dial_failed([&](const plexus::io::endpoint &, plexus::io::io_error e, plexus::io::dial_token) { failed = e; });
+    transport.on_dialed([&](std::unique_ptr<inproc_channel<>>, const plexus::io::endpoint &, plexus::io::dial_token) { dialed = true; });
 
     transport.dial({"inproc", "nope"});
     ex.drain();

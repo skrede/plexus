@@ -99,7 +99,7 @@ TEST_CASE("lwip_transport forwards drop_newest to its channels and folds the she
     transport_type transport(ex, lim::read_buffer_bytes, lim::max_message_bytes, lim::reassembly_bytes, frame.size() + 8, plexus::io::congestion::drop_newest);
 
     std::unique_ptr<channel_type> channel;
-    transport.on_dialed([&](std::unique_ptr<channel_type> c, const plexus::io::endpoint &) { channel = std::move(c); });
+    transport.on_dialed([&](std::unique_ptr<channel_type> c, const plexus::io::endpoint &, plexus::io::dial_token) { channel = std::move(c); });
 
     g_stall = true; // keep the first frame resident so the second overflows the cap
     transport.dial(plexus::io::endpoint{"tcp", listener->address});
@@ -122,7 +122,7 @@ TEST_CASE("lwip_transport forwards block to its channels: no shed, would_block s
     transport_type transport(ex, lim::read_buffer_bytes, lim::max_message_bytes, lim::reassembly_bytes, frame.size() + 8, plexus::io::congestion::block);
 
     std::unique_ptr<channel_type> channel;
-    transport.on_dialed([&](std::unique_ptr<channel_type> c, const plexus::io::endpoint &) { channel = std::move(c); });
+    transport.on_dialed([&](std::unique_ptr<channel_type> c, const plexus::io::endpoint &, plexus::io::dial_token) { channel = std::move(c); });
 
     g_stall = true;
     transport.dial(plexus::io::endpoint{"tcp", listener->address});

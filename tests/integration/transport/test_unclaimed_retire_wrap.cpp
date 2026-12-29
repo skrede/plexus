@@ -106,7 +106,7 @@ TEST_CASE("unclaimed_retire a dtls transport with no consumer keeps a dialed cha
 TEST_CASE("unclaimed_retire an inproc transport with no consumer keeps an accepted end until its on_closed", "[integration][unclaimed_retire][inproc]")
 {
     inproc_link link;
-    link.dialer.on_dialed([&link](std::unique_ptr<pinproc::inproc_channel<>> ch, const pio::endpoint &) { link.take(std::move(ch)); });
+    link.dialer.on_dialed([&link](std::unique_ptr<pinproc::inproc_channel<>> ch, const pio::endpoint &, pio::dial_token) { link.take(std::move(ch)); });
     link.dialer.dial({"inproc", "unclaimed_retire"});
     link.ex.drain();
 

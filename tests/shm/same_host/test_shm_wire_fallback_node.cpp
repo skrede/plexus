@@ -86,7 +86,7 @@ std::string route_for_mode(const std::string &fqn, pcore::ring_geometry_mode mod
     mux_t mux{posted.post(), member, stream, {}, plexus::shm::prefer_upgradeable_hook(member)};
 
     std::string dialed_scheme;
-    mux.on_dialed([&](std::unique_ptr<pcore::polymorphic_byte_channel> ch, const endpoint &) { dialed_scheme = ch->remote_endpoint().scheme; });
+    mux.on_dialed([&](std::unique_ptr<pcore::polymorphic_byte_channel> ch, const endpoint &, pcore::dial_token) { dialed_scheme = ch->remote_endpoint().scheme; });
 
     mux.dial(endpoint{"shm", fqn});
 

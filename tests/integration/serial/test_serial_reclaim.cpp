@@ -128,8 +128,8 @@ TEST_CASE("serial reclaim: a canceled dial reports one aborted failure and never
     pasio::serial_transport transport{io};
     std::vector<plexus::io::io_error> failures;
     std::vector<channel_ptr> dialed;
-    transport.on_dial_failed([&failures](const plexus::io::endpoint &, plexus::io::io_error e) { failures.push_back(e); });
-    transport.on_dialed([&dialed](channel_ptr ch, const plexus::io::endpoint &) { dialed.push_back(std::move(ch)); });
+    transport.on_dial_failed([&failures](const plexus::io::endpoint &, plexus::io::io_error e, plexus::io::dial_token) { failures.push_back(e); });
+    transport.on_dialed([&dialed](channel_ptr ch, const plexus::io::endpoint &, plexus::io::dial_token) { dialed.push_back(std::move(ch)); });
 
     const plexus::io::endpoint ep = serial_endpoint(::ttyname(pty.slave));
     transport.dial(ep);

@@ -39,8 +39,8 @@ template<typename Transport>
 void record(Transport &transport, dial_record &out)
 {
     transport.on_accepted([&out](std::unique_ptr<dial_channel> ch) { out.accepted.push_back(std::move(ch)); });
-    transport.on_dialed([&out](std::unique_ptr<dial_channel> ch, const plexus::io::endpoint &) { out.dialed.push_back(std::move(ch)); });
-    transport.on_dial_failed([&out](const plexus::io::endpoint &ep, plexus::io::io_error e) { out.failed.emplace_back(ep, e); });
+    transport.on_dialed([&out](std::unique_ptr<dial_channel> ch, const plexus::io::endpoint &, plexus::io::dial_token) { out.dialed.push_back(std::move(ch)); });
+    transport.on_dial_failed([&out](const plexus::io::endpoint &ep, plexus::io::io_error e, plexus::io::dial_token) { out.failed.emplace_back(ep, e); });
 }
 
 void tick_every_ms(plexus::freertos::freertos_timer &timer, std::uint32_t &fires)

@@ -78,7 +78,7 @@ struct silent_dialer
             , transport(ex, bus)
             , channel()
     {
-        transport.on_dialed([this](std::unique_ptr<inproc_channel<>> ch, const endpoint &) { hold(std::move(ch)); });
+        transport.on_dialed([this](std::unique_ptr<inproc_channel<>> ch, const endpoint &, plexus::io::dial_token) { hold(std::move(ch)); });
     }
 
     void hold(std::unique_ptr<inproc_channel<>> ch)

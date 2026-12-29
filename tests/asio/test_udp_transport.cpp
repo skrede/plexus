@@ -39,7 +39,7 @@ struct loopback
         pump_until([this] { return server.port() != 0; });
 
         client.on_dialed(
-                [this](std::unique_ptr<pasio::udp_channel> ch, const plexus::io::endpoint &)
+                [this](std::unique_ptr<pasio::udp_channel> ch, const plexus::io::endpoint &, plexus::io::dial_token)
                 {
                     dialed = std::move(ch);
                     dialed->on_error([this](plexus::io::io_error e) { client_error = e; });
@@ -139,7 +139,7 @@ TEST_CASE("udp dial: a malformed port fails closed via on_dial_failed, never thr
     pasio::udp_transport client{io};
 
     std::optional<plexus::io::io_error> dial_error;
-    client.on_dial_failed([&](const plexus::io::endpoint &, plexus::io::io_error e) { dial_error = e; });
+    client.on_dial_failed([&](const plexus::io::endpoint &, plexus::io::io_error e, plexus::io::dial_token) { dial_error = e; });
     const auto reported = [&dial_error] { return dial_error.has_value(); };
 
     // A non-numeric / empty / overflowing port must NOT throw out of dial(): the parser

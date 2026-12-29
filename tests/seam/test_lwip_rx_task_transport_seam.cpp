@@ -124,7 +124,7 @@ TEST_CASE("lwip rx task: a send stalled under the task policy is retried by the 
     transport.use_rx_task(plexus::freertos::task_options{4096});
     std::unique_ptr<stalling_channel> channel;
     const task_finisher finisher{channel, ex};
-    transport.on_dialed([&channel](std::unique_ptr<stalling_channel> ch, const plexus::io::endpoint &) { channel = std::move(ch); });
+    transport.on_dialed([&channel](std::unique_ptr<stalling_channel> ch, const plexus::io::endpoint &, plexus::io::dial_token) { channel = std::move(ch); });
 
     transport.dial(listener.local_endpoint());
     REQUIRE(pump_until(transport, ex, [&channel] { return channel != nullptr; }));

@@ -258,7 +258,7 @@ acquire_probe probe_acquire(const std::string &fqn, std::size_t payload_bytes, p
     member.set_topic_geometry(fqn, payload_bytes, plexus::io::same_host_geometry{capacity, mode});
 
     std::unique_ptr<channel_t> channel;
-    member.on_dialed([&](std::unique_ptr<channel_t> ch, const endpoint &) { channel = std::move(ch); });
+    member.on_dialed([&](std::unique_ptr<channel_t> ch, const endpoint &, plexus::io::dial_token) { channel = std::move(ch); });
     member.dial(endpoint{"shm", fqn});
 
     acquire_probe r;

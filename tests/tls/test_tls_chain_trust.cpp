@@ -61,7 +61,7 @@ struct chain_link
             , dialer(io, dialer_cred)
     {
         accepter.on_accepted([this](std::unique_ptr<ptls::tls_channel> ch) { accepted = std::move(ch); });
-        dialer.on_dialed([this](std::unique_ptr<ptls::tls_channel> ch, const pio::endpoint &) { dialed = std::move(ch); });
+        dialer.on_dialed([this](std::unique_ptr<ptls::tls_channel> ch, const pio::endpoint &, pio::dial_token) { dialed = std::move(ch); });
         accepter.listen({"tls", "127.0.0.1:0"});
         dialer.dial({"tls", "127.0.0.1:" + std::to_string(accepter.port())});
     }

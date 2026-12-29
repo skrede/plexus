@@ -159,7 +159,7 @@ cell_result run_cell(double loss, std::size_t window, ms initial_rto, int n_msgs
     plexus::testing::pump_until(io, [&] { return server.port() != 0; }, ms{1000});
 
     prob_relay relay{io, server.port(), loss, seed};
-    client.on_dialed([&](std::unique_ptr<pasio::udp_channel> ch, const plexus::io::endpoint &) { dialed = std::move(ch); });
+    client.on_dialed([&](std::unique_ptr<pasio::udp_channel> ch, const plexus::io::endpoint &, plexus::io::dial_token) { dialed = std::move(ch); });
     client.dial({"udp", "127.0.0.1:" + std::to_string(relay.port())});
     plexus::testing::pump_until(io, [&] { return dialed && accepted; }, ms{2000});
     if(!dialed || !accepted)

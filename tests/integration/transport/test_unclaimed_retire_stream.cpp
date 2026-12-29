@@ -143,7 +143,7 @@ TEST_CASE("unclaimed_retire a serial transport with no consumer keeps a dialed c
     ::asio::io_context io;
     pasio::serial_transport transport{io};
     bool failed = false;
-    transport.on_dial_failed([&failed](const pio::endpoint &, pio::io_error) { failed = true; });
+    transport.on_dial_failed([&failed](const pio::endpoint &, pio::io_error, pio::dial_token) { failed = true; });
     line.feed();
     transport.dial({"serial", line.path + "@115200"});
 
@@ -188,7 +188,7 @@ TEST_CASE("unclaimed_retire a tls listener with no consumer keeps an accepted ch
     ptls::tls_listener listener{io, creds.server};
     ptls::tls_transport client{io, creds.client};
     holder<ptls::tls_channel> held;
-    client.on_dialed([&held](std::unique_ptr<ptls::tls_channel> ch, const pio::endpoint &) { held.take(std::move(ch)); });
+    client.on_dialed([&held](std::unique_ptr<ptls::tls_channel> ch, const pio::endpoint &, pio::dial_token) { held.take(std::move(ch)); });
     listener.start({"tls", "127.0.0.1:0"});
     client.dial({"tls", loopback(listener.port())});
 

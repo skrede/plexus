@@ -291,11 +291,11 @@ struct harness
     {
         transport.on_accepted([this](std::unique_ptr<inproc_channel<manual_clock>> ch)
                               { build(resp_ctx, std::move(ch), responder, resp_messages, resp_procedures, resp_received, true); });
-        transport.on_dialed([this](std::unique_ptr<inproc_channel<manual_clock>> ch, const plexus::io::endpoint &)
+        transport.on_dialed([this](std::unique_ptr<inproc_channel<manual_clock>> ch, const plexus::io::endpoint &, plexus::io::dial_token)
                             { build(req_ctx, std::move(ch), requester, req_messages, req_procedures, req_received, false); });
         // A shared transport's single dial-failure callback cannot belong to one of many
         // drivers, so the owner routes a failure to its sole driver.
-        transport.on_dial_failed([this](const plexus::io::endpoint &, plexus::io::io_error e) { driver.notify_dial_failed(e); });
+        transport.on_dial_failed([this](const plexus::io::endpoint &, plexus::io::io_error e, plexus::io::dial_token) { driver.notify_dial_failed(e); });
         // Tear the dead requester down before the fresh channel arrives, and count
         // surrender as a reported death the oracle asserts.
         driver.on_redial(

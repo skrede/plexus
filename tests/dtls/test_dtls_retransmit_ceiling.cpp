@@ -95,7 +95,7 @@ TEST_CASE("dtls.retransmit_ceiling: a dial to a silent peer retransmits its Clie
     pdt::silent_socket peer(io);
     ptls::dtls_transport client = pdt::transport_with_ceiling(io, cred, 20ms);
     std::int32_t dialed         = 0;
-    client.on_dialed([&dialed](std::unique_ptr<ptls::dtls_channel>, const pio::endpoint &) { ++dialed; });
+    client.on_dialed([&dialed](std::unique_ptr<ptls::dtls_channel>, const pio::endpoint &, pio::dial_token) { ++dialed; });
 
     client.dial(peer.endpoint());
     pdt::settle(io, 300ms);

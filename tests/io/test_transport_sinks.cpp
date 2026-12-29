@@ -129,7 +129,7 @@ TEST_CASE("transport_sinks hands each report to the sink installed for it", "[io
     std::vector<std::pair<endpoint, io_error>> failed;
     std::vector<io_error> errors;
     std::int32_t accepted = 0;
-    r.owner.on_dial_failed([&failed](const endpoint &ep, io_error e) { failed.emplace_back(ep, e); });
+    r.owner.on_dial_failed([&failed](const endpoint &ep, io_error e, plexus::io::dial_token) { failed.emplace_back(ep, e); });
     r.owner.on_error([&errors](io_error e) { errors.push_back(e); });
     r.owner.on_accepted([&accepted](std::unique_ptr<fake_channel> ch) { accepted += ch ? 1 : 0; });
 

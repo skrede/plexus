@@ -17,7 +17,7 @@ TEST_CASE("udp reliable_datagram: a 'udpr' dial mints reliable-mode channels on 
     server.listen({"udp", "127.0.0.1:0"});
     plexus::testing::pump_until(io, [&] { return server.port() != 0; });
 
-    client.on_dialed([&](std::unique_ptr<pasio::udp_channel> ch, const pio::endpoint &) { dialed = std::move(ch); });
+    client.on_dialed([&](std::unique_ptr<pasio::udp_channel> ch, const pio::endpoint &, pio::dial_token) { dialed = std::move(ch); });
     client.dial({"udpr", "127.0.0.1:" + std::to_string(server.port())});
     plexus::testing::pump_until(io, [&] { return dialed && accepted; });
 
@@ -40,7 +40,7 @@ TEST_CASE("udp reliable_datagram: a 'udp' dial stays best_effort (the opt-in is 
     server.listen({"udp", "127.0.0.1:0"});
     plexus::testing::pump_until(io, [&] { return server.port() != 0; });
 
-    client.on_dialed([&](std::unique_ptr<pasio::udp_channel> ch, const pio::endpoint &) { dialed = std::move(ch); });
+    client.on_dialed([&](std::unique_ptr<pasio::udp_channel> ch, const pio::endpoint &, pio::dial_token) { dialed = std::move(ch); });
     client.dial({"udp", "127.0.0.1:" + std::to_string(server.port())});
     plexus::testing::pump_until(io, [&] { return dialed && accepted; });
 
@@ -67,7 +67,7 @@ TEST_CASE("udp reliable_datagram: a message beyond the max-message size is rejec
     plexus::testing::pump_until(io, [&] { return server.port() != 0; });
 
     client.on_dialed(
-            [&](std::unique_ptr<pasio::udp_channel> ch, const pio::endpoint &)
+            [&](std::unique_ptr<pasio::udp_channel> ch, const pio::endpoint &, pio::dial_token)
             {
                 dialed = std::move(ch);
                 dialed->on_error([&](pio::io_error e) { dialed_error = e; });

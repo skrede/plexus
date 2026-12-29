@@ -56,12 +56,12 @@ struct ceiling_link
                     accepted->on_data([this](std::span<const std::byte> d) { server_received.emplace_back(d.begin(), d.end()); });
                 });
         client.on_dialed(
-                [this](std::unique_ptr<ptls::dtls_channel> ch, const pdt::pio::endpoint &)
+                [this](std::unique_ptr<ptls::dtls_channel> ch, const pdt::pio::endpoint &, pdt::pio::dial_token)
                 {
                     dialed = std::move(ch);
                     dialed->on_error([this](pio::io_error e) { dialed_error = e; });
                 });
-        client.on_dial_failed([this](const pdt::pio::endpoint &, pdt::pio::io_error) { dial_failed = true; });
+        client.on_dial_failed([this](const pdt::pio::endpoint &, pdt::pio::io_error, pdt::pio::dial_token) { dial_failed = true; });
 
         server.listen({"dtls", "127.0.0.1:0"});
         client.dial({"dtls", "127.0.0.1:" + std::to_string(server.port())});

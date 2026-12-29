@@ -77,8 +77,8 @@ struct dial_record
 
 bool await_dial(dial_transport &transport, plexus::freertos::freertos_executor &ex, dial_record &out)
 {
-    transport.on_dialed([&out](std::unique_ptr<dial_channel> ch, const plexus::io::endpoint &) { out.dialed.push_back(std::move(ch)); });
-    transport.on_dial_failed([&out](const plexus::io::endpoint &, plexus::io::io_error e) { out.failed.push_back(e); });
+    transport.on_dialed([&out](std::unique_ptr<dial_channel> ch, const plexus::io::endpoint &, plexus::io::dial_token) { out.dialed.push_back(std::move(ch)); });
+    transport.on_dial_failed([&out](const plexus::io::endpoint &, plexus::io::io_error e, plexus::io::dial_token) { out.failed.push_back(e); });
     transport.dial(k_peer);
     return plexus::test::poll_until(
             [&]

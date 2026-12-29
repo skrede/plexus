@@ -40,8 +40,8 @@ struct basic_relay_link
             , dial_failed(false)
     {
         server.on_accepted([this](std::unique_ptr<ptls::dtls_channel> ch) { accepted = std::move(ch); });
-        client.on_dialed([this](std::unique_ptr<ptls::dtls_channel> ch, const pio::endpoint &) { dialed = std::move(ch); });
-        client.on_dial_failed([this](const pio::endpoint &, pio::io_error) { dial_failed = true; });
+        client.on_dialed([this](std::unique_ptr<ptls::dtls_channel> ch, const pio::endpoint &, pio::dial_token) { dialed = std::move(ch); });
+        client.on_dial_failed([this](const pio::endpoint &, pio::io_error, pio::dial_token) { dial_failed = true; });
 
         server.listen({"dtls", "127.0.0.1:0"});
         link = std::make_unique<Relay>(io, server.port());

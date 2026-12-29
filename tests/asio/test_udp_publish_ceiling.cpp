@@ -69,7 +69,7 @@ struct publish_rig
     void dial()
     {
         client.on_dialed(
-                [this](std::unique_ptr<pasio::udp_channel> ch, const pio::endpoint &)
+                [this](std::unique_ptr<pasio::udp_channel> ch, const pio::endpoint &, pio::dial_token)
                 {
                     dialed = std::move(ch);
                     dialed->on_error([this](pio::io_error e) { client_errors.push_back(e); });

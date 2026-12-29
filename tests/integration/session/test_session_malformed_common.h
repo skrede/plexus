@@ -92,7 +92,7 @@ struct engine_with_raw_peer
             , channel()
     {
         node.links().listen({"inproc", "node-a"});
-        raw.on_dialed([this](std::unique_ptr<inproc_channel<engine_clock>> ch, const plexus::io::endpoint &) { channel = std::move(ch); });
+        raw.on_dialed([this](std::unique_ptr<inproc_channel<engine_clock>> ch, const plexus::io::endpoint &, plexus::io::dial_token) { channel = std::move(ch); });
         raw.dial({"inproc", "node-a"});
         ex.drain();
     }

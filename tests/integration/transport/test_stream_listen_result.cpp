@@ -33,7 +33,7 @@ struct reports
             , dial_failures()
     {
         t.on_error([this](pio::io_error e) { errors.push_back(e); });
-        t.on_dial_failed([this](const pio::endpoint &, pio::io_error e) { dial_failures.push_back(e); });
+        t.on_dial_failed([this](const pio::endpoint &, pio::io_error e, pio::dial_token) { dial_failures.push_back(e); });
         t.on_accepted([](std::unique_ptr<pasio::asio_channel>) {});
     }
 };

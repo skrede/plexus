@@ -71,7 +71,7 @@ TEST_CASE("shm member shape a listen whose ring cannot be opened returns the err
     std::int32_t accepts = 0;
     plexus::io::io_error dial_error{};
     h.shm.on_accepted([&accepts](std::unique_ptr<shm_member::channel_type>) { ++accepts; });
-    h.shm.on_dial_failed([&dial_error](const plexus::io::endpoint &, plexus::io::io_error e) { dial_error = e; });
+    h.shm.on_dial_failed([&dial_error](const plexus::io::endpoint &, plexus::io::io_error e, plexus::io::dial_token) { dial_error = e; });
 
     const auto bound = h.shm.listen(h.ep);
     h.shm.dial(h.ep);
@@ -86,8 +86,8 @@ TEST_CASE("shm member shape a cancel after a dial reports nothing more", "[shm][
     shm_host h{"cancel"};
     std::int32_t failures = 0;
     std::unique_ptr<shm_member::channel_type> dialed;
-    h.shm.on_dialed([&dialed](std::unique_ptr<shm_member::channel_type> ch, const plexus::io::endpoint &) { dialed = std::move(ch); });
-    h.shm.on_dial_failed([&failures](const plexus::io::endpoint &, plexus::io::io_error) { ++failures; });
+    h.shm.on_dialed([&dialed](std::unique_ptr<shm_member::channel_type> ch, const plexus::io::endpoint &, plexus::io::dial_token) { dialed = std::move(ch); });
+    h.shm.on_dial_failed([&failures](const plexus::io::endpoint &, plexus::io::io_error, plexus::io::dial_token) { ++failures; });
 
     h.shm.dial(h.ep);
     REQUIRE(dialed);

@@ -55,7 +55,7 @@ struct hand_answered_dial
             , client(io, pasio::udp_channel::default_max_payload, {k_first_rung, 4 * k_first_rung, 8 * k_first_rung})
             , dialed()
     {
-        client.on_dialed([this](std::unique_ptr<pasio::udp_channel> ch, const pio::endpoint &) { dialed = std::move(ch); });
+        client.on_dialed([this](std::unique_ptr<pasio::udp_channel> ch, const pio::endpoint &, pio::dial_token) { dialed = std::move(ch); });
     }
 
     void answer_request()

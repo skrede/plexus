@@ -244,7 +244,7 @@ struct fixture
         link = std::make_unique<relay>(io, server.port());
 
         client.on_dialed(
-                [this](std::unique_ptr<pasio::udp_channel> ch, const plexus::io::endpoint &)
+                [this](std::unique_ptr<pasio::udp_channel> ch, const plexus::io::endpoint &, plexus::io::dial_token)
                 {
                     dialed = std::move(ch);
                     dialed->on_error([this](plexus::io::io_error e) { dialed_error = e; });

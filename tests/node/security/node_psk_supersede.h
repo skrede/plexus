@@ -98,7 +98,7 @@ struct silent_claimant
             , closed_at()
     {
         transport.on_dialed(
-                [this, claims_on_dial](std::unique_ptr<plexus::inproc::inproc_channel<>> ch, const plexus::io::endpoint &)
+                [this, claims_on_dial](std::unique_ptr<plexus::inproc::inproc_channel<>> ch, const plexus::io::endpoint &, plexus::io::dial_token)
                 {
                     channel = std::move(ch);
                     channel->on_error([this](plexus::io::io_error) { note_closed(); });

@@ -37,8 +37,8 @@ struct probe
             , transport(ex, bus)
     {
         transport.on_accepted([this](std::unique_ptr<inproc_channel<>> ch) { accepted.push_back(std::move(ch)); });
-        transport.on_dialed([this](std::unique_ptr<inproc_channel<>> ch, const endpoint &) { dialed.push_back(std::move(ch)); });
-        transport.on_dial_failed([this](const endpoint &, io_error e) { refused.push_back(e); });
+        transport.on_dialed([this](std::unique_ptr<inproc_channel<>> ch, const endpoint &, plexus::io::dial_token) { dialed.push_back(std::move(ch)); });
+        transport.on_dial_failed([this](const endpoint &, io_error e, plexus::io::dial_token) { refused.push_back(e); });
         transport.on_error([this](io_error e) { errors.push_back(e); });
     }
 

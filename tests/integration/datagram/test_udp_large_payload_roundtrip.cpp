@@ -22,7 +22,7 @@ int roundtrip_clean(const char *scheme, std::size_t budget, std::size_t payload_
         std::vector<std::vector<std::byte>> got;
         plexus::testing::accept_on_loopback(io, server, accepted, [&](std::span<const std::byte> b) { got.emplace_back(b.begin(), b.end()); }, k_pump_bound);
 
-        client.on_dialed([&](std::unique_ptr<pasio::udp_channel> ch, const pio::endpoint &) { dialed = std::move(ch); });
+        client.on_dialed([&](std::unique_ptr<pasio::udp_channel> ch, const pio::endpoint &, pio::dial_token) { dialed = std::move(ch); });
         client.dial({scheme, "127.0.0.1:" + std::to_string(server.port())});
         plexus::testing::pump_until(io, [&] { return dialed && accepted; }, k_pump_bound);
         REQUIRE(dialed != nullptr);
@@ -80,7 +80,7 @@ loss_leg run_loss_leg(const char *scheme)
             k_pump_bound);
 
     ptest::loss_reorder_relay link{io, server.port(), loss};
-    client.on_dialed([&](std::unique_ptr<pasio::udp_channel> ch, const pio::endpoint &) { dialed = std::move(ch); });
+    client.on_dialed([&](std::unique_ptr<pasio::udp_channel> ch, const pio::endpoint &, pio::dial_token) { dialed = std::move(ch); });
     client.dial({scheme, "127.0.0.1:" + std::to_string(link.port())});
     plexus::testing::pump_until(io, [&] { return dialed && accepted; }, k_pump_bound);
     REQUIRE(dialed != nullptr);

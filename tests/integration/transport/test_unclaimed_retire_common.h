@@ -151,7 +151,7 @@ struct inproc_link
 template<typename Channel, typename Unclaimed, typename Held>
 void run_accept_unclaimed(::asio::io_context &io, Unclaimed &unclaimed, Held &held_side, holder<Channel> &held, const std::string &scheme)
 {
-    held_side.on_dialed([&held](std::unique_ptr<Channel> ch, const plexus::io::endpoint &) { held.take(std::move(ch)); });
+    held_side.on_dialed([&held](std::unique_ptr<Channel> ch, const plexus::io::endpoint &, plexus::io::dial_token) { held.take(std::move(ch)); });
     unclaimed.listen({scheme, "127.0.0.1:0"});
     held_side.dial({scheme, loopback(unclaimed.port())});
     run_window(io, [&held] { held.feed(); });

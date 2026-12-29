@@ -75,7 +75,7 @@ struct spin_loopback
         server.listen({"udp", "127.0.0.1:0"});
         spin_until([this] { return server.port() != 0; });
 
-        client.on_dialed([this](std::unique_ptr<pasio::udp_channel> ch, const plexus::io::endpoint &) { dialed = std::move(ch); });
+        client.on_dialed([this](std::unique_ptr<pasio::udp_channel> ch, const plexus::io::endpoint &, plexus::io::dial_token) { dialed = std::move(ch); });
         client.dial({"udp", "127.0.0.1:" + std::to_string(server.port())});
         spin_until([this] { return dialed != nullptr && accepted != nullptr; });
     }

@@ -123,7 +123,7 @@ struct tcp_reconnect
         driver.emplace(transport, io, cfg, pio::endpoint{"tcp", "127.0.0.1:" + std::to_string(port)}, k_seed);
         // A shared transport's single dial-failure callback cannot belong to one of many
         // drivers, so the owner routes a failure to its sole driver.
-        transport.on_dial_failed([this](const pio::endpoint &, pio::io_error e) { driver->notify_dial_failed(e); });
+        transport.on_dial_failed([this](const pio::endpoint &, pio::io_error e, pio::dial_token) { driver->notify_dial_failed(e); });
         driver->on_redial(
                 [this]
                 {
@@ -166,7 +166,7 @@ private:
     void wire_requester()
     {
         transport.on_dialed(
-                [this](std::unique_ptr<pasio::asio_channel> ch, const pio::endpoint &)
+                [this](std::unique_ptr<pasio::asio_channel> ch, const pio::endpoint &, pio::dial_token)
                 {
                     req_ctx.channel   = std::move(ch);
                     req_ctx.node_name = "responder-node";

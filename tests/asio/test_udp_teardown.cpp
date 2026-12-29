@@ -65,7 +65,7 @@ void drain(::asio::io_context &io)
 void dial_first_accept(::asio::io_context &io, pasio::udp_transport &dialer, std::unique_ptr<pasio::udp_channel> &dialed, std::uint16_t port,
                        const std::vector<std::unique_ptr<pasio::udp_channel>> &accepted)
 {
-    dialer.on_dialed([&dialed](std::unique_ptr<pasio::udp_channel> ch, const pio::endpoint &) { dialed = std::move(ch); });
+    dialer.on_dialed([&dialed](std::unique_ptr<pasio::udp_channel> ch, const pio::endpoint &, pio::dial_token) { dialed = std::move(ch); });
     dialer.dial({"udp", "127.0.0.1:" + std::to_string(port)});
     plexus::testing::pump_until(io, [&] { return dialed != nullptr && accepted.size() == 1; }, std::chrono::seconds(5));
 }

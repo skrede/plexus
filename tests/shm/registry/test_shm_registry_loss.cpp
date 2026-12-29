@@ -157,7 +157,7 @@ TEST_CASE("registry_loss a dialed channel no owner watches closes when its waite
     const std::string fqn = fresh_fqn("dialed");
 
     std::unique_ptr<lost_member::channel_type> dialed;
-    shm.on_dialed([&dialed](std::unique_ptr<lost_member::channel_type> ch, const plexus::io::endpoint &) { dialed = std::move(ch); });
+    shm.on_dialed([&dialed](std::unique_ptr<lost_member::channel_type> ch, const plexus::io::endpoint &, plexus::io::dial_token) { dialed = std::move(ch); });
     shm.dial(plexus::io::endpoint{"shm", fqn});
     REQUIRE(dialed);
     bool closed = false;

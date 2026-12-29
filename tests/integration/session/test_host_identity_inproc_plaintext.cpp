@@ -25,7 +25,7 @@ TEST_CASE("host_identity: a plaintext (no security posture) attach has no authen
                 responder->start();
             });
     transport.on_dialed(
-            [&](std::unique_ptr<inproc_channel<>> ch, const plexus::io::endpoint &)
+            [&](std::unique_ptr<inproc_channel<>> ch, const plexus::io::endpoint &, plexus::io::dial_token)
             {
                 req_ctx.channel   = std::move(ch);
                 req_ctx.node_name = "responder-node";

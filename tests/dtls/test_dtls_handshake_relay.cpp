@@ -91,7 +91,7 @@ TEST_CASE("dtls.dial_abort: an io_context destroyed mid-handshake leaks nothing,
         ptls::dtls_transport client(io, client_cred);
 
         bool dialed = false;
-        client.on_dialed([&](std::unique_ptr<ptls::dtls_channel>, const pdt::pio::endpoint &) { dialed = true; });
+        client.on_dialed([&](std::unique_ptr<ptls::dtls_channel>, const pdt::pio::endpoint &, pdt::pio::dial_token) { dialed = true; });
 
         server.listen({"dtls", "127.0.0.1:0"});
         auto link = std::make_unique<pdt::relay>(io, server.port());

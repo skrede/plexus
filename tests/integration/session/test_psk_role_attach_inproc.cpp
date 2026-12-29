@@ -130,7 +130,7 @@ TEST_CASE("io.psk_role_attach a dialer torn down by its admission hook installs 
     psk_role_pair l{{dialer_key, responder_key}, dialer_key, responder_key};
     std::int32_t asked = 0;
     l.transport.on_dialed(
-            [&](std::unique_ptr<inproc_channel<>> ch, const plexus::io::endpoint &)
+            [&](std::unique_ptr<inproc_channel<>> ch, const plexus::io::endpoint &, plexus::io::dial_token)
             {
                 l.req.start(std::move(ch), l.ex, l.sink, 0x02, 0x01, false);
                 plexus::testing::inspect(*l.req.s).hooks().on_admit_complete(

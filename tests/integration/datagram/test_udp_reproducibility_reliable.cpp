@@ -19,7 +19,7 @@ TEST_CASE("integration udp reproducibility: reliable-ARQ delivers in order over 
         plexus::testing::accept_on_loopback(io, server, accepted, [&](std::span<const std::byte> b) { delivered.push_back(str_of(b)); });
 
         relay link{io, server.port()};
-        client.on_dialed([&](std::unique_ptr<pasio::udp_channel> ch, const pio::endpoint &) { dialed = std::move(ch); });
+        client.on_dialed([&](std::unique_ptr<pasio::udp_channel> ch, const pio::endpoint &, pio::dial_token) { dialed = std::move(ch); });
         client.dial({"udpr", "127.0.0.1:" + std::to_string(link.port())});
         plexus::testing::pump_until(io, [&] { return dialed && accepted; });
         REQUIRE(dialed != nullptr);

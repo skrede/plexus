@@ -99,7 +99,7 @@ TEST_CASE("lwip listen: closing the transport posts one on_closed after the abor
     plexus::freertos::freertos_executor ex;
     dial_transport transport{ex};
     std::vector<std::string> events;
-    transport.on_dial_failed([&events](const plexus::io::endpoint &, plexus::io::io_error) { events.emplace_back("dial_failed"); });
+    transport.on_dial_failed([&events](const plexus::io::endpoint &, plexus::io::io_error, plexus::io::dial_token) { events.emplace_back("dial_failed"); });
     transport.on_closed([&events] { events.emplace_back("closed"); });
 
     transport.dial(loopback(7000));

@@ -9,7 +9,7 @@ namespace {
 void record_dialed(pasio::udp_transport &client, std::unique_ptr<pasio::udp_channel> &dialed, std::vector<std::string> &seen)
 {
     client.on_dialed(
-            [&dialed, &seen](std::unique_ptr<pasio::udp_channel> ch, const pio::endpoint &)
+            [&dialed, &seen](std::unique_ptr<pasio::udp_channel> ch, const pio::endpoint &, pio::dial_token)
             {
                 dialed = std::move(ch);
                 dialed->on_data([&seen](std::span<const std::byte> b) { seen.push_back(str_of(b)); });
