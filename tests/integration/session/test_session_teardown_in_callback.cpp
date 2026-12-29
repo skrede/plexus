@@ -161,3 +161,33 @@ TEST_CASE("session teardown: a companion hook that tears the session down leaves
     f.check_torn_down();
     CHECK(f.subject->subscribes().idle());
 }
+
+TEST_CASE("session teardown: a call's callback that tears the session down again adds no second disconnected", "[integration][session_teardown]")
+{
+    teardown_acceptor f;
+    std::uint32_t ended = 0;
+    f.procedures.call(f.subject->status().rpc_peer(), k_procedure, {},
+                      [&](rpc_status, std::span<const std::byte>)
+                      {
+                          ++ended;
+                          f.subject->tear_down();
+                      });
+
+    f.subject->tear_down();
+
+    CHECK(ended == 1);
+    CHECK(f.count_since(f.edges_before, lifecycle_edge::disconnected) == 1);
+}
+
+TEST_CASE("session teardown: a frame handled in the callback of a call the teardown ends is refused", "[integration][session_teardown]")
+{
+    teardown_acceptor f;
+    f.settle();
+    f.procedures.call(f.subject->status().rpc_peer(), k_procedure, {}, [&](rpc_status, std::span<const std::byte>) { f.subject->intake().receive(data_frame("x")); });
+
+    f.subject->tear_down();
+
+    CHECK(f.fx.messages == 0);
+    CHECK(f.fx.drops == std::vector{plexus::io::detail::drop_cause::unestablished});
+    f.check_torn_down();
+}

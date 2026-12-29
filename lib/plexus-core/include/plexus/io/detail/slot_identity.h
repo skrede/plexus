@@ -99,7 +99,8 @@ public:
         if(close_if_superseded(kind))
             return;
         m_state.session->tear_down_with_cause(engine_internal_t{}, cause);
-        if(kind == peer_kind::dialed)
+        // A call that the teardown ended may have dialed the peer again from its callback, and that dial is the redial.
+        if(kind == peer_kind::dialed && !m_state.driver.dialing())
             m_state.driver.on_channel_dropped();
     }
 

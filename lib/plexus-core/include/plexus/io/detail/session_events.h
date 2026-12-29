@@ -72,6 +72,16 @@ public:
         m_hooks.fire_lifecycle([&] { return lifecycle_of(edge, reason); });
     }
 
+    lifecycle_event disconnected_edge() const
+    {
+        return lifecycle_of(lifecycle_edge::disconnected, handshake_outcome::none);
+    }
+
+    void fire_lifecycle(const lifecycle_event &edge)
+    {
+        m_hooks.fire_lifecycle([&edge]() -> const lifecycle_event & { return edge; });
+    }
+
     void fire_security(security_kind kind, security_cause cause = security_cause::none)
     {
         m_hooks.fire_security(security_event{kind, m_ctx.peer_id, cause});

@@ -116,19 +116,21 @@ private:
     const std::chrono::nanoseconds &m_timeout;
     procedure_forwarder<Policy> &m_procedures;
 
-    // The detach completes outstanding calls, whose callbacks still find the session in the state it ends from.
+    // Closed first: the detach completes the outstanding calls, whose callbacks must find no session left to use. One that
+    // reaches for the peer again relabels this session's slot, so the edge is taken before it.
     void end(bool announced)
     {
+        const lifecycle_event edge = m_events.disconnected_edge();
+        m_lifecycle.state          = session_state::closed;
         m_lifecycle.timer.cancel();
         m_lifecycle.waits.close();
         m_messages.detach_all(m_session.status().msg_peer());
         m_procedures.detach_all(m_session.status().rpc_peer());
-        m_lifecycle.state = session_state::closed;
         m_subscribes.reset();
         m_handshake.on_torn_down();
         m_channel.close();
         if(announced)
-            m_events.fire_lifecycle(lifecycle_edge::disconnected);
+            m_events.fire_lifecycle(edge);
     }
 };
 

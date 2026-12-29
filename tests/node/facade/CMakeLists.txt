@@ -49,7 +49,7 @@ plexus_add_catch_test(test_bytes_pubsub
     LINKS plexus::plexus plexus::inproc plexus::discovery)
 
 plexus_add_catch_test(test_call_family
-    SOURCES test_call_family.cpp test_call_family_spelling.cpp
+    SOURCES test_call_family.cpp test_call_family_spelling.cpp test_call_peer_lost.cpp
     LINKS plexus::plexus plexus::inproc plexus::discovery
     DEFINES PLEXUS_HAS_FAMILY_SPELLING)
 
