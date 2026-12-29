@@ -3,6 +3,7 @@
 
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
+#include "plexus/io/dial_token.h"
 #include "plexus/io/byte_channel.h"
 
 #include "plexus/io/detail/retiring_table.h"
@@ -11,6 +12,7 @@
 #include <ranges>
 #include <cstddef>
 #include <utility>
+#include <type_traits>
 #include <unordered_map>
 
 namespace plexus::io {
@@ -19,15 +21,17 @@ namespace plexus::io {
 // inside the channel's own member call, so no verb here destroys a channel; each hands it to the retiring table. At
 // close, retire_all reports each still-pending dial as operation_aborted inside that dial's own close notification,
 // after erasing it, so the dial's late completions have all run first and a transport must keep them silent. cancel
-// settles every pending dial to its endpoint the same way, since two slots can dial one endpoint at once.
+// settles the pending dials to its endpoint that carry its token the same way, since two slots can dial one endpoint at
+// once.
 template<typename Channel>
     requires io::byte_channel<Channel>
 class pending_dial_registry
 {
     struct dial
     {
-        std::unique_ptr<Channel> channel;
         io::endpoint target;
+        io::dial_token token;
+        std::unique_ptr<Channel> channel;
     };
 
 public:
@@ -41,9 +45,9 @@ public:
     pending_dial_registry(const pending_dial_registry &)            = delete;
     pending_dial_registry &operator=(const pending_dial_registry &) = delete;
 
-    void insert(Channel *raw, std::unique_ptr<Channel> channel, io::endpoint target)
+    void insert(Channel *raw, std::unique_ptr<Channel> channel, io::endpoint target, io::dial_token token = {})
     {
-        m_pending.insert_or_assign(raw, dial{std::move(channel), std::move(target)});
+        m_pending.insert_or_assign(raw, dial{std::move(target), token, std::move(channel)});
     }
 
     std::unique_ptr<Channel> resolve(Channel *raw)
@@ -55,6 +59,13 @@ public:
     bool is_pending(Channel *raw) const
     {
         return m_pending.contains(raw);
+    }
+
+    // The empty token for a channel that is not pending, so a transport reads it before it resolves or fails the dial.
+    io::dial_token token_of(Channel *raw) const
+    {
+        const auto entry = m_pending.find(raw);
+        return entry == m_pending.end() ? io::dial_token{} : entry->second.token;
     }
 
     void fail(Channel *raw)
@@ -93,14 +104,21 @@ public:
         retire_accepted();
     }
 
-    // on_canceled sees each canceled dial's channel before it is retired, while its address cannot yet be reused.
+    // Ends the dials issued without a token.
     template<typename Sink, typename Visit>
     void cancel(const io::endpoint &target, Sink &on_dial_failed, Visit on_canceled)
+    {
+        cancel(target, {}, on_dial_failed, std::move(on_canceled));
+    }
+
+    // on_canceled sees each canceled dial's channel before it is retired, while its address cannot yet be reused.
+    template<typename Sink, typename Visit>
+    void cancel(const io::endpoint &target, io::dial_token token, Sink &on_dial_failed, Visit on_canceled)
     {
         for(auto it = m_pending.begin(); it != m_pending.end();)
         {
             auto entry = it++;
-            if(entry->second.target != target)
+            if(entry->second.target != target || entry->second.token != token)
                 continue;
             auto node = m_pending.extract(entry);
             on_canceled(node.key());
@@ -138,11 +156,16 @@ private:
     template<typename Sink>
     void retire_reporting(dial &&entry, Sink &on_dial_failed)
     {
-        m_retiring.retire(std::move(entry.channel),
-                          [&on_dial_failed, target = std::move(entry.target)]
+        auto channel = std::move(entry.channel);
+        m_retiring.retire(std::move(channel),
+                          [&on_dial_failed, ended = std::move(entry)]
                           {
-                              if(on_dial_failed)
-                                  on_dial_failed(target, io::io_error::operation_aborted);
+                              if(!on_dial_failed)
+                                  return;
+                              if constexpr(std::is_invocable_v<Sink &, const io::endpoint &, io::io_error, io::dial_token>)
+                                  on_dial_failed(ended.target, io::io_error::operation_aborted, ended.token);
+                              else
+                                  on_dial_failed(ended.target, io::io_error::operation_aborted);
                           });
     }
 };

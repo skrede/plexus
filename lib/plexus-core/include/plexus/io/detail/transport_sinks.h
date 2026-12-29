@@ -1,10 +1,12 @@
 #ifndef HPP_GUARD_PLEXUS_IO_DETAIL_TRANSPORT_SINKS_H
 #define HPP_GUARD_PLEXUS_IO_DETAIL_TRANSPORT_SINKS_H
 
+#include "plexus/io/detail/dial_sink.h"
 #include "plexus/io/detail/close_notification.h"
 
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
+#include "plexus/io/dial_token.h"
 #include "plexus/io/transport_backend.h"
 
 #include "plexus/detail/compat.h"
@@ -20,14 +22,17 @@ template<typename Channel>
 class transport_sinks
 {
 public:
+    using dialed_cb      = dial_sink<std::unique_ptr<Channel>, const io::endpoint &>;
+    using dial_failed_cb = dial_sink<const io::endpoint &, io_error>;
+
     explicit transport_sinks(io::post_fn post)
             : m_settled(false)
             , m_post(std::move(post))
             , m_closed()
+            , m_on_dialed_cb()
+            , m_on_dial_failed_cb()
             , m_on_error_cb()
             , m_on_accepted_cb()
-            , m_on_dial_failed_cb()
-            , m_on_dialed_cb()
     {
     }
 
@@ -39,12 +44,12 @@ public:
         m_on_accepted_cb = std::move(cb);
     }
 
-    void on_dialed(plexus::detail::move_only_function<void(std::unique_ptr<Channel>, const io::endpoint &)> cb)
+    void on_dialed(dialed_cb cb)
     {
         m_on_dialed_cb = std::move(cb);
     }
 
-    void on_dial_failed(plexus::detail::move_only_function<void(const io::endpoint &, io_error)> cb)
+    void on_dial_failed(dial_failed_cb cb)
     {
         m_on_dial_failed_cb = std::move(cb);
     }
@@ -67,15 +72,15 @@ protected:
         return m_on_accepted_cb;
     }
 
-    plexus::detail::move_only_function<void(std::unique_ptr<Channel>, const io::endpoint &)> &dialed_sink() noexcept
+    dialed_cb &dialed_sink() noexcept
     {
         return m_on_dialed_cb;
     }
 
-    void report_dial_failed(const io::endpoint &ep, io_error e)
+    void report_dial_failed(const io::endpoint &ep, io_error e, io::dial_token token = {})
     {
         if(m_on_dial_failed_cb)
-            m_on_dial_failed_cb(ep, e);
+            m_on_dial_failed_cb(ep, e, token);
     }
 
     void report_error(io_error e)
@@ -99,10 +104,10 @@ private:
     bool m_settled;
     io::post_fn m_post;
     close_notification m_closed;
+    dialed_cb m_on_dialed_cb;
+    dial_failed_cb m_on_dial_failed_cb;
     plexus::detail::move_only_function<void(io_error)> m_on_error_cb;
     plexus::detail::move_only_function<void(std::unique_ptr<Channel>)> m_on_accepted_cb;
-    plexus::detail::move_only_function<void(const io::endpoint &, io_error)> m_on_dial_failed_cb;
-    plexus::detail::move_only_function<void(std::unique_ptr<Channel>, const io::endpoint &)> m_on_dialed_cb;
 };
 
 }

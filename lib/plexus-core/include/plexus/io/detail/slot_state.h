@@ -14,6 +14,7 @@
 
 #include <memory>
 #include <string>
+#include <cstdint>
 #include <optional>
 
 namespace plexus::io::detail {
@@ -29,10 +30,10 @@ struct slot_state
 {
     using channel_type = typename Policy::byte_channel_type;
 
-    slot_state(Transport &transport, session_build_context<Policy> &build, const node_id &id, const endpoint &ep, const std::string &node_name)
+    slot_state(Transport &transport, session_build_context<Policy> &build, const node_id &id, const endpoint &ep, const std::string &node_name, std::uint32_t serial)
             : record()
             , retired()
-            , driver(transport, build.executor, build.redial, ep, build.redial_seed, build.dial_timeout)
+            , driver(transport, build.executor, build.redial, ep, build.redial_seed, build.dial_timeout, serial)
             , posts()
             , parked()
             , session()

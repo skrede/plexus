@@ -34,6 +34,7 @@ set(PLEXUS_IO_TESTS
     test_reconnect_restart
     test_reconnect_permanent
     test_reconnect_dial_deadline
+    test_reconnect_dial_token
     test_executor_affinity
     test_driver_record
     test_session_gate_classify
@@ -60,7 +61,7 @@ plexus_add_catch_test(test_stream_send_queue
     LINKS plexus::core plexus::stream)
 
 plexus_add_catch_test(test_pending_dial_registry
-    SOURCES test_pending_dial_registry.cpp test_pending_dial_registry_accepted.cpp test_pending_dial_registry_cancel.cpp
+    SOURCES test_pending_dial_registry.cpp test_pending_dial_registry_accepted.cpp test_pending_dial_registry_cancel.cpp test_pending_dial_registry_token.cpp
     LINKS plexus::core)
 
 plexus_add_catch_test(test_attach_policy
@@ -76,7 +77,7 @@ plexus_add_catch_test(test_decorating_transport
     LINKS plexus::core)
 
 plexus_add_catch_test(test_transport_sinks
-    SOURCES test_transport_sinks.cpp
+    SOURCES test_transport_sinks.cpp test_transport_sinks_token.cpp
     LINKS plexus::core plexus::inproc)
 
 # Drives two routing engines over one inproc bus, so unlike its sans-IO siblings it links a backend.

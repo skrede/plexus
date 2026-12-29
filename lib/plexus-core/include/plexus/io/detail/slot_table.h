@@ -35,6 +35,7 @@ public:
             : m_slots()
             , m_transport(transport)
             , m_reclaims(reclaims)
+            , m_next_serial(1)
             , m_next_inbound(1)
             , m_build(build)
     {
@@ -58,7 +59,7 @@ public:
 
     void emplace_dialed(const node_id &id, const endpoint &ep, const std::string &node_name)
     {
-        auto slot = std::make_unique<slot_type>(*this, m_transport, m_build, id, ep, node_name);
+        auto slot = std::make_unique<slot_type>(*this, m_transport, m_build, id, ep, node_name, m_next_serial++);
         slot->wire_driver();
         m_slots.emplace(id, std::move(slot));
     }
@@ -67,7 +68,7 @@ public:
     slot_type &emplace_inbound()
     {
         const node_id id = fresh_key();
-        auto slot        = std::make_unique<slot_type>(*this, m_transport, m_build, id, endpoint{}, node_name_of(id));
+        auto slot        = std::make_unique<slot_type>(*this, m_transport, m_build, id, endpoint{}, node_name_of(id), m_next_serial++);
         return *m_slots.emplace(id, std::move(slot)).first->second;
     }
 
@@ -127,6 +128,7 @@ private:
     slot_map m_slots;
     Transport &m_transport;
     pending_ops &m_reclaims;
+    std::uint32_t m_next_serial;
     std::uint64_t m_next_inbound;
     session_build_context<Policy> &m_build;
 

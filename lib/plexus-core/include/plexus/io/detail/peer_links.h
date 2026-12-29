@@ -8,6 +8,7 @@
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
 #include "plexus/io/node_name.h"
+#include "plexus/io/dial_token.h"
 #include "plexus/io/endpoint_id.h"
 #include "plexus/io/bound_endpoint.h"
 #include "plexus/io/message_forwarder.h"
@@ -134,9 +135,9 @@ private:
 
     void attach_transport()
     {
-        m_transport.on_dialed([this](std::unique_ptr<channel_type> ch, const endpoint &ep) { on_dialed(std::move(ch), ep); });
+        m_transport.on_dialed([this](std::unique_ptr<channel_type> ch, const endpoint &ep, dial_token = {}) { on_dialed(std::move(ch), ep); });
         m_transport.on_accepted([this](std::unique_ptr<channel_type> ch) { on_accepted(std::move(ch)); });
-        m_transport.on_dial_failed([this](const endpoint &ep, io_error e) { m_registry.notify_dial_failed(ep, e); });
+        m_transport.on_dial_failed([this](const endpoint &ep, io_error e, dial_token = {}) { m_registry.notify_dial_failed(ep, e); });
     }
 
     // A session not yet torn down owns the slot, so starting the driver would tear it down. A driver that will not redial

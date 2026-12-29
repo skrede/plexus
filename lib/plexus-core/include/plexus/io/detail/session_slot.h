@@ -48,8 +48,9 @@ class session_slot
     using table_type   = slot_table<Policy, Transport, Clock>;
 
 public:
-    session_slot(table_type &table, Transport &transport, session_build_context<Policy> &build, const node_id &id, const endpoint &ep, const std::string &node_name)
-            : m_state(transport, build, id, ep, node_name)
+    session_slot(table_type &table, Transport &transport, session_build_context<Policy> &build, const node_id &id, const endpoint &ep, const std::string &node_name,
+                 std::uint32_t serial)
+            : m_state(transport, build, id, ep, node_name, serial)
             , m_relocation(*this, table, build, m_state)
             , m_identity(*this, table, build, m_state, m_relocation)
             , m_redial(m_state, m_identity, m_relocation, build)

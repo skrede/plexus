@@ -30,8 +30,8 @@ public:
     using timer_type = typename Policy::timer_type;
 
     reconnect(Transport &transport, typename Policy::executor_type executor, const reconnect_options &cfg, io::endpoint endpoint, std::uint64_t seed = 0,
-              std::chrono::nanoseconds dial_timeout = {})
-            : io::detail::redial_progress()
+              std::chrono::nanoseconds dial_timeout = {}, std::uint32_t slot = 0)
+            : io::detail::redial_progress(slot)
             , m_ops()
             , m_timer(executor, m_ops)
             , m_outage(cfg, seed)
@@ -155,7 +155,7 @@ private:
             m_on_redial_cb();
         // Tearing the old session down can end in a forget or a close, which leaves nothing to dial.
         if(dialing())
-            m_dial.issue([this] { notify_dial_failed(io_error::timed_out); });
+            m_dial.issue(token(), [this] { notify_dial_failed(io_error::timed_out); });
     }
 
     void leave_dial_for(redial_state next)

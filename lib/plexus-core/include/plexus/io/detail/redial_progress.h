@@ -1,7 +1,10 @@
 #ifndef HPP_GUARD_PLEXUS_IO_DETAIL_REDIAL_PROGRESS_H
 #define HPP_GUARD_PLEXUS_IO_DETAIL_REDIAL_PROGRESS_H
 
+#include "plexus/io/dial_token.h"
 #include "plexus/io/redial_state.h"
+
+#include <cstdint>
 
 namespace plexus::io::detail {
 
@@ -10,14 +13,21 @@ namespace plexus::io::detail {
 class redial_progress
 {
 public:
-    redial_progress() noexcept
-            : m_state(redial_state::idle)
+    explicit redial_progress(std::uint32_t slot) noexcept
+            : m_token{slot, 0}
+            , m_state(redial_state::idle)
     {
     }
 
     redial_state state() const noexcept
     {
         return m_state;
+    }
+
+    // The newest dial's token. Its generation is 0 before the first dial.
+    dial_token token() const noexcept
+    {
+        return m_token;
     }
 
     // An answered dial stays in flight until its channel is installed.
@@ -46,8 +56,11 @@ protected:
     // The only way out of a denial.
     void begin_dial() noexcept
     {
-        if(m_state != redial_state::closed)
-            m_state = redial_state::dialing;
+        if(m_state == redial_state::closed)
+            return;
+        m_state = redial_state::dialing;
+        if(++m_token.generation == 0)
+            ++m_token.generation;
     }
 
     void answer_dial() noexcept
@@ -88,6 +101,7 @@ protected:
     }
 
 private:
+    dial_token m_token;
     redial_state m_state;
 };
 
