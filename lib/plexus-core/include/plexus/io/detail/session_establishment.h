@@ -51,12 +51,12 @@ public:
 
     // The dialer's heartbeat goes out first, so the responder's confirmation never waits for the heartbeat interval.
     // A send that fails, or the connect edge, may end the session; a subscribe replayed after that would block the next
-    // session's.
+    // session's. A connect edge over a channel that has dropped would cancel the redial.
     void establish(detail::engine_internal_t)
     {
         if(m_negotiator.engaged() && m_handshake.kind() == peer_kind::dialed)
             m_session.sender().emit_heartbeat();
-        if(has_ended(m_lifecycle.state))
+        if(m_lifecycle.dropped || has_ended(m_lifecycle.state))
             return;
         m_lifecycle.last_admitted = clock_type::now();
         m_lifecycle.state         = session_state::established;

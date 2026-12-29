@@ -27,7 +27,8 @@ struct session_lifecycle
     using clock_type = plexus::timer_clock_t<typename Policy::timer_type>;
 
     explicit session_lifecycle(typename Policy::executor_type executor)
-            : waits()
+            : dropped(false)
+            , waits()
             , state(session_state::handshaking)
             , session_id(0)
             , timer(executor, waits)
@@ -63,6 +64,8 @@ struct session_lifecycle
         events.fire_lifecycle(lifecycle_edge::ready);
     }
 
+    // The channel broke. A dialed session outlives that until its redial tears it down.
+    bool dropped;
     pending_ops waits;
     session_state state;
     std::uint64_t session_id;

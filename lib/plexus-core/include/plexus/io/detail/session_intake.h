@@ -121,8 +121,10 @@ private:
                     // transport-drop reconnect.
                     if(e == io_error::would_block || e == io_error::message_too_large)
                         return;
-                    if(!has_ended(m_lifecycle.state))
-                        m_hooks.fire_transport_drop();
+                    if(has_ended(m_lifecycle.state))
+                        return;
+                    m_lifecycle.dropped = true;
+                    m_hooks.fire_transport_drop();
                 });
         m_channel.on_protocol_close([this](wire::close_cause cause) { m_teardown.protocol_close(cause); });
         if constexpr(requires(channel_type &c) { c.on_object([](const object_carrier &) {}); })

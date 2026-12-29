@@ -52,23 +52,34 @@ std::vector<std::byte> frame_of(plexus::wire::msg_type type, const std::vector<s
     return plexus::wire::encode_frame({.type = type, .flags = 0, .session_id = 0, .timestamp_ns = 0, .payload_len = payload.size()}, payload);
 }
 
+plexus::wire::handshake_response accepting_response()
+{
+    return {.id                       = k_claimed,
+            .version_major            = 1,
+            .version_minor            = 0,
+            .compatible_version_major = 1,
+            .compatible_version_minor = 0,
+            .protocol_version         = plexus::wire::k_protocol_version,
+            .fingerprint              = 0,
+            .key_id                   = {},
+            .own_nonce                = {},
+            .cipher_offer             = 0,
+            .chosen_cipher            = 0,
+            .proof                    = {},
+            .status                   = plexus::wire::handshake_status::accepted};
+}
+
+std::vector<std::byte> plain_response()
+{
+    return frame_of(plexus::wire::msg_type::handshake_resp, plexus::wire::encode_handshake_response(accepting_response()));
+}
+
 std::vector<std::byte> secured_response()
 {
-    constexpr auto cipher = plexus::wire::cipher_offer_bits::chacha20_poly1305;
-    plexus::wire::handshake_response resp{.id                       = k_claimed,
-                                          .version_major            = 1,
-                                          .version_minor            = 0,
-                                          .compatible_version_major = 1,
-                                          .compatible_version_minor = 0,
-                                          .protocol_version         = plexus::wire::k_protocol_version,
-                                          .fingerprint              = 0,
-                                          .key_id                   = {},
-                                          .own_nonce                = {},
-                                          .cipher_offer             = cipher,
-                                          .chosen_cipher            = cipher,
-                                          .proof                    = {},
-                                          .status                   = plexus::wire::handshake_status::accepted};
-    resp.key_id[0] = std::byte{0x01};
+    plexus::wire::handshake_response resp = accepting_response();
+    resp.cipher_offer                     = plexus::wire::cipher_offer_bits::chacha20_poly1305;
+    resp.chosen_cipher                    = plexus::wire::cipher_offer_bits::chacha20_poly1305;
+    resp.key_id[0]                        = std::byte{0x01};
     return frame_of(plexus::wire::msg_type::handshake_resp, plexus::wire::encode_handshake_response(resp));
 }
 
@@ -148,6 +159,33 @@ TEST_CASE("session_failed_send a dialer torn down because its first heartbeat fa
     CHECK(a.asked == 1);
     CHECK(a.edges.empty());
     a.check_ended();
+}
+
+TEST_CASE("session_failed_send a dialer that waits for its redial because its first heartbeat failed reports no connection", "[io][session_failed_send]")
+{
+    accepted_session a{true, true, false};
+    a.messages.demand().record(a.ctx.node_name, "failed/topic");
+    a.probe.fail_send = 2;
+    a.session->intake().receive(secured_response());
+
+    CHECK(a.probe.closed);
+    CHECK(a.edges.empty());
+    CHECK(a.probe.sends == 2);
+    CHECK_FALSE(a.session->pending().closing());
+    CHECK_FALSE(a.session->status().is_complete());
+}
+
+TEST_CASE("session_failed_send a dialer whose channel dropped during its handshake is not established by a later response", "[io][session_failed_send]")
+{
+    accepted_session a{false, true, false};
+    a.probe.fail_send = 2;
+    a.queue_expiry();
+    a.run();
+    REQUIRE(a.probe.closed);
+    a.session->intake().receive(plain_response());
+
+    CHECK(a.edges.empty());
+    CHECK_FALSE(a.session->status().is_complete());
 }
 
 TEST_CASE("session_failed_send an accepted session torn down because its response failed does not ask to be admitted", "[io][session_failed_send]")
