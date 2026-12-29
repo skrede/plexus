@@ -11,6 +11,18 @@ if(PLEXUS_ENABLE_CRYPTO_BACKEND)
     target_link_libraries(test_transport_dial_cancel PRIVATE plexus::crypto)
 endif()
 
+plexus_add_catch_test(test_transport_dial_token
+    SOURCES test_transport_dial_token.cpp
+    LINKS plexus::core plexus::wire plexus::asio plexus::inproc plexus::testing)
+if(NOT WIN32)
+    target_sources(test_transport_dial_token PRIVATE test_transport_dial_token_unix.cpp)
+endif()
+if(PLEXUS_ENABLE_CRYPTO_BACKEND)
+    target_sources(test_transport_dial_token PRIVATE test_transport_dial_token_tls.cpp
+        $<TARGET_OBJECTS:plexus-crypto>)
+    target_link_libraries(test_transport_dial_token PRIVATE plexus::crypto)
+endif()
+
 plexus_add_catch_test(test_stream_listen_result
     SOURCES test_stream_listen_result.cpp
     LINKS plexus::core plexus::wire plexus::asio)

@@ -18,6 +18,7 @@
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
 #include "plexus/io/congestion.h"
+#include "plexus/io/dial_token.h"
 #include "plexus/io/accept_config.h"
 #include "plexus/io/fragmentation.h"
 #include "plexus/io/bound_endpoint.h"
@@ -68,7 +69,7 @@ public:
             , m_listener(io, cred, stream::with_message_limits(cfg, global_default, reassembly_budget), no_delay, congestion, egress, socket_options)
             , m_mint(io, cred, stream::with_message_limits(cfg, global_default, reassembly_budget), no_delay, congestion, egress, socket_options)
             , m_pending()
-            , m_counted_dial_failed_cb([this](const io::endpoint &ep, io::io_error e) { counted_dial_failed(ep, e); })
+            , m_counted_dial_failed_cb([this](const io::endpoint &ep, io::io_error e, io::dial_token token) { counted_dial_failed(ep, e, token); })
     {
         m_ops.on_settled([this] { this->notify_closed(); });
         m_listener.on_accepted([this](std::unique_ptr<tls_channel> ch) { m_pending.deliver_or_retire(this->accepted_sink(), std::move(ch)); });
@@ -109,26 +110,26 @@ public:
         m_listener.set_accept_config(cfg);
     }
 
-    void dial(const io::endpoint &ep)
+    void dial(const io::endpoint &ep, io::dial_token token = {})
     {
         std::error_code pec;
         auto target = plexus::asio::detail::parse(ep.address, pec);
         if(pec)
         {
             m_ops.begin();
-            return this->post([this, ep] { m_counted_dial_failed_cb(ep, io::io_error::invalid_endpoint); });
+            return this->post([this, ep, token] { m_counted_dial_failed_cb(ep, io::io_error::invalid_endpoint, token); });
         }
         auto ch   = m_mint.dialing();
         auto *raw = ch.get();
-        m_pending.insert(raw, std::move(ch), ep);
+        m_pending.insert(raw, std::move(ch), ep, token);
         raw->begin_op();
         m_ops.begin();
         raw->socket().async_connect(target, [this, ep, raw](std::error_code ec) { detail::tls_finish_connect(*this, ep, raw, ec); });
     }
 
-    void cancel_dial(const io::endpoint &ep)
+    void cancel_dial(const io::endpoint &ep, io::dial_token token = {})
     {
-        m_pending.cancel(ep, m_counted_dial_failed_cb, [this](tls_channel *) { m_ops.begin(); });
+        m_pending.cancel(ep, token, m_counted_dial_failed_cb, [this](tls_channel *) { m_ops.begin(); });
     }
 
     void close()
@@ -155,13 +156,13 @@ private:
     tls_listener m_listener;
     detail::channel_mint m_mint;
     io::pending_dial_registry<tls_channel> m_pending;
-    plexus::detail::move_only_function<void(const io::endpoint &, io::io_error)> m_counted_dial_failed_cb;
+    plexus::detail::move_only_function<void(const io::endpoint &, io::io_error, io::dial_token)> m_counted_dial_failed_cb;
 
     // A posted refusal, or a retired dial the registry reports in its channel's close notification, ends its operation.
-    void counted_dial_failed(const io::endpoint &ep, io::io_error e)
+    void counted_dial_failed(const io::endpoint &ep, io::io_error e, io::dial_token token)
     {
         m_ops.end();
-        this->report_dial_failed(ep, e);
+        this->report_dial_failed(ep, e, token);
     }
 };
 

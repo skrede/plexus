@@ -9,6 +9,7 @@
 
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
+#include "plexus/io/dial_token.h"
 
 #include "plexus/io/detail/pending_ops.h"
 
@@ -28,8 +29,9 @@ namespace plexus::tls::detail {
 template<typename T>
 void tls_resolve_dial(T &t, const io::endpoint &ep, tls_channel *raw)
 {
-    const io::endpoint dialed = ep;
-    t.m_pending.deliver_or_retire(t.dialed_sink(), t.m_pending.resolve(raw), dialed);
+    const io::endpoint dialed  = ep;
+    const io::dial_token token = t.m_pending.token_of(raw);
+    t.m_pending.deliver_or_retire(t.dialed_sink(), t.m_pending.resolve(raw), dialed, token);
 }
 
 // A connect, handshake or verify failure: retire the dial in the registry, then report on_dial_failed. A channel
@@ -40,9 +42,10 @@ void tls_fail_dial(T &t, const io::endpoint &ep, tls_channel *raw, io::io_error 
 {
     if(!t.m_pending.is_pending(raw))
         return;
-    const io::endpoint failed = ep;
+    const io::endpoint failed  = ep;
+    const io::dial_token token = t.m_pending.token_of(raw);
     t.m_pending.fail(raw);
-    t.report_dial_failed(failed, e);
+    t.report_dial_failed(failed, e, token);
 }
 
 // Run the client handshake; deliver to on_dialed only on success. The dial's registry entry, made before its connect,

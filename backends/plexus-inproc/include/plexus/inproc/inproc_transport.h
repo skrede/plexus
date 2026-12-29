@@ -8,6 +8,7 @@
 
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
+#include "plexus/io/dial_token.h"
 #include "plexus/io/accept_config.h"
 #include "plexus/io/bound_endpoint.h"
 #include "plexus/io/transport_backend.h"
@@ -48,6 +49,7 @@ class inproc_transport : protected io::detail::transport_sinks<inproc_channel<Cl
     {
         std::uint64_t id;
         io::endpoint target;
+        io::dial_token token;
     };
 
 public:
@@ -89,16 +91,15 @@ public:
         return io::bound_endpoint{ep, port_in_name(ep.address), false};
     }
 
-    void dial(const io::endpoint &ep)
+    void dial(const io::endpoint &ep, io::dial_token token = {})
     {
-        const std::uint64_t id = m_next_dial++;
-        m_pending.push_back(pending_dial{id, ep});
-        post_counted([this, id, ep] { complete_dial(id, ep); });
+        m_pending.push_back(pending_dial{m_next_dial++, ep, token});
+        post_counted([this, dialed = m_pending.back()] { complete_dial(dialed); });
     }
 
-    void cancel_dial(const io::endpoint &ep)
+    void cancel_dial(const io::endpoint &ep, io::dial_token token = {})
     {
-        settle_pending([&ep](const pending_dial &d) { return d.target == ep; });
+        settle_pending([&ep, token](const pending_dial &d) { return d.target == ep && d.token == token; });
     }
 
     void close()
@@ -145,14 +146,14 @@ private:
                 });
     }
 
-    void complete_dial(std::uint64_t id, const io::endpoint &ep)
+    void complete_dial(const pending_dial &dialed)
     {
-        if(std::erase_if(m_pending, [id](const pending_dial &d) { return d.id == id; }) == 0)
+        if(std::erase_if(m_pending, [&dialed](const pending_dial &d) { return d.id == dialed.id; }) == 0)
             return;
         std::unique_ptr<inproc_channel<Clock>> dialer;
-        if(!m_bus.accept(ep, [this, &dialer](auto &on_accepted) { dialer = this->connect_pair(on_accepted); }))
-            return this->report_dial_failed(ep, io::io_error::connection_refused);
-        m_retiring.deliver_or_retire(this->dialed_sink(), std::move(dialer), ep);
+        if(!m_bus.accept(dialed.target, [this, &dialer](auto &on_accepted) { dialer = this->connect_pair(on_accepted); }))
+            return this->report_dial_failed(dialed.target, io::io_error::connection_refused, dialed.token);
+        m_retiring.deliver_or_retire(this->dialed_sink(), std::move(dialer), dialed.target, dialed.token);
     }
 
     template<typename Match>
@@ -165,7 +166,7 @@ private:
                 ++it;
                 continue;
             }
-            post_counted([this, ep = std::move(it->target)] { this->report_dial_failed(ep, io::io_error::operation_aborted); });
+            post_counted([this, d = std::move(*it)] { this->report_dial_failed(d.target, io::io_error::operation_aborted, d.token); });
             it = m_pending.erase(it);
         }
     }

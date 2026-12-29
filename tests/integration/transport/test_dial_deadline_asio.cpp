@@ -10,6 +10,7 @@
 
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
+#include "plexus/io/dial_token.h"
 #include "plexus/io/endpoint_id.h"
 #include "plexus/io/fragmentation.h"
 #include "plexus/io/handshake_fsm.h"
@@ -98,10 +99,10 @@ struct watched_transport : pasio::asio_transport
                 });
     }
 
-    void cancel_dial(const pio::endpoint &ep)
+    void cancel_dial(const pio::endpoint &ep, pio::dial_token token = {})
     {
         ++cancels;
-        pasio::asio_transport::cancel_dial(ep);
+        pasio::asio_transport::cancel_dial(ep, token);
     }
 
     outcome<channel_ref> seen;

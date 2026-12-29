@@ -10,6 +10,7 @@
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
 #include "plexus/io/congestion.h"
+#include "plexus/io/dial_token.h"
 #include "plexus/io/accept_config.h"
 #include "plexus/io/bound_endpoint.h"
 #include "plexus/io/egress_capacity.h"
@@ -64,26 +65,26 @@ public:
     {
     }
 
-    void dial(const io::endpoint &ep)
+    void dial(const io::endpoint &ep, io::dial_token token = {})
     {
         std::error_code pec;
         auto target = Traits::parse(ep.address, pec);
         if(pec)
         {
             m_ops.begin();
-            return this->post([this, ep] { m_counted_dial_failed_cb(ep, io::io_error::invalid_endpoint); });
+            return this->post([this, ep, token] { m_counted_dial_failed_cb(ep, io::io_error::invalid_endpoint, token); });
         }
         auto ch   = std::make_unique<Channel>(m_io, m_cfg, m_congestion, m_egress_capacity, m_socket_options);
         auto *raw = ch.get();
-        m_pending.insert(raw, std::move(ch), ep);
+        m_pending.insert(raw, std::move(ch), ep, token);
         raw->begin_op();
         m_ops.begin();
         raw->socket().async_connect(target, [this, ep, raw](std::error_code ec) { finish_dial(ep, raw, ec); });
     }
 
-    void cancel_dial(const io::endpoint &ep)
+    void cancel_dial(const io::endpoint &ep, io::dial_token token = {})
     {
-        m_pending.cancel(ep, m_counted_dial_failed_cb, [this](Channel *) { m_ops.begin(); });
+        m_pending.cancel(ep, token, m_counted_dial_failed_cb, [this](Channel *) { m_ops.begin(); });
     }
 
     void close()
@@ -106,7 +107,7 @@ private:
     io::egress_capacity m_egress_capacity;
     stream_socket_options m_socket_options;
     io::pending_dial_registry<Channel> m_pending;
-    plexus::detail::move_only_function<void(const io::endpoint &, io::io_error)> m_counted_dial_failed_cb;
+    plexus::detail::move_only_function<void(const io::endpoint &, io::io_error, io::dial_token)> m_counted_dial_failed_cb;
 
 protected:
     template<typename... ListenerArgs>
@@ -122,7 +123,7 @@ protected:
             , m_egress_capacity(egress)
             , m_socket_options(socket_options)
             , m_pending()
-            , m_counted_dial_failed_cb([this](const io::endpoint &ep, io::io_error e) { counted_dial_failed(ep, e); })
+            , m_counted_dial_failed_cb([this](const io::endpoint &ep, io::io_error e, io::dial_token token) { counted_dial_failed(ep, e, token); })
     {
         m_ops.on_settled([this] { this->notify_closed(); });
         m_listener.on_accepted([this](std::unique_ptr<Channel> ch) { m_pending.deliver_or_retire(this->accepted_sink(), std::move(ch)); });
@@ -148,22 +149,23 @@ private:
         m_ops.end();
         if(!m_pending.is_pending(raw))
             return;
+        const io::dial_token token = m_pending.token_of(raw);
         if(ec)
         {
             m_pending.fail(raw);
-            return this->report_dial_failed(ep, detail::map_error(ec));
+            return this->report_dial_failed(ep, detail::map_error(ec), token);
         }
         auto ch = m_pending.resolve(raw);
         Traits::after_connect(*ch, m_no_delay);
         ch->start_read();
-        m_pending.deliver_or_retire(this->dialed_sink(), std::move(ch), ep);
+        m_pending.deliver_or_retire(this->dialed_sink(), std::move(ch), ep, token);
     }
 
     // A posted refusal, or a retired dial the registry reports in its channel's close notification, ends its operation.
-    void counted_dial_failed(const io::endpoint &ep, io::io_error e)
+    void counted_dial_failed(const io::endpoint &ep, io::io_error e, io::dial_token token)
     {
         m_ops.end();
-        this->report_dial_failed(ep, e);
+        this->report_dial_failed(ep, e, token);
     }
 };
 
