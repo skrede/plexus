@@ -17,6 +17,7 @@
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
 #include "plexus/io/congestion.h"
+#include "plexus/io/dial_token.h"
 #include "plexus/io/reliability.h"
 #include "plexus/io/accept_config.h"
 #include "plexus/io/bound_endpoint.h"
@@ -35,7 +36,6 @@
 #include <array>
 #include <memory>
 #include <string>
-#include <cstddef>
 #include <cstdint>
 #include <utility>
 #include <string_view>
@@ -92,16 +92,16 @@ public:
         return io::bound_endpoint{ep, 0, false};
     }
 
-    void dial(const io::endpoint &ep)
+    void dial(const io::endpoint &ep, io::dial_token token = {})
     {
         auto ch = detail::mux_open(*this, ep, ring_role::both);
         if(!ch)
-            return this->report_dial_failed(ep, io::io_error::connection_refused);
-        m_retiring.deliver_or_retire(this->dialed_sink(), std::move(ch), ep);
+            return this->report_dial_failed(ep, io::io_error::connection_refused, token);
+        m_retiring.deliver_or_retire(this->dialed_sink(), std::move(ch), ep, token);
     }
 
     // A dial settles on the call, so none is ever pending.
-    void cancel_dial(const io::endpoint &)
+    void cancel_dial(const io::endpoint &, io::dial_token = {})
     {
     }
 

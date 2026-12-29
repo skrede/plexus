@@ -102,6 +102,13 @@ endif()
 
 # openpty(3) lives in libutil and is POSIX-only, hence the util link and the Windows exclusion.
 if(NOT WIN32)
+    plexus_add_catch_test(test_serial_dial_token
+        SOURCES test_serial_dial_token.cpp
+        LINKS plexus::core plexus::wire plexus::asio plexus::inproc plexus::testing util)
+endif()
+
+# openpty(3) lives in libutil and is POSIX-only, hence the util link and the Windows exclusion.
+if(NOT WIN32)
     plexus_add_catch_test(test_serial_dial_expiry
         SOURCES test_serial_dial_expiry.cpp
         LINKS plexus::plexus plexus::core plexus::wire plexus::asio plexus::inproc plexus::testing util)

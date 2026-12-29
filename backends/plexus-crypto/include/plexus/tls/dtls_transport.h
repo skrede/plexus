@@ -19,6 +19,7 @@
 
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
+#include "plexus/io/dial_token.h"
 #include "plexus/io/accept_config.h"
 #include "plexus/io/fragmentation.h"
 #include "plexus/io/bound_endpoint.h"
@@ -81,7 +82,7 @@ public:
             , m_registry()
             , m_handshake_timeout(0)
             , m_accept_deadline(io)
-            , m_dial_failed_cb([this](const io::endpoint &ep, io::io_error e) { report_dial_failed(ep, e); })
+            , m_dial_failed_cb([this](const io::endpoint &ep, io::io_error e, io::dial_token token) { report_dial_failed(ep, e, token); })
     {
         m_server.on_datagram([this](const endpoint_type &from, std::span<const std::byte> bytes) { detail::on_datagram(*this, from, bytes); });
         m_server.on_error([this](io::io_error e) { report_error(e); });
@@ -115,32 +116,32 @@ public:
         return plexus::asio::detail::start_listening(m_server, ep.scheme, bind_ep);
     }
 
-    void dial(const io::endpoint &ep)
+    void dial(const io::endpoint &ep, io::dial_token token = {})
     {
         std::error_code pec;
         auto dest = plexus::asio::detail::parse_udp(ep.address, pec);
         if(pec)
-            return post_dial_failed(ep, io::io_error::invalid_endpoint);
+            return post_dial_failed(ep, io::io_error::invalid_endpoint, token);
         if(auto ec = detail::ensure_bound(*this, dest.protocol()))
-            return post_dial_failed(ep, plexus::asio::detail::map_error(ec));
+            return post_dial_failed(ep, plexus::asio::detail::map_error(ec), token);
 
         auto ch   = std::make_unique<dtls_channel>(m_io, m_server, dest, m_cred, m_cookie, dtls_channel::role::client, m_max_payload, dtls_channel::default_record_mtu,
                                                    m_max_message_bytes, m_reassembly_budget, dtls_channel::reassembler_type::config{}.per_message_timeout, m_retransmit_ceiling);
         auto *raw = ch.get();
         if(!m_demux.insert(dest, raw))
-            return post_dial_failed(ep, io::io_error::address_in_use);
+            return post_dial_failed(ep, io::io_error::address_in_use, token);
         detail::wire_teardown(*this, *raw, dest);
 
         raw->on_external_complete([this, ep, raw] { detail::resolve_dial(*this, ep, raw); });
         raw->on_error([this, ep, raw](io::io_error e) { detail::fail_dial(*this, ep, raw, e); });
 
-        m_registry.insert(raw, std::move(ch), ep);
+        m_registry.insert(raw, std::move(ch), ep, token);
         raw->start_handshake();
     }
 
-    void cancel_dial(const io::endpoint &ep)
+    void cancel_dial(const io::endpoint &ep, io::dial_token token = {})
     {
-        m_registry.cancel(ep, m_dial_failed_cb, [](channel_type *) {});
+        m_registry.cancel(ep, token, m_dial_failed_cb, [](channel_type *) {});
     }
 
     // Applies to later accepts. The timeout covers the server handshake; zero arms no deadline, so the retransmit budget alone bounds an accept.
@@ -202,12 +203,12 @@ private:
     dial_registry m_registry; // the half-open dial table + the accepted table
     std::chrono::nanoseconds m_handshake_timeout;
     plexus::asio::detail::accept_deadline<dtls_channel> m_accept_deadline;
-    plexus::detail::move_only_function<void(const io::endpoint &, io::io_error)> m_dial_failed_cb;
+    plexus::detail::move_only_function<void(const io::endpoint &, io::io_error, io::dial_token)> m_dial_failed_cb;
     plexus::detail::move_only_function<void(const io::detail::drop_event &)> m_on_drop_cb;
 
-    void post_dial_failed(const io::endpoint &ep, io::io_error e)
+    void post_dial_failed(const io::endpoint &ep, io::io_error e, io::dial_token token)
     {
-        post([this, ep, e] { report_dial_failed(ep, e); });
+        post([this, ep, e, token] { report_dial_failed(ep, e, token); });
     }
 };
 

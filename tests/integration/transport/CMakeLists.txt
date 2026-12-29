@@ -23,6 +23,15 @@ if(PLEXUS_ENABLE_CRYPTO_BACKEND)
     target_link_libraries(test_transport_dial_token PRIVATE plexus::crypto)
 endif()
 
+plexus_add_catch_test(test_datagram_dial_token
+    SOURCES test_datagram_dial_token.cpp
+    LINKS plexus::core plexus::wire plexus::asio plexus::inproc plexus::testing)
+if(PLEXUS_ENABLE_CRYPTO_BACKEND)
+    target_sources(test_datagram_dial_token PRIVATE $<TARGET_OBJECTS:plexus-crypto>)
+    target_link_libraries(test_datagram_dial_token PRIVATE plexus::crypto)
+    target_compile_definitions(test_datagram_dial_token PRIVATE PLEXUS_HAVE_CRYPTO)
+endif()
+
 plexus_add_catch_test(test_stream_listen_result
     SOURCES test_stream_listen_result.cpp
     LINKS plexus::core plexus::wire plexus::asio)

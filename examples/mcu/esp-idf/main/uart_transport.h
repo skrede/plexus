@@ -15,6 +15,7 @@
 #include "plexus/freertos/freertos_executor.h"
 
 #include "plexus/io/endpoint.h"
+#include "plexus/io/dial_token.h"
 #include "plexus/io/accept_config.h"
 #include "plexus/io/bound_endpoint.h"
 #include "plexus/io/transport_backend.h"
@@ -92,15 +93,15 @@ public:
 
     // A dial delivers the same single channel, carrying the endpoint back as the engine's
     // correlation key (the convention the host gate's dial side mirrors).
-    void dial(const plexus::io::endpoint &ep)
+    void dial(const plexus::io::endpoint &ep, plexus::io::dial_token token = {})
     {
         open_driver();
         if(dialed_sink())
-            dialed_sink()(mint_channel(), ep);
+            dialed_sink()(mint_channel(), ep, token);
     }
 
     // A dial completes inside dial(), so there is never one to cancel.
-    void cancel_dial(const plexus::io::endpoint &)
+    void cancel_dial(const plexus::io::endpoint &, plexus::io::dial_token = {})
     {
     }
 

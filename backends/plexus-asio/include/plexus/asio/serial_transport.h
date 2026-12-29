@@ -10,6 +10,7 @@
 
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
+#include "plexus/io/dial_token.h"
 #include "plexus/io/accept_config.h"
 #include "plexus/io/bound_endpoint.h"
 #include "plexus/io/transport_backend.h"
@@ -36,11 +37,10 @@
 
 namespace plexus::asio {
 
-// The host serial connector. A UART is point-to-point with no acceptor and serial_port has no async_connect, so
-// serial_transport implements transport_backend DIRECTLY and both verbs open the port and deliver a channel: a dial
-// once via on_dialed carrying the endpoint, a listen via on_accepted and again, through the acceptor's backoff, each
-// time that channel closes. close() stops the re-opening, and each delivered channel owns its open port. on_closed is
-// posted once every closure the transport queued has run after close(), so the owner may then destroy the transport.
+// A UART is point-to-point with no acceptor and serial_port has no async_connect, so both verbs open the port and deliver
+// a channel: a dial once via on_dialed, a listen via on_accepted and again, through the acceptor's backoff, each time that
+// channel closes. close() stops the re-opening, and each delivered channel owns its open port. on_closed is posted once
+// every closure the transport queued has run after close(), so the owner may then destroy the transport.
 class serial_transport : protected io::detail::transport_sinks<serial_channel>
 {
     using sinks_type = io::detail::transport_sinks<serial_channel>;
@@ -49,6 +49,7 @@ class serial_transport : protected io::detail::transport_sinks<serial_channel>
     {
         std::uint64_t id;
         io::endpoint target;
+        io::dial_token token;
     };
 
 public:
@@ -96,16 +97,15 @@ public:
         return io::bound_endpoint{ep, 0, false};
     }
 
-    void dial(const io::endpoint &ep)
+    void dial(const io::endpoint &ep, io::dial_token token = {})
     {
-        const std::uint64_t id = m_next_dial++;
-        m_pending.push_back(pending_dial{id, ep});
-        post_counted([this, id, ep] { complete_dial(id, ep); });
+        m_pending.push_back(pending_dial{m_next_dial++, ep, token});
+        post_counted([this, dialed = m_pending.back()] { complete_dial(dialed); });
     }
 
-    void cancel_dial(const io::endpoint &ep)
+    void cancel_dial(const io::endpoint &ep, io::dial_token token = {})
     {
-        settle_pending([&ep](const pending_dial &d) { return d.target == ep; });
+        settle_pending([&ep, token](const pending_dial &d) { return d.target == ep && d.token == token; });
     }
 
     void close()
@@ -165,15 +165,15 @@ private:
         sink(std::move(ch), args...);
     }
 
-    void complete_dial(std::uint64_t id, const io::endpoint &ep)
+    void complete_dial(const pending_dial &dialed)
     {
-        if(std::erase_if(m_pending, [id](const pending_dial &d) { return d.id == id; }) == 0)
+        if(std::erase_if(m_pending, [&dialed](const pending_dial &d) { return d.id == dialed.id; }) == 0)
             return;
         std::error_code ec;
-        auto ch = detail::open_serial_channel(m_io, ep, m_opts, ec);
+        auto ch = detail::open_serial_channel(m_io, dialed.target, m_opts, ec);
         if(ec)
-            return this->report_dial_failed(ep, detail::map_error(ec));
-        deliver_or_retire(this->dialed_sink(), std::move(ch), ep);
+            return this->report_dial_failed(dialed.target, detail::map_error(ec), dialed.token);
+        deliver_or_retire(this->dialed_sink(), std::move(ch), dialed.target, dialed.token);
     }
 
     template<typename Match>
@@ -181,7 +181,7 @@ private:
     {
         for(const pending_dial &d : m_pending)
             if(match(d))
-                post_counted([this, ep = d.target] { this->report_dial_failed(ep, io::io_error::operation_aborted); });
+                post_counted([this, ended = d] { this->report_dial_failed(ended.target, io::io_error::operation_aborted, ended.token); });
         std::erase_if(m_pending, match);
     }
 

@@ -14,6 +14,7 @@
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
 #include "plexus/io/congestion.h"
+#include "plexus/io/dial_token.h"
 #include "plexus/io/accept_config.h"
 #include "plexus/io/bound_endpoint.h"
 #include "plexus/io/transport_backend.h"
@@ -84,7 +85,7 @@ public:
             , m_arq_cfg(arq_cfg)
             , m_congestion(io::detail::checked_transport_congestion(congestion))
             , m_dials()
-            , m_dial_failed_cb([this](const io::endpoint &ep, io::io_error e) { report_dial_failed(ep, e); })
+            , m_dial_failed_cb([this](const io::endpoint &ep, io::io_error e, io::dial_token token) { report_dial_failed(ep, e, token); })
     {
         wire_server_sinks();
     }
@@ -120,14 +121,14 @@ public:
         return detail::start_listening(m_server, ep.scheme, bind_ep);
     }
 
-    void dial(const io::endpoint &ep)
+    void dial(const io::endpoint &ep, io::dial_token token = {})
     {
         std::error_code pec;
         auto dest = detail::parse_udp(ep.address, pec);
         if(pec)
-            return post_dial_failed(ep, io::io_error::invalid_endpoint);
+            return post_dial_failed(ep, io::io_error::invalid_endpoint, token);
         if(auto ec = detail::ensure_bound(*this, dest.protocol()))
-            return post_dial_failed(ep, detail::map_error(ec));
+            return post_dial_failed(ep, detail::map_error(ec), token);
 
         const auto mode         = mode_of_scheme(ep.scheme);
         const std::uint16_t isn = next_isn();
@@ -141,13 +142,13 @@ public:
         arq.on_established([this, ep, raw] { detail::resolve_dial(*this, ep, raw); });
         arq.on_timeout([this, ep, raw] { detail::fail_dial(*this, ep, raw); });
 
-        m_dials.insert(raw, std::move(ch), ep);
+        m_dials.insert(raw, std::move(ch), ep, token);
         arq.start();
     }
 
-    void cancel_dial(const io::endpoint &ep)
+    void cancel_dial(const io::endpoint &ep, io::dial_token token = {})
     {
-        m_dials.cancel(ep, m_dial_failed_cb, [](channel_type *) {});
+        m_dials.cancel(ep, token, m_dial_failed_cb, [](channel_type *) {});
     }
 
     void set_accept_config(const io::accept_config &)
@@ -185,12 +186,12 @@ private:
     std::random_device m_isn_rng;
     std::vector<std::byte> m_hs_scratch;
     dial_registry m_dials; // the half-open dial table + the accepted table
-    plexus::detail::move_only_function<void(const io::endpoint &, io::io_error)> m_dial_failed_cb;
+    plexus::detail::move_only_function<void(const io::endpoint &, io::io_error, io::dial_token)> m_dial_failed_cb;
     plexus::detail::move_only_function<void(const io::detail::drop_event &)> m_on_drop_cb;
 
-    void post_dial_failed(const io::endpoint &ep, io::io_error e)
+    void post_dial_failed(const io::endpoint &ep, io::io_error e, io::dial_token token)
     {
-        post([this, ep, e] { report_dial_failed(ep, e); });
+        post([this, ep, e, token] { report_dial_failed(ep, e, token); });
     }
 
     static datagram::detail::udp_channel_mode mode_of_scheme(const std::string &scheme) noexcept

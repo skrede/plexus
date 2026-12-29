@@ -16,6 +16,7 @@
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
 #include "plexus/io/congestion.h"
+#include "plexus/io/dial_token.h"
 #include "plexus/io/accept_config.h"
 #include "plexus/io/bound_endpoint.h"
 #include "plexus/io/transport_backend.h"
@@ -60,7 +61,7 @@ public:
             , m_listening(false)
             , m_channel_settings{read_buffer, max_message, reassembly_budget, egress_cap, plexus::io::detail::checked_transport_congestion(congestion)}
     {
-        m_dialer.on_failed([this](const plexus::io::endpoint &ep, plexus::io::io_error e) { this->report_dial_failed(ep, e); });
+        m_dialer.on_failed([this](const plexus::io::endpoint &ep, plexus::io::io_error e, plexus::io::dial_token token) { this->report_dial_failed(ep, e, token); });
     }
 
     lwip_transport(const lwip_transport &)            = delete;
@@ -98,16 +99,16 @@ public:
 
     // A dial while the view set is full is refused off the call without opening a socket. Otherwise the dial completes or
     // fails from poll(), at the latest when lwIP gives up its SYN retransmissions.
-    void dial(const plexus::io::endpoint &ep)
+    void dial(const plexus::io::endpoint &ep, plexus::io::dial_token token = {})
     {
         if(m_views.full())
-            return m_dialer.refuse(ep, plexus::io::io_error::would_block);
-        m_dialer.dial(ep);
+            return m_dialer.refuse(ep, plexus::io::io_error::would_block, token);
+        m_dialer.dial(ep, token);
     }
 
-    void cancel_dial(const plexus::io::endpoint &ep)
+    void cancel_dial(const plexus::io::endpoint &ep, plexus::io::dial_token token = {})
     {
-        m_dialer.cancel(ep);
+        m_dialer.cancel(ep, token);
     }
 
     // The views are non-owning and cleared on close, so poll-all never touches a dangling one. Every view is polled under
@@ -116,7 +117,7 @@ public:
     {
         if(m_listening)
             detail::accept_pending(*this);
-        m_dialer.complete_each([this](Socket socket, const plexus::io::endpoint &ep) { detail::deliver_dialed(*this, std::move(socket), ep); });
+        m_dialer.complete_each([this](Socket socket, const plexus::io::endpoint &ep, plexus::io::dial_token token) { deliver_dialed(std::move(socket), ep, token); });
         m_views.poll_each([](channel_type &ch) { ch.poll(); });
     }
 
@@ -146,10 +147,22 @@ private:
     bool m_listening;
     detail::lwip_channel_settings m_channel_settings;
 
+    // The set can still fill while a connect is pending (an accept can fill it). A dialed channel past a full set
+    // would never be polled, so the dial fails and its socket closes, as it does when adopt cannot set the channel up.
+    void deliver_dialed(Socket socket, const plexus::io::endpoint &ep, plexus::io::dial_token token)
+    {
+        if(m_views.full())
+            return m_dialer.report(ep, plexus::io::io_error::would_block, token);
+        if(!this->dialed_sink())
+            return;
+        auto ch = detail::adopt(*this, std::move(socket), ep);
+        if(!ch)
+            return m_dialer.report(ep, plexus::io::io_error::unknown, token);
+        this->dialed_sink()(std::move(ch), ep, token);
+    }
+
     template<typename T>
     friend void detail::accept_pending(T &);
-    template<typename T, typename S>
-    friend void detail::deliver_dialed(T &, S, const plexus::io::endpoint &);
     template<typename T, typename S>
     friend std::unique_ptr<typename T::channel_type> detail::adopt(T &, S, const plexus::io::endpoint &);
 };

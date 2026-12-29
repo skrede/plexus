@@ -6,6 +6,7 @@
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
 #include "plexus/io/locality.h"
+#include "plexus/io/dial_token.h"
 
 #include "plexus/io/detail/drop_event.h"
 
@@ -55,8 +56,9 @@ void wire_teardown(T &t, udp_channel &ch, const typename T::endpoint_type &key)
 template<typename T>
 void resolve_dial(T &t, const io::endpoint &ep, udp_channel *raw)
 {
-    const io::endpoint dialed = ep;
-    t.m_dials.deliver_or_retire(t.dialed_sink(), t.m_dials.resolve(raw), dialed);
+    const io::endpoint dialed  = ep;
+    const io::dial_token token = t.m_dials.token_of(raw);
+    t.m_dials.deliver_or_retire(t.dialed_sink(), t.m_dials.resolve(raw), dialed, token);
 }
 
 // The registry keeps a failed dial's channel, and with it the closure ep is bound to, until its own close
@@ -64,8 +66,9 @@ void resolve_dial(T &t, const io::endpoint &ep, udp_channel *raw)
 template<typename T>
 void fail_dial(T &t, const io::endpoint &ep, udp_channel *raw)
 {
+    const io::dial_token token = t.m_dials.token_of(raw);
     t.m_dials.fail(raw);
-    t.report_dial_failed(ep, io::io_error::timed_out);
+    t.report_dial_failed(ep, io::io_error::timed_out, token);
 }
 
 // ONLY a handshake request synthesizes an accept from a never-seen source (bare data is not

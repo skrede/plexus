@@ -21,6 +21,11 @@ plexus_add_catch_test(test_uart_transport_seam
     LINKS plexus::core plexus::wire plexus::freertos
     INCLUDES ${PROJECT_SOURCE_DIR}/examples/mcu)
 
+plexus_add_catch_test(test_uart_dial_token
+    SOURCES test_uart_dial_token.cpp
+    LINKS plexus::core plexus::wire plexus::freertos
+    INCLUDES ${PROJECT_SOURCE_DIR}/examples/mcu)
+
 plexus_add_catch_test(test_device_runtime
     SOURCES test_device_runtime.cpp test_device_runtime_second_tu.cpp
     LINKS plexus::core plexus::wire plexus::freertos)
@@ -74,6 +79,10 @@ if(NOT WIN32)
 
     plexus_add_catch_test(test_lwip_dial_deadline_seam
         SOURCES test_lwip_dial_deadline_seam.cpp
+        LINKS plexus::core plexus::wire plexus::freertos)
+
+    plexus_add_catch_test(test_lwip_dial_token_seam
+        SOURCES test_lwip_dial_token_seam.cpp
         LINKS plexus::core plexus::wire plexus::freertos)
 
     plexus_add_catch_test(test_lwip_accept_seam

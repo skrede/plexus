@@ -36,6 +36,10 @@ plexus_add_catch_test(test_shm_member_shape
     SOURCES test_shm_member_shape.cpp
     LINKS plexus::shm plexus::core plexus::native plexus::inproc plexus::testing)
 
+plexus_add_catch_test(test_shm_dial_token
+    SOURCES test_shm_dial_token.cpp
+    LINKS plexus::shm plexus::core plexus::native plexus::testing)
+
 # Drives fork() and the POSIX broker directly, so it is excluded from the Windows build.
 if(NOT WIN32)
     plexus_add_catch_test(test_shm_bilateral

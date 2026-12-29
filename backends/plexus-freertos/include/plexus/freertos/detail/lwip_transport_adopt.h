@@ -6,7 +6,6 @@
 #include "plexus/freertos/lwip_rx_task.h"
 
 #include "plexus/io/endpoint.h"
-#include "plexus/io/io_error.h"
 
 #include <memory>
 #include <utility>
@@ -50,21 +49,6 @@ void accept_pending(Transport &t)
         return;
     if(auto ch = detail::adopt(t, std::move(*socket), plexus::io::endpoint{"tcp", {}}))
         t.accepted_sink()(std::move(ch));
-}
-
-// The set can still fill while a connect is pending (an accept can fill it). A dialed channel past a full set
-// would never be polled, so the dial fails and its socket closes, as it does when adopt cannot set the channel up.
-template<typename Transport, typename Socket>
-void deliver_dialed(Transport &t, Socket socket, const plexus::io::endpoint &ep)
-{
-    if(t.m_views.full())
-        return t.m_dialer.report(ep, plexus::io::io_error::would_block);
-    if(!t.dialed_sink())
-        return;
-    auto ch = detail::adopt(t, std::move(socket), ep);
-    if(!ch)
-        return t.m_dialer.report(ep, plexus::io::io_error::unknown);
-    t.dialed_sink()(std::move(ch), ep);
 }
 
 }

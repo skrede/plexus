@@ -6,6 +6,7 @@
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
 #include "plexus/io/locality.h"
+#include "plexus/io/dial_token.h"
 
 #include "plexus/io/detail/drop_event.h"
 
@@ -97,8 +98,9 @@ void on_datagram(T &t, const typename T::endpoint_type &from, std::span<const st
 template<typename T>
 void resolve_dial(T &t, const io::endpoint &ep, dtls_channel *raw)
 {
-    const io::endpoint dialed = ep;
-    t.m_registry.deliver_or_retire(t.dialed_sink(), t.m_registry.resolve(raw), dialed);
+    const io::endpoint dialed  = ep;
+    const io::dial_token token = t.m_registry.token_of(raw);
+    t.m_registry.deliver_or_retire(t.dialed_sink(), t.m_registry.resolve(raw), dialed, token);
 }
 
 // COPY ep AND erase the demux ref before fail() erases the entry (fail() fired from inside raw's own
@@ -108,10 +110,11 @@ void resolve_dial(T &t, const io::endpoint &ep, dtls_channel *raw)
 template<typename T>
 void fail_dial(T &t, const io::endpoint &ep, dtls_channel *raw, io::io_error e)
 {
-    const io::endpoint failed = ep;
+    const io::endpoint failed  = ep;
+    const io::dial_token token = t.m_registry.token_of(raw);
     t.m_demux.erase(raw->dest());
     t.m_registry.fail(raw);
-    t.report_dial_failed(failed, e);
+    t.report_dial_failed(failed, e, token);
 }
 
 }
