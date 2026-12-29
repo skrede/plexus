@@ -535,9 +535,7 @@ TEST_CASE("inproc drop seam: a clean tear_down on the dialer's OWN session drive
         net.reach_b();
         const auto before = net.a.sessions().directory().attempt_count(net.id_b);
 
-        // A clean, self-initiated tear_down on A's OWN B-session sets m_torn_down
-        // before closing the channel, so the drop seam swallows its own echo: no
-        // re-dial amplification.
+        // A clean tear_down closes the session before its channel, so that close never reaches the drop seam.
         net.a.sessions().directory().session_for(net.id_b)->tear_down();
         net.drive();
         REQUIRE(net.a.sessions().directory().attempt_count(net.id_b) == before);

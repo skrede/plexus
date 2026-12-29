@@ -177,9 +177,7 @@ private:
                     req_ctx.node_name = "responder-node";
                     requester.emplace(req_ctx, io, make_cfg(0x02), k_long_timeout, req_messages, req_procedures, false, sink);
                     requester->start();
-                    // Route a transport DROP — not a clean close — to the driver through the
-                    // session's production drop seam, set AFTER start() (start() owns the
-                    // channel's on_error); a clean tear_down sets m_torn_down first.
+                    // A clean tear_down closes the session before its channel, so it never fires this hook.
                     plexus::testing::inspect(*requester)
                             .hooks()
                             .on_transport_drop(
