@@ -35,6 +35,7 @@ set(PLEXUS_IO_TESTS
     test_reconnect_permanent
     test_reconnect_dial_deadline
     test_reconnect_dial_token
+    test_reconnect_transport_abort
     test_executor_affinity
     test_driver_record
     test_session_gate_classify

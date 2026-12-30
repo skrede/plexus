@@ -29,17 +29,17 @@ public:
     bounded_dial(const bounded_dial &)            = delete;
     bounded_dial &operator=(const bounded_dial &) = delete;
 
-    // on_expired runs after the transport was told to cancel, whose own report of the dial is then operation_aborted.
+    // on_expired runs first and may issue a newer dial, so the expired one is canceled by its own token.
     template<typename OnExpired>
     void issue(io::dial_token token, OnExpired on_expired)
     {
         m_token = token;
         if(m_timeout > std::chrono::nanoseconds::zero())
             m_timer.arm(m_timeout,
-                        [this, on_expired = std::move(on_expired)]
+                        [this, token, on_expired = std::move(on_expired)]
                         {
-                            cancel();
                             on_expired();
+                            m_transport.cancel_dial(m_endpoint, token);
                         });
         m_transport.dial(m_endpoint, m_token);
     }

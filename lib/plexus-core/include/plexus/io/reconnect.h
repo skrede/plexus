@@ -3,6 +3,7 @@
 
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
+#include "plexus/io/dial_token.h"
 #include "plexus/io/reconnect_options.h"
 
 #include "plexus/io/detail/timed_wait.h"
@@ -62,16 +63,19 @@ public:
         dial();
     }
 
-    // An aborted dial was canceled, and whoever canceled it has already dealt with it. A forget outranks a permanent error:
-    // a peer whose awareness was withdrawn gets no dead edge.
+    // Without the dial's token an abort may be the end of a dial this driver canceled, so it counts for nothing.
     void notify_dial_failed(io_error e)
     {
-        if(e == io_error::operation_aborted)
-            return;
-        mark_dial_settled();
-        if(io::detail::is_permanent(e) && !redial_denied())
-            return give_up(redial_state::refused);
-        schedule_redial();
+        if(e != io_error::operation_aborted)
+            fail_attempt(e);
+    }
+
+    // A dial loses its token before the driver cancels it, so an abort of the current, unanswered dial is the transport's own.
+    void notify_dial_failed(io_error e, dial_token dialed)
+    {
+        const bool counts = e != io_error::operation_aborted || state() == redial_state::dialing;
+        if(counts && dialed == token())
+            fail_attempt(e);
     }
 
     void mark_dial_settled()
@@ -136,6 +140,15 @@ private:
     io::detail::bounded_dial<Policy, Transport> m_dial;
     plexus::detail::move_only_function<void()> m_on_redial_cb;
     plexus::detail::move_only_function<void()> m_on_dead_cb;
+
+    // A forget outranks a permanent error: a peer whose awareness was withdrawn gets no dead edge.
+    void fail_attempt(io_error e)
+    {
+        mark_dial_settled();
+        if(io::detail::is_permanent(e) && !redial_denied())
+            return give_up(redial_state::refused);
+        schedule_redial();
+    }
 
     void schedule_redial()
     {

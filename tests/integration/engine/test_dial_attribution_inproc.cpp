@@ -1,9 +1,11 @@
+#include "recording_observer.h"
 #include "test_routing_engine_inproc_common.h"
 
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
 #include "plexus/io/dial_token.h"
 #include "plexus/io/redial_state.h"
+#include "plexus/io/reconnect_options.h"
 
 #include "plexus/node_id.h"
 
@@ -14,6 +16,7 @@
 #include <vector>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
 using namespace routing_inproc_fixture;
 using plexus::io::dial_token;
@@ -69,12 +72,12 @@ struct scripted_transport : transport_t
 
 struct dialing_node
 {
-    dialing_node()
+    explicit dialing_node(std::chrono::nanoseconds dial_timeout = k_dial_timeout, const reconnect_options &redial = forever_cfg())
             : bus()
             , ex(bus)
             , transport(ex, bus)
             , sink()
-            , node(transport, ex, make_cfg(0xA1), k_long_timeout, forever_cfg(), k_seed, sink, false, plexus::io::global_default_max_message_bytes, {}, {}, {}, {}, {}, k_dial_timeout)
+            , node(transport, ex, make_cfg(0xA1), k_long_timeout, redial, k_seed, sink, false, plexus::io::global_default_max_message_bytes, {}, {}, {}, {}, {}, dial_timeout)
             , peer(make_id(0xB2))
             , first("inproc", "peer-first")
             , second("inproc", "peer-second")
@@ -253,4 +256,37 @@ TEST_CASE("dial attribution: a peer that moved is dialed at its new address once
     CHECK(net.transport.dials[1].target == net.second);
     CHECK(net.state(net.peer) == redial_state::dialing);
     CHECK(net.attempts(net.peer) == 0);
+}
+
+TEST_CASE("dial attribution: a dial that the transport ends by itself is redialed after its backoff, with no deadline to end it", "[integration][dial_attribution]")
+{
+    dialing_node net{std::chrono::nanoseconds::zero()};
+    net.reach(net.peer, net.first);
+    net.transport.fail(net.transport.dials.at(0), io_error::operation_aborted);
+    CHECK(net.attempts(net.peer) == 1);
+    CHECK(net.state(net.peer) == redial_state::backing_off);
+    net.ex.drain();
+    CHECK(net.transport.dials.size() == 1);
+
+    net.advance(k_backoff_ceiling);
+    CHECK(net.transport.dials.size() == 2);
+    CHECK(net.state(net.peer) == redial_state::dialing);
+    CHECK(net.attempts(net.peer) == 1);
+    CHECK(net.transport.canceled.empty());
+}
+
+TEST_CASE("dial attribution: a dial that the transport ends by itself spends the only attempt allowed and one dead edge follows", "[integration][dial_attribution]")
+{
+    recording_observer edges;
+    dialing_node net{k_dial_timeout, reconnect_options{std::chrono::milliseconds(100), std::chrono::milliseconds(10000), std::uint32_t{1}, std::nullopt}};
+    net.node.observation().fanout().add(edges);
+    net.reach(net.peer, net.first);
+    net.transport.fail(net.transport.dials.at(0), io_error::operation_aborted);
+    CHECK(net.attempts(net.peer) == 1);
+    CHECK(net.state(net.peer) == redial_state::surrendered);
+
+    net.advance(k_backoff_ceiling);
+    CHECK(edges.for_peer(net.peer).dead == 1);
+    CHECK(net.transport.dials.size() == 1);
+    CHECK(net.transport.canceled.empty());
 }

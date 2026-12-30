@@ -128,13 +128,11 @@ public:
         return m_slots.size();
     }
 
-    // The end of a dial its driver has given up reaches the slot as a canceled one. That counts for nothing, but a peer that
-    // has moved is followed.
     void notify_dial_failed(dial_token token, io_error e)
     {
         auto it = slot_of(token);
         if(it != m_slots.end())
-            it->second->note_dial_failed(it->second->driver().token() == token ? e : io_error::operation_aborted);
+            it->second->note_dial_failed(e, token);
     }
 
     // Every slot's redial is denied before any session is torn down, so no teardown can arm a redial. Each slot is then

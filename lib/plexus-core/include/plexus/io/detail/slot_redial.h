@@ -8,6 +8,7 @@
 
 #include "plexus/io/io_error.h"
 #include "plexus/io/peer_kind.h"
+#include "plexus/io/dial_token.h"
 #include "plexus/io/lifecycle_event.h"
 #include "plexus/io/disconnect_cause.h"
 #include "plexus/io/handshake_protocol.h"
@@ -74,9 +75,9 @@ public:
     }
 
     // The driver times a dial out by canceling it, which the transport reports here, so a moved peer is followed then too.
-    void note_dial_failed(io_error e)
+    void note_dial_failed(io_error e, dial_token token)
     {
-        m_state.driver.notify_dial_failed(e);
+        m_state.driver.notify_dial_failed(e, token);
         if(m_relocation.pending())
             m_relocation.post_follow([] {});
     }

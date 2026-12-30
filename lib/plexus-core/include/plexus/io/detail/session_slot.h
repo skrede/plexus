@@ -13,6 +13,7 @@
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
 #include "plexus/io/reconnect.h"
+#include "plexus/io/dial_token.h"
 #include "plexus/io/peer_context.h"
 #include "plexus/io/peer_session.h"
 #include "plexus/io/disconnect_cause.h"
@@ -102,9 +103,9 @@ public:
         m_redial.end_dropped();
     }
 
-    void note_dial_failed(io_error e)
+    void note_dial_failed(io_error e, dial_token token)
     {
-        m_redial.note_dial_failed(e);
+        m_redial.note_dial_failed(e, token);
     }
 
     void deny_redial()
