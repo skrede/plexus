@@ -22,6 +22,7 @@
 
 #include <memory>
 #include <vector>
+#include <cstddef>
 #include <cstdint>
 #include <utility>
 #include <optional>
@@ -130,8 +131,9 @@ public:
 
     void cancel_dial(const plexus::io::endpoint &ep, plexus::io::dial_token token = {})
     {
-        if(Flaw != model_flaw::ignores_cancel && std::erase(m_held, held_dial{ep, token}) > 0)
-            post([this, ep, token] { report_dial_failed(ep, plexus::io::io_error::operation_aborted, token); });
+        if constexpr(Flaw != model_flaw::ignores_cancel)
+            for(std::size_t ended = std::erase(m_held, held_dial{ep, token}); ended > 0; --ended)
+                post([this, ep, token] { report_dial_failed(ep, plexus::io::io_error::operation_aborted, token); });
     }
 
     void close()

@@ -27,5 +27,5 @@ if(NOT WIN32)
 endif()
 
 plexus_add_catch_test(test_conformance_kit
-    SOURCES test_conformance_kit.cpp
+    SOURCES test_conformance_kit.cpp test_model_transport.cpp
     LINKS plexus::core plexus::inproc plexus::testing)
