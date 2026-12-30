@@ -4,6 +4,7 @@
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
 #include "plexus/io/reconnect.h"
+#include "plexus/io/dial_token.h"
 #include "plexus/io/peer_session.h"
 #include "plexus/io/disconnect_cause.h"
 #include "plexus/io/transport_backend.h"
@@ -24,6 +25,7 @@
 #include <string>
 #include <cstddef>
 #include <utility>
+#include <algorithm>
 
 namespace plexus::io {
 
@@ -83,6 +85,15 @@ public:
     {
         auto it = detail::attributed_slot(m_slots, ep);
         if(it == m_slots.end())
+            return m_table.retire_unclaimed(std::move(channel));
+        it->second->driver().note_dial_answered();
+        it->second->rebuild(std::move(channel), false);
+    }
+
+    void build_session_for_dial(dial_token token, std::unique_ptr<channel_type> channel)
+    {
+        auto it = slot_of(token);
+        if(it == m_slots.end() || it->second->driver().token() != token)
             return m_table.retire_unclaimed(std::move(channel));
         it->second->driver().note_dial_answered();
         it->second->rebuild(std::move(channel), false);
@@ -159,6 +170,11 @@ private:
     table_type m_table;
     const typename table_type::slot_map &m_slots;
     directory_type m_directory;
+
+    typename table_type::slot_map::const_iterator slot_of(dial_token token) const
+    {
+        return std::ranges::find_if(m_slots, [&token](const auto &entry) { return entry.second->driver().token().index == token.index; });
+    }
 };
 
 }

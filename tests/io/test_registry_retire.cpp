@@ -1,6 +1,7 @@
 #include "slot_rebuild_fixture.h"
 
 #include "plexus/io/endpoint.h"
+#include "plexus/io/dial_token.h"
 
 #include "plexus/io/detail/session_slot.h"
 
@@ -20,12 +21,12 @@ namespace {
 const std::vector<std::string> k_retired_in_order{"notified", "destroyed"};
 
 // The channel holds an operation, so destroying it before its close notification is visible in its probe.
-slot_channel &dial_completion(slot_rebuild_fixture &fx, const plexus::io::endpoint &ep)
+slot_channel &dial_completion(slot_rebuild_fixture &fx, plexus::io::dial_token token)
 {
     auto channel        = std::make_unique<slot_channel>(fx.executor, fx.probes.emplace_back());
     slot_channel &taken = *channel;
     taken.hold();
-    fx.registry.build_session_for_endpoint(ep, std::move(channel));
+    fx.registry.build_session_for_dial(token, std::move(channel));
     return taken;
 }
 
@@ -44,7 +45,7 @@ void require_retired(slot_rebuild_fixture &fx, slot_channel &channel, const chan
 TEST_CASE("registry_retire a dialed channel for an endpoint no slot claims is retired, not destroyed", "[io][registry_retire]")
 {
     slot_rebuild_fixture fx;
-    slot_channel &channel = dial_completion(fx, {"tcp", "203.0.113.9:4200"});
+    slot_channel &channel = dial_completion(fx, {77, 0});
     require_retired(fx, channel, fx.probe(0));
     REQUIRE_FALSE(fx.registry.directory().has_session(fx.peer));
 }
@@ -53,7 +54,7 @@ TEST_CASE("registry_retire a dialed channel arriving after its slot's redial was
 {
     slot_rebuild_fixture fx;
     fx.registry.deny_redial(fx.peer);
-    slot_channel &channel = dial_completion(fx, fx.dialed);
+    slot_channel &channel = dial_completion(fx, fx.registry.driver_for(fx.peer).token());
     require_retired(fx, channel, fx.probe(0));
     REQUIRE_FALSE(fx.registry.directory().has_session(fx.peer));
 }

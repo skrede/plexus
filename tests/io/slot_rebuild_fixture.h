@@ -148,7 +148,7 @@ struct slot_rebuild_fixture
     {
         auto channel        = std::make_unique<slot_channel>(executor, probes.emplace_back());
         slot_channel &taken = *channel;
-        registry.build_session_for_endpoint(dialed, std::move(channel));
+        registry.build_session_for_dial(registry.driver_for(peer).token(), std::move(channel));
         return taken;
     }
 
