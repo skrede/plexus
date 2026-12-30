@@ -22,7 +22,6 @@
 
 #include <memory>
 #include <vector>
-#include <cstddef>
 #include <cstdint>
 #include <utility>
 #include <optional>
@@ -43,7 +42,9 @@ enum class model_flaw : std::uint8_t
     ignores_cancel,
     accepts_unserved_scheme,
     reports_listen_failure_as_error,
-    closes_transport_early
+    closes_transport_early,
+    cancels_sibling_dials,
+    drops_dial_token
 };
 
 constexpr std::string_view model_name(model_flaw flaw) noexcept
@@ -64,6 +65,10 @@ constexpr std::string_view model_name(model_flaw flaw) noexcept
             return "model raising on_error for a failed listen";
         case model_flaw::closes_transport_early:
             return "model settling close() before its last event";
+        case model_flaw::cancels_sibling_dials:
+            return "model canceling every dial to an endpoint";
+        case model_flaw::drops_dial_token:
+            return "model reporting a dial without its token";
     }
     return "model";
 }
@@ -117,7 +122,7 @@ public:
     void dial(const plexus::io::endpoint &ep, plexus::io::dial_token token = {})
     {
         if(const std::optional<plexus::io::io_error> e = unusable(ep))
-            return post([this, ep, token, e = *e] { report_dial_failed(ep, e, token); });
+            return post([this, ep, token, e = *e] { fail_dial(ep, e, token); });
         if(ep.address == held_address)
         {
             m_held.push_back(held_dial{ep, token});
@@ -126,14 +131,16 @@ public:
         std::unique_ptr<model_channel> dialer;
         if(!m_bus.accept(ep, [this, &dialer](auto &on_accepted) { dialer = this->connect_pair(on_accepted); }))
             return refuse(ep, token);
-        post([this, ep, token, ch = std::move(dialer)]() mutable { m_retiring.deliver_or_retire(dialed_sink(), std::move(ch), ep, token); });
+        post([this, ep, token, ch = std::move(dialer)]() mutable { m_retiring.deliver_or_retire(dialed_sink(), std::move(ch), ep, reported(token)); });
     }
 
     void cancel_dial(const plexus::io::endpoint &ep, plexus::io::dial_token token = {})
     {
-        if constexpr(Flaw != model_flaw::ignores_cancel)
-            for(std::size_t ended = std::erase(m_held, held_dial{ep, token}); ended > 0; --ended)
-                post([this, ep, token] { report_dial_failed(ep, plexus::io::io_error::operation_aborted, token); });
+        const auto canceled = [&ep, token](const held_dial &held) { return names(held, ep, token); };
+        for(const held_dial &held : m_held)
+            if(canceled(held))
+                abort(held);
+        std::erase_if(m_held, canceled);
     }
 
     void close()
@@ -141,7 +148,7 @@ public:
         if constexpr(Flaw == model_flaw::closes_transport_early)
             notify_closed();
         for(const held_dial &held : std::exchange(m_held, {}))
-            post([this, held] { report_dial_failed(held.target, plexus::io::io_error::operation_aborted, held.token); });
+            abort(held);
         withdraw_listeners();
         if constexpr(Flaw != model_flaw::closes_transport_early)
             notify_closed();
@@ -157,6 +164,28 @@ private:
     std::vector<std::uint64_t> m_listen_ids;
     std::vector<held_dial> m_held;
     plexus::io::detail::retiring_table<model_channel> m_retiring;
+
+    static bool names(const held_dial &held, const plexus::io::endpoint &ep, plexus::io::dial_token token)
+    {
+        if(Flaw == model_flaw::ignores_cancel)
+            return false;
+        return held.target == ep && (Flaw == model_flaw::cancels_sibling_dials || held.token == token);
+    }
+
+    static plexus::io::dial_token reported(plexus::io::dial_token token) noexcept
+    {
+        return Flaw == model_flaw::drops_dial_token ? plexus::io::dial_token{} : token;
+    }
+
+    void fail_dial(const plexus::io::endpoint &ep, plexus::io::io_error e, plexus::io::dial_token token)
+    {
+        report_dial_failed(ep, e, reported(token));
+    }
+
+    void abort(const held_dial &held)
+    {
+        post([this, held] { fail_dial(held.target, plexus::io::io_error::operation_aborted, held.token); });
+    }
 
     template<typename Sink>
     std::unique_ptr<model_channel> connect_pair(Sink &on_accepted)
@@ -193,11 +222,11 @@ private:
     void refuse(const plexus::io::endpoint &ep, plexus::io::dial_token token)
     {
         if constexpr(Flaw == model_flaw::completes_dial_inline)
-            report_dial_failed(ep, plexus::io::io_error::connection_refused, token);
+            fail_dial(ep, plexus::io::io_error::connection_refused, token);
         else
-            post([this, ep, token] { report_dial_failed(ep, plexus::io::io_error::connection_refused, token); });
+            post([this, ep, token] { fail_dial(ep, plexus::io::io_error::connection_refused, token); });
         if constexpr(Flaw == model_flaw::settles_dial_twice)
-            post([this, ep, token] { report_dial_failed(ep, plexus::io::io_error::connection_refused, token); });
+            post([this, ep, token] { fail_dial(ep, plexus::io::io_error::connection_refused, token); });
     }
 
     void withdraw_listeners() noexcept

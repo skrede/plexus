@@ -7,6 +7,7 @@
 
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
+#include "plexus/io/dial_token.h"
 #include "plexus/io/bound_endpoint.h"
 
 #include <string>
@@ -43,7 +44,7 @@ inline std::string describe(io::io_error e)
 
 inline std::int32_t settlements(const event_log &log, const io::endpoint &ep)
 {
-    const auto settles = [&ep](const conformance_event &e) { return (e.kind == event_kind::dialed || e.kind == event_kind::dial_failed) && e.endpoint == ep; };
+    const auto settles = [&ep](const conformance_event &e) { return is_dial_result(e) && e.endpoint == ep; };
     return static_cast<std::int32_t>(std::ranges::count_if(log.events(), settles));
 }
 
@@ -144,12 +145,13 @@ inline std::vector<violation> check_accepted_once(const event_log &log)
     return {breach(rule_result, std::to_string(accepted) + " accepts for one dial")};
 }
 
-inline std::vector<violation> check_canceled_dial(const event_log &log, const io::endpoint &ep)
+inline std::vector<violation> check_canceled_dial(const event_log &log, const io::endpoint &ep, io::dial_token sibling)
 {
-    const auto aborted = [&ep](const conformance_event &e) { return e.kind == event_kind::dial_failed && e.endpoint == ep && e.error == io::io_error::operation_aborted; };
-    if(settlements(log, ep) == 1 && std::ranges::any_of(log.events(), aborted))
+    const auto own     = [&ep, sibling](const conformance_event &e) { return is_dial_result(e) && e.endpoint == ep && e.token != sibling; };
+    const auto results = std::ranges::count_if(log.events(), own);
+    if(results == 1 && std::ranges::find_if(log.events(), own)->error == io::io_error::operation_aborted)
         return {};
-    return {breach("a canceled pending dial reports operation_aborted", std::to_string(settlements(log, ep)) + " results, not one operation_aborted")};
+    return {breach("a canceled pending dial reports operation_aborted", std::to_string(results) + " results, not one operation_aborted")};
 }
 
 inline std::vector<violation> check_listen_succeeded(const io::listen_result &bound)

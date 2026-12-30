@@ -4,10 +4,12 @@
 #include "plexus/testing/detail/conformance_probe.h"
 #include "plexus/testing/detail/conformance_rules.h"
 #include "plexus/testing/detail/conformance_keeper.h"
+#include "plexus/testing/detail/conformance_token_rules.h"
 
 #include "plexus/testing/conformance_adapter.h"
 
 #include "plexus/io/endpoint.h"
+#include "plexus/io/dial_token.h"
 #include "plexus/io/bound_endpoint.h"
 
 #include <vector>
@@ -27,6 +29,7 @@ public:
             : m_log()
             , m_adapter()
             , m_found()
+            , m_dials()
             , m_keeper(m_log)
     {
         install_sinks(m_adapter.listener(), m_log, m_keeper, listener_source);
@@ -57,16 +60,20 @@ public:
         return m_adapter.listener().listen(ep);
     }
 
-    void dial(const io::endpoint &ep)
+    // Neither half of a token is ever zero, so a transport that loses one of them reports a token no dial was given.
+    named_dial dial(const io::endpoint &ep)
     {
+        const named_dial dialed{ep, io::dial_token{1, static_cast<std::uint32_t>(m_dials.size() + 1)}};
+        m_dials.push_back(dialed);
         const verb_scope scope(m_log, "dial");
-        m_adapter.dialer().dial(ep);
+        m_adapter.dialer().dial(ep, dialed.token);
+        return dialed;
     }
 
-    void cancel_dial(const io::endpoint &ep)
+    void cancel_dial(const named_dial &dialed)
     {
         const verb_scope scope(m_log, "cancel_dial");
-        m_adapter.dialer().cancel_dial(ep);
+        m_adapter.dialer().cancel_dial(dialed.endpoint, dialed.token);
     }
 
     void close_transport(std::int32_t source)
@@ -100,10 +107,11 @@ public:
         await([this, source] { return count_of(m_log, source, event_kind::closed) > 0; });
     }
 
-    void connect(const io::endpoint &ep)
+    named_dial connect(const io::endpoint &ep)
     {
-        dial(ep);
+        const named_dial dialed = dial(ep);
         await([this, &ep] { return settlements(m_log, ep) > 0 && (!A::config.delivers_accepts || count_of(m_log, listener_source, event_kind::accepted) > 0); });
+        return dialed;
     }
 
     void check(std::vector<violation> found)
@@ -117,7 +125,7 @@ public:
     {
         m_keeper.close_all();
         await([this] { return m_keeper.empty(); });
-        return std::exchange(m_found, {});
+        return gather(std::exchange(m_found, {}), check_results_carry_tokens(m_log, m_dials));
     }
 
 private:
@@ -125,6 +133,7 @@ private:
     event_log m_log;
     A m_adapter;
     std::vector<violation> m_found;
+    std::vector<named_dial> m_dials;
     channel_keeper<typename A::channel_type> m_keeper;
 };
 

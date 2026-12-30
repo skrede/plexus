@@ -3,6 +3,7 @@
 
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
+#include "plexus/io/dial_token.h"
 
 #include "plexus/detail/compat.h"
 
@@ -37,7 +38,13 @@ struct conformance_event
     io::endpoint endpoint;
     std::optional<io::io_error> error;
     std::string_view scope;
+    io::dial_token token;
 };
+
+inline bool is_dial_result(const conformance_event &event) noexcept
+{
+    return event.kind == event_kind::dialed || event.kind == event_kind::dial_failed;
+}
 
 class event_log
 {
@@ -61,9 +68,9 @@ public:
         m_scope = outer;
     }
 
-    void record(std::int32_t source, event_kind kind, io::endpoint endpoint = {}, std::optional<io::io_error> error = std::nullopt)
+    void record(std::int32_t source, event_kind kind, io::endpoint endpoint = {}, std::optional<io::io_error> error = std::nullopt, io::dial_token token = {})
     {
-        m_events.push_back(conformance_event{kind, source, std::move(endpoint), error, m_scope});
+        m_events.push_back(conformance_event{kind, source, std::move(endpoint), error, m_scope, token});
     }
 
     const std::vector<conformance_event> &events() const noexcept
@@ -109,11 +116,12 @@ plexus::detail::move_only_function<void(std::unique_ptr<typename Keeper::channel
 }
 
 template<typename Keeper>
-plexus::detail::move_only_function<void(std::unique_ptr<typename Keeper::channel_type>, const io::endpoint &)> dialed_sink(event_log &log, Keeper &keeper, std::int32_t source)
+plexus::detail::move_only_function<void(std::unique_ptr<typename Keeper::channel_type>, const io::endpoint &, io::dial_token)> dialed_sink(event_log &log, Keeper &keeper,
+                                                                                                                                           std::int32_t source)
 {
-    return [&log, &keeper, source](std::unique_ptr<typename Keeper::channel_type> channel, const io::endpoint &ep)
+    return [&log, &keeper, source](std::unique_ptr<typename Keeper::channel_type> channel, const io::endpoint &ep, io::dial_token token)
     {
-        log.record(source, event_kind::dialed, ep);
+        log.record(source, event_kind::dialed, ep, std::nullopt, token);
         keeper.adopt(source, std::move(channel));
     };
 }
@@ -123,7 +131,7 @@ void install_sinks(Transport &transport, event_log &log, Keeper &keeper, std::in
 {
     transport.on_accepted(accepted_sink(log, keeper, source));
     transport.on_dialed(dialed_sink(log, keeper, source));
-    transport.on_dial_failed([&log, source](const io::endpoint &ep, io::io_error e) { log.record(source, event_kind::dial_failed, ep, e); });
+    transport.on_dial_failed([&log, source](const io::endpoint &ep, io::io_error e, io::dial_token token) { log.record(source, event_kind::dial_failed, ep, e, token); });
     transport.on_error([&log, source](io::io_error e) { log.record(source, event_kind::error, {}, e); });
     transport.on_closed([&log, source] { log.record(source, event_kind::closed); });
 }

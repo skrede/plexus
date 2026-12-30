@@ -13,6 +13,7 @@ namespace plexus::testing {
 
 struct conformance_config
 {
+    // Two dials to pending_endpoint() stay pending at once.
     bool holds_pending_dial{false};
     bool delivers_accepts{false};
     bool refuses_unserved_scheme{false};
@@ -31,6 +32,7 @@ struct violation
 // pump() runs one turn and returns whether any work ran. An adapter whose completions come from the kernel blocks
 // inside its own pump() for at most a turn bound it names, so pump_budget turns cover a healthy host and the kit
 // itself never reads a clock. The pending, unserved and malformed endpoints are read only under their config flag.
+// Every transport must take two dials to served_endpoint() at once, so one with a connection cap is given room for both.
 template<typename A>
 concept conformance_adapter = std::default_initializable<A> && io::transport_verbs<typename A::transport_type, typename A::channel_type> && requires(A &a) {
     { A::name } -> std::convertible_to<std::string_view>;

@@ -24,7 +24,7 @@ namespace conformance_lwip {
 class lwip_adapter
 {
 public:
-    using transport_type = plexus::freertos::lwip_transport<loopback_socket, loopback_acceptor>;
+    using transport_type = plexus::freertos::lwip_transport<loopback_socket, loopback_acceptor, 2>;
     using channel_type   = transport_type::channel_type;
 
     static constexpr std::string_view name = "lwip";
