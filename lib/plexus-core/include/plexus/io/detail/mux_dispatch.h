@@ -30,8 +30,8 @@ void wire_member(Mux &mux, M &m)
 {
     using C = typename M::channel_type;
     m.on_accepted([&mux](std::unique_ptr<C> ch) { mux.m_retiring.deliver_or_retire(mux.accepted_sink(), mux_wrap(std::move(ch))); });
-    m.on_dialed([&mux](std::unique_ptr<C> ch, const endpoint &ep, dial_token token = {}) { mux.m_retiring.deliver_or_retire(mux.dialed_sink(), mux_wrap(std::move(ch)), ep, token); });
-    m.on_dial_failed([&mux](const endpoint &ep, io_error e, dial_token token = {}) { mux.report_dial_failed(ep, e, token); });
+    m.on_dialed([&mux](std::unique_ptr<C> ch, const endpoint &ep, dial_token token) { mux.m_retiring.deliver_or_retire(mux.dialed_sink(), mux_wrap(std::move(ch)), ep, token); });
+    m.on_dial_failed([&mux](const endpoint &ep, io_error e, dial_token token) { mux.report_dial_failed(ep, e, token); });
     m.on_error([&mux](io_error e) { mux.report_error(e); });
 }
 
@@ -111,23 +111,10 @@ bool mux_serves(const endpoint &ep)
 }
 
 template<typename M>
-void mux_dial(M &m, const endpoint &ep, dial_token token = {})
+void mux_cancel_dial(M &m, const endpoint &ep, dial_token token)
 {
-    if constexpr(requires { m.dial(ep, token); })
-        m.dial(ep, token);
-    else
-        m.dial(ep);
-}
-
-template<typename M>
-void mux_cancel_dial(M &m, const endpoint &ep, dial_token token = {})
-{
-    if(!mux_serves<M>(ep))
-        return;
-    if constexpr(requires { m.cancel_dial(ep, token); })
+    if(mux_serves<M>(ep))
         m.cancel_dial(ep, token);
-    else
-        m.cancel_dial(ep);
 }
 
 template<typename Mux, std::size_t I, typename Candidates>

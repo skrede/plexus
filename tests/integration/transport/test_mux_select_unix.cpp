@@ -130,7 +130,7 @@ TEST_CASE("mux select: a same-host endpoint dials over AF_UNIX through the erase
         // The selector picked the local (AF_UNIX) transport: the dialed channel reports
         // the "unix" scheme through the erasure.
         REQUIRE(l.dialed->remote_endpoint().scheme == "unix");
-        // The mux passed the dialed endpoint through unchanged (registry correlation key).
+        // The mux passed the dialed endpoint through unchanged.
         REQUIRE(l.dialed_ep.has_value());
         REQUIRE(l.dialed_ep->scheme == "unix");
         REQUIRE(l.dialed_ep->address == l.sock.path);

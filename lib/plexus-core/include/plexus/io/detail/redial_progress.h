@@ -24,10 +24,12 @@ public:
         return m_state;
     }
 
-    // The newest dial's token. Its generation is 0 before the first dial.
+    // The newest dial's token until its attempt ends. Generation 0 names no dial, so a late result of an ended attempt never
+    // matches.
     dial_token token() const noexcept
     {
-        return m_token;
+        const bool attempting = dialing() || m_state == redial_state::handed_over;
+        return {m_token.index, attempting ? m_token.generation : 0};
     }
 
     // An answered dial stays in flight until its channel is installed.

@@ -104,7 +104,7 @@ TEST_CASE("mux select: a remote endpoint dials over TCP through the erased chann
         // The selector picked the remote (TCP) transport: the dialed channel reports the
         // "tcp" scheme through the erasure.
         REQUIRE(l.dialed->remote_endpoint().scheme == "tcp");
-        // The mux passed the dialed endpoint through unchanged (registry correlation key).
+        // The mux passed the dialed endpoint through unchanged.
         REQUIRE(l.dialed_ep.has_value());
         REQUIRE(l.dialed_ep->scheme == "tcp");
         ++completed;

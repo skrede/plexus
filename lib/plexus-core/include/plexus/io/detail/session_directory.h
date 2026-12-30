@@ -2,7 +2,6 @@
 #define HPP_GUARD_PLEXUS_IO_DETAIL_SESSION_DIRECTORY_H
 
 #include "plexus/io/detail/slot_table.h"
-#include "plexus/io/detail/peer_session_claim.h"
 
 #include "plexus/io/endpoint.h"
 #include "plexus/io/peer_session.h"
@@ -57,8 +56,10 @@ public:
 
     std::optional<node_id> id_for_endpoint(const endpoint &ep) const
     {
-        auto it = attributed_slot(m_slots, ep);
-        return it == m_slots.end() ? std::nullopt : std::optional{it->first};
+        for(const auto &[id, slot] : m_slots)
+            if(slot->record().dial_endpoint == ep && !slot->record().claim_released)
+                return id;
+        return std::nullopt;
     }
 
     // A card reaches its slot even while no reach would act on it, so a session or dial still using the old address hears of

@@ -25,6 +25,7 @@
 #include <string>
 #include <cstddef>
 #include <utility>
+#include <optional>
 #include <algorithm>
 
 namespace plexus::io {
@@ -81,15 +82,6 @@ public:
         return detail::slot_claim::created;
     }
 
-    void build_session_for_endpoint(const endpoint &ep, std::unique_ptr<channel_type> channel)
-    {
-        auto it = detail::attributed_slot(m_slots, ep);
-        if(it == m_slots.end())
-            return m_table.retire_unclaimed(std::move(channel));
-        it->second->driver().note_dial_answered();
-        it->second->rebuild(std::move(channel), false);
-    }
-
     void build_session_for_dial(dial_token token, std::unique_ptr<channel_type> channel)
     {
         auto it = slot_of(token);
@@ -120,6 +112,12 @@ public:
         m_table.for_each_connected(std::forward<Fn>(fn));
     }
 
+    std::optional<node_id> id_for_dial(dial_token token) const
+    {
+        auto it = slot_of(token);
+        return it == m_slots.end() ? std::nullopt : std::optional{it->first};
+    }
+
     driver_type &driver_for(const node_id &id)
     {
         return m_slots.at(id)->driver();
@@ -130,11 +128,13 @@ public:
         return m_slots.size();
     }
 
-    void notify_dial_failed(const endpoint &ep, io_error e)
+    // The end of a dial its driver has given up reaches the slot as a canceled one. That counts for nothing, but a peer that
+    // has moved is followed.
+    void notify_dial_failed(dial_token token, io_error e)
     {
-        auto it = detail::attributed_slot(m_slots, ep);
+        auto it = slot_of(token);
         if(it != m_slots.end())
-            it->second->note_dial_failed(e);
+            it->second->note_dial_failed(it->second->driver().token() == token ? e : io_error::operation_aborted);
     }
 
     // Every slot's redial is denied before any session is torn down, so no teardown can arm a redial. Each slot is then

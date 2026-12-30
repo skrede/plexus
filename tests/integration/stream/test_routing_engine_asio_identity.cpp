@@ -45,7 +45,7 @@ void require_own_attribution(::asio::io_context &io, asio_node &a, asio_node &b,
 // The two-peer receive-path identity leg AND the dial-completion correlation
 // adversary: A dials B and C back-to-back, so both dials are in flight and their
 // TCP connects can complete OUT OF ORDER. The engine must route each completed
-// channel to ITS slot by the dial endpoint. If a channel were mis-correlated,
+// channel to ITS slot by the dial's token. If a channel were mis-correlated,
 // peer-B's published bytes would land in A's C-sink (or vice versa) — exactly the
 // cross-attribution this asserts against. Looped N to expose the race across
 // schedulings; the ctest invocation is re-run >=3 process runs.
@@ -94,7 +94,7 @@ TEST_CASE("routing over asio: one node dialing TWO peers near-simultaneously res
 // and C connects IMMEDIATELY. So C's on_dialed fires FIRST — but A enqueued B's
 // slot FIRST (reach(B) before reach(C)). A by-arrival-order (FIFO) tail would pop
 // B's slot for C's channel: B's slot would carry C's connection and C's slot
-// would carry B's — a cross-attribution. The endpoint-correlated tail routes each
+// would carry B's — a cross-attribution. Routing by the dial's token takes each
 // completed channel to ITS own slot. After C lands, B's listener is brought up on
 // its reserved port and B completes too; each slot must then resolve to its OWN
 // remote epoch over the wire. Looped to vary the scheduler interleavings.

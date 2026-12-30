@@ -47,13 +47,13 @@ struct sinks : plexus::io::detail::transport_sinks<fake_channel>
     }
 };
 
-template<typename Dialed, typename DialFailed>
+template<typename Dialed, typename DialFailed, typename... DialArgs>
 struct verbs_of
 {
     plexus::io::listen_result listen(const endpoint &);
-    void dial(const endpoint &);
+    void dial(const endpoint &, DialArgs...);
     void close();
-    void cancel_dial(const endpoint &);
+    void cancel_dial(const endpoint &, dial_token);
     void set_accept_config(const plexus::io::accept_config &);
     void on_accepted(move_only_function<void(channel_ptr)>);
     void on_dialed(Dialed);
@@ -62,13 +62,23 @@ struct verbs_of
     void on_closed(move_only_function<void()>);
 };
 
-static_assert(plexus::io::transport_verbs<verbs_of<plain_dialed, plain_dial_failed>, fake_channel>);
-static_assert(plexus::io::transport_verbs<verbs_of<token_dialed, token_dial_failed>, fake_channel>);
-static_assert(!plexus::io::transport_verbs<verbs_of<int, plain_dial_failed>, fake_channel>);
-static_assert(!plexus::io::transport_verbs<verbs_of<token_dialed, int>, fake_channel>);
+using full_verbs = verbs_of<token_dialed, token_dial_failed, dial_token>;
 
-using dial_failed_sink = plexus::io::detail::dial_sink<const endpoint &, io_error>;
-static_assert(std::convertible_to<plain_dial_failed, dial_failed_sink>);
+struct tokenless_cancel : full_verbs
+{
+    void cancel_dial(const endpoint &);
+};
+
+static_assert(plexus::io::transport_verbs<full_verbs, fake_channel>);
+static_assert(!plexus::io::transport_verbs<tokenless_cancel, fake_channel>);
+static_assert(!plexus::io::transport_verbs<verbs_of<token_dialed, token_dial_failed>, fake_channel>);
+static_assert(!plexus::io::transport_verbs<verbs_of<plain_dialed, token_dial_failed, dial_token>, fake_channel>);
+static_assert(!plexus::io::transport_verbs<verbs_of<token_dialed, plain_dial_failed, dial_token>, fake_channel>);
+static_assert(!plexus::io::transport_verbs<verbs_of<int, token_dial_failed, dial_token>, fake_channel>);
+static_assert(!plexus::io::transport_verbs<verbs_of<token_dialed, int, dial_token>, fake_channel>);
+
+using dial_failed_sink = sinks::dial_failed_cb;
+static_assert(!std::convertible_to<plain_dial_failed, dial_failed_sink>);
 static_assert(std::convertible_to<token_dial_failed, dial_failed_sink>);
 static_assert(!std::convertible_to<token_dialed, dial_failed_sink>);
 static_assert(!std::is_copy_constructible_v<dial_failed_sink>);
@@ -78,52 +88,37 @@ static_assert(!std::is_copy_constructible_v<dial_failed_sink>);
 TEST_CASE("dial token: a sink that takes the token receives the one the transport reports", "[io][dial_token]")
 {
     sinks s;
-    std::vector<dial_token> seen;
-    s.on_dialed([&seen](channel_ptr, const endpoint &, dial_token token) { seen.push_back(token); });
-    s.on_dial_failed([&seen](const endpoint &, io_error, dial_token token) { seen.push_back(token); });
-
-    s.dialed_sink()(std::make_unique<fake_channel>(), {}, k_token);
-    s.report_dial_failed({}, io_error::timed_out, k_token);
-    CHECK(seen == std::vector{k_token, k_token});
-}
-
-TEST_CASE("dial token: a transport that reports none reaches such a sink with the empty token", "[io][dial_token]")
-{
-    sinks s;
-    std::vector<dial_token> seen;
-    s.on_dialed([&seen](channel_ptr, const endpoint &, dial_token token) { seen.push_back(token); });
-    s.on_dial_failed([&seen](const endpoint &, io_error, dial_token token) { seen.push_back(token); });
-
-    s.dialed_sink()(std::make_unique<fake_channel>(), {});
-    s.report_dial_failed({}, io_error::timed_out);
-    CHECK(seen == std::vector{dial_token{}, dial_token{}});
-}
-
-TEST_CASE("dial token: a sink that takes none is called without it", "[io][dial_token]")
-{
-    sinks s;
     const endpoint peer{"tcp", "127.0.0.1:1"};
-    std::vector<endpoint> seen;
-    s.on_dialed(plain_dialed{[&seen](channel_ptr ch, const endpoint &ep)
-                             {
-                                 if(ch)
-                                     seen.push_back(ep);
-                             }});
-    s.on_dial_failed([&seen](const endpoint &ep, io_error) { seen.push_back(ep); });
+    std::vector<endpoint> peers;
+    std::vector<dial_token> seen;
+    s.on_dialed(
+            [&](channel_ptr ch, const endpoint &ep, dial_token token)
+            {
+                REQUIRE(ch);
+                peers.push_back(ep);
+                seen.push_back(token);
+            });
+    s.on_dial_failed(
+            [&](const endpoint &ep, io_error, dial_token token)
+            {
+                peers.push_back(ep);
+                seen.push_back(token);
+            });
 
     s.dialed_sink()(std::make_unique<fake_channel>(), peer, k_token);
     s.report_dial_failed(peer, io_error::timed_out, k_token);
-    CHECK(seen == std::vector{peer, peer});
+    CHECK(seen == std::vector{k_token, k_token});
+    CHECK(peers == std::vector{peer, peer});
 }
 
-TEST_CASE("dial token: installing nothing or an empty function of either form removes the sink", "[io][dial_token]")
+TEST_CASE("dial token: installing nothing or an empty function removes the sink", "[io][dial_token]")
 {
     sinks s;
     std::int32_t calls = 0;
-    s.on_dialed([](channel_ptr, const endpoint &) {});
-    s.on_dial_failed([&calls](const endpoint &, io_error) { ++calls; });
+    s.on_dialed([](channel_ptr, const endpoint &, dial_token) {});
+    s.on_dial_failed([&calls](const endpoint &, io_error, dial_token) { ++calls; });
     REQUIRE(s.dialed_sink());
-    s.report_dial_failed({}, io_error::timed_out);
+    s.report_dial_failed({}, io_error::timed_out, k_token);
     REQUIRE(calls == 1);
 
     SECTION("nothing")
@@ -131,17 +126,12 @@ TEST_CASE("dial token: installing nothing or an empty function of either form re
         s.on_dialed(nullptr);
         s.on_dial_failed(nullptr);
     }
-    SECTION("an empty function without the token")
-    {
-        s.on_dialed(plain_dialed{});
-        s.on_dial_failed(plain_dial_failed{});
-    }
-    SECTION("an empty function with the token")
+    SECTION("an empty function")
     {
         s.on_dialed(token_dialed{});
         s.on_dial_failed(token_dial_failed{});
     }
     CHECK_FALSE(s.dialed_sink());
-    s.report_dial_failed({}, io_error::timed_out);
+    s.report_dial_failed({}, io_error::timed_out, k_token);
     CHECK(calls == 1);
 }

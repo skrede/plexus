@@ -40,7 +40,7 @@ TEST_CASE("dtls.mux: a dtls dial routes to the secure-datagram member, completes
         // The "dtls" scheme survives the type-erasure on BOTH ends.
         REQUIRE(n.dialed->remote_endpoint().scheme == "dtls");
         REQUIRE(n.accepted->remote_endpoint().scheme == "dtls");
-        // The dialed endpoint is returned UNCHANGED (the correlation key).
+        // The dialed endpoint is returned UNCHANGED.
         REQUIRE(n.dialed_ep.has_value());
         REQUIRE(n.dialed_ep->scheme == "dtls");
 

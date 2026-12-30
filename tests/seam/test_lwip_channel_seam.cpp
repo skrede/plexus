@@ -163,7 +163,7 @@ TEST_CASE("lwip_transport dials a real loopback listener and delivers one channe
                 ex.drain();
             },
             [&] { return dialed != nullptr; }));
-    REQUIRE(dialed_ep == target); // the endpoint rode back as the correlation key
+    REQUIRE(dialed_ep == target); // the dialed endpoint came back unchanged
     ::close(::accept(listener, nullptr, nullptr));
     ::close(listener);
 }
@@ -194,6 +194,6 @@ TEST_CASE("lwip_transport reports a refused dial through on_dial_failed with the
                 ex.drain();
             },
             [&] { return failed; }));
-    REQUIRE(failed_ep == target); // the failed endpoint rode back as the correlation key
+    REQUIRE(failed_ep == target); // the dialed endpoint came back with the failure
     REQUIRE(failed_error == plexus::io::io_error::connection_refused);
 }

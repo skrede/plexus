@@ -1,7 +1,6 @@
 #ifndef HPP_GUARD_PLEXUS_IO_DETAIL_TRANSPORT_SINKS_H
 #define HPP_GUARD_PLEXUS_IO_DETAIL_TRANSPORT_SINKS_H
 
-#include "plexus/io/detail/dial_sink.h"
 #include "plexus/io/detail/close_notification.h"
 
 #include "plexus/io/endpoint.h"
@@ -22,8 +21,8 @@ template<typename Channel>
 class transport_sinks
 {
 public:
-    using dialed_cb      = dial_sink<std::unique_ptr<Channel>, const io::endpoint &>;
-    using dial_failed_cb = dial_sink<const io::endpoint &, io_error>;
+    using dialed_cb      = plexus::detail::move_only_function<void(std::unique_ptr<Channel>, const io::endpoint &, io::dial_token)>;
+    using dial_failed_cb = plexus::detail::move_only_function<void(const io::endpoint &, io_error, io::dial_token)>;
 
     explicit transport_sinks(io::post_fn post)
             : m_settled(false)
@@ -77,7 +76,7 @@ protected:
         return m_on_dialed_cb;
     }
 
-    void report_dial_failed(const io::endpoint &ep, io_error e, io::dial_token token = {})
+    void report_dial_failed(const io::endpoint &ep, io_error e, io::dial_token token)
     {
         if(m_on_dial_failed_cb)
             m_on_dial_failed_cb(ep, e, token);

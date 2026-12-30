@@ -21,8 +21,7 @@ namespace plexus::io {
 // inside the channel's own member call, so no verb here destroys a channel; each hands it to the retiring table. At
 // close, retire_all reports each still-pending dial as operation_aborted inside that dial's own close notification,
 // after erasing it, so the dial's late completions have all run first and a transport must keep them silent. cancel
-// settles the pending dials to its endpoint that carry its token the same way, since two slots can dial one endpoint at
-// once.
+// settles the pending dials to its endpoint that carry its token the same way.
 template<typename Channel>
     requires io::byte_channel<Channel>
 class pending_dial_registry

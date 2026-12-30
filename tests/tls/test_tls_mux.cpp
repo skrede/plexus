@@ -231,7 +231,7 @@ TEST_CASE("tls mux: a tls dial routes to the secure member and the scheme surviv
         // The "tls" scheme survives the type-erasure on BOTH ends.
         REQUIRE(n.dialed->remote_endpoint().scheme == "tls");
         REQUIRE(n.accepted->remote_endpoint().scheme == "tls");
-        // The dialed endpoint is returned UNCHANGED (the correlation key).
+        // The dialed endpoint is returned UNCHANGED.
         REQUIRE(n.dialed_ep.has_value());
         REQUIRE(n.dialed_ep->scheme == "tls");
         ++completed;

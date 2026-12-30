@@ -91,8 +91,8 @@ public:
         return plexus::io::bound_endpoint{ep, 0, false};
     }
 
-    // A dial delivers the same single channel, carrying the endpoint back as the engine's
-    // correlation key (the convention the host gate's dial side mirrors).
+    // A dial delivers the same single channel, with the endpoint and the token it was
+    // issued with, which names the dial to the engine.
     void dial(const plexus::io::endpoint &ep, plexus::io::dial_token token = {})
     {
         open_driver();

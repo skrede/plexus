@@ -41,18 +41,12 @@ public:
                             cancel();
                             on_expired();
                         });
-        if constexpr(requires { m_transport.dial(m_endpoint, m_token); })
-            m_transport.dial(m_endpoint, m_token);
-        else
-            m_transport.dial(m_endpoint);
+        m_transport.dial(m_endpoint, m_token);
     }
 
     void cancel()
     {
-        if constexpr(requires { m_transport.cancel_dial(m_endpoint, m_token); })
-            m_transport.cancel_dial(m_endpoint, m_token);
-        else
-            m_transport.cancel_dial(m_endpoint);
+        m_transport.cancel_dial(m_endpoint, m_token);
     }
 
 private:

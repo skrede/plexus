@@ -8,8 +8,6 @@
 #include "plexus/io/bound_endpoint.h"
 #include "plexus/io/transport_backend.h"
 
-#include "plexus/io/detail/dial_sink.h"
-
 #include "plexus/detail/compat.h"
 
 #include <memory>
@@ -103,16 +101,16 @@ public:
         m_inner.on_accepted([this](std::unique_ptr<inner_channel_type> ch) { m_on_accepted_cb(std::make_unique<channel_type>(std::move(ch))); });
     }
 
-    void on_dialed(detail::dial_sink<std::unique_ptr<channel_type>, const endpoint &> cb)
+    void on_dialed(plexus::detail::move_only_function<void(std::unique_ptr<channel_type>, const endpoint &, dial_token)> cb)
     {
         m_on_dialed_cb = std::move(cb);
         if(!m_on_dialed_cb)
             return m_inner.on_dialed(nullptr);
-        m_inner.on_dialed([this](std::unique_ptr<inner_channel_type> ch, const endpoint &ep, dial_token token = {})
+        m_inner.on_dialed([this](std::unique_ptr<inner_channel_type> ch, const endpoint &ep, dial_token token)
                           { m_on_dialed_cb(std::make_unique<channel_type>(std::move(ch)), ep, token); });
     }
 
-    void on_dial_failed(detail::dial_sink<const endpoint &, io_error> cb)
+    void on_dial_failed(plexus::detail::move_only_function<void(const endpoint &, io_error, dial_token)> cb)
     {
         if(!cb)
             return m_inner.on_dial_failed(nullptr);
@@ -136,18 +134,12 @@ public:
 
     void dial(const endpoint &ep, dial_token token = {})
     {
-        if constexpr(requires { m_inner.dial(ep, token); })
-            m_inner.dial(ep, token);
-        else
-            m_inner.dial(ep);
+        m_inner.dial(ep, token);
     }
 
     void cancel_dial(const endpoint &ep, dial_token token = {})
     {
-        if constexpr(requires { m_inner.cancel_dial(ep, token); })
-            m_inner.cancel_dial(ep, token);
-        else
-            m_inner.cancel_dial(ep);
+        m_inner.cancel_dial(ep, token);
     }
 
     void close()
@@ -168,8 +160,8 @@ public:
 
 private:
     InnerTransport &m_inner;
-    detail::dial_sink<std::unique_ptr<channel_type>, const endpoint &> m_on_dialed_cb;
     plexus::detail::move_only_function<void(std::unique_ptr<channel_type>)> m_on_accepted_cb;
+    plexus::detail::move_only_function<void(std::unique_ptr<channel_type>, const endpoint &, dial_token)> m_on_dialed_cb;
 };
 
 }

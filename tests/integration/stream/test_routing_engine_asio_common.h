@@ -17,8 +17,8 @@
 // to X and peer-Y's to Y, no cross-attribution. That two-peer leg dials both peers
 // near-simultaneously (overlapping in-flight dials whose TCP connects can complete
 // out of order), so it is also the adversary for the dial-completion correlation:
-// the engine must route each completed channel back to ITS slot by the dial
-// endpoint, not by arrival order. The behavioral happy paths loop N>=100 in-body;
+// the engine must route each completed channel back to ITS slot by the dial's
+// token, not by arrival order. The behavioral happy paths loop N>=100 in-body;
 // the ctest invocation is re-run >=3 process runs (a live-networking claim is never
 // made from one run).
 

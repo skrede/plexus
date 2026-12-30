@@ -95,7 +95,7 @@ public:
         const std::size_t route = route_of(ep);
         if(route >= sizeof...(Members))
             return refuse_dial(ep, token);
-        dispatch(route, [&](auto &m) { detail::mux_dial(m, ep, token); });
+        dispatch(route, [&](auto &m) { m.dial(ep, token); });
     }
 
     // Never routed: the selection hook may acquire a medium, or pick another member than the one that dialed.
@@ -162,7 +162,7 @@ private:
     }
 
     // The count ends before the report runs, because the sink it reaches may destroy the multiplexer.
-    void refuse_dial(const endpoint &ep, dial_token token = {})
+    void refuse_dial(const endpoint &ep, dial_token token)
     {
         m_settle.pending().begin();
         this->post(

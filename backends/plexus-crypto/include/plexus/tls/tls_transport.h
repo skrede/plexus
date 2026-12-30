@@ -48,8 +48,8 @@ namespace plexus::tls {
 // The TLS connector: a protocol-type swap of the plaintext transport with a handshake hop. It wraps tls_listener for
 // listen + accept and adds an async-connect-then-client-handshake dial over the ssl::stream, handing the channel to
 // on_dialed only after the handshake (a verify-rejected peer never yields a live channel — fail-closed). The
-// credential is REQUIRED (non-defaultable, first after io); the dialed endpoint rides the async closure so on_dialed /
-// on_dial_failed carry it back for the engine's by-endpoint correlation. Each closure the transport or its listener
+// credential is REQUIRED (non-defaultable, first after io); the dialed endpoint and the dial's token ride the async
+// closure so on_dialed / on_dial_failed carry both back. Each closure the transport or its listener
 // queues is one of its operations, so on_closed, posted once the last has run after close(), tells the owner it may
 // destroy the transport.
 class tls_transport : protected io::detail::transport_sinks<tls_channel>

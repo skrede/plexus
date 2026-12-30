@@ -135,9 +135,9 @@ private:
 
     void attach_transport()
     {
-        m_transport.on_dialed([this](std::unique_ptr<channel_type> ch, const endpoint &ep, dial_token = {}) { on_dialed(std::move(ch), ep); });
+        m_transport.on_dialed([this](std::unique_ptr<channel_type> ch, const endpoint &, dial_token token) { on_dialed(std::move(ch), token); });
         m_transport.on_accepted([this](std::unique_ptr<channel_type> ch) { on_accepted(std::move(ch)); });
-        m_transport.on_dial_failed([this](const endpoint &ep, io_error e, dial_token = {}) { m_registry.notify_dial_failed(ep, e); });
+        m_transport.on_dial_failed([this](const endpoint &, io_error e, dial_token token) { m_registry.notify_dial_failed(token, e); });
     }
 
     // A session not yet torn down owns the slot, so starting the driver would tear it down. A driver that will not redial
@@ -150,11 +150,11 @@ private:
         return s != nullptr && !s->pending().closing() && !d.redial_denied() && !d.is_surrendered();
     }
 
-    void on_dialed(std::unique_ptr<channel_type> channel, const endpoint &dialed)
+    void on_dialed(std::unique_ptr<channel_type> channel, dial_token token)
     {
         m_sinks.wire_channel_drop(*channel);
-        m_sinks.wire_channel_peer_sinks(*channel, m_registry.directory().id_for_endpoint(dialed).value_or(node_id{}));
-        m_registry.build_session_for_endpoint(dialed, std::move(channel));
+        m_sinks.wire_channel_peer_sinks(*channel, m_registry.id_for_dial(token).value_or(node_id{}));
+        m_registry.build_session_for_dial(token, std::move(channel));
     }
 
     void on_accepted(std::unique_ptr<channel_type> channel)
