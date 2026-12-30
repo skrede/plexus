@@ -6,6 +6,7 @@
 
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
+#include "plexus/io/dial_token.h"
 #include "plexus/io/accept_config.h"
 #include "plexus/io/bound_endpoint.h"
 #include "plexus/io/transport_selector.h"
@@ -42,6 +43,7 @@ namespace {
 using namespace node_security_fixture;
 
 using plexus::io::endpoint;
+using plexus::io::dial_token;
 using plexus::inproc::inproc_bus;
 using plexus::inproc::inproc_policy;
 using plexus::inproc::inproc_channel;
@@ -60,11 +62,11 @@ public:
         return plexus::io::bound_endpoint{ep, 0, false};
     }
 
-    void dial(const endpoint &)
+    void dial(const endpoint &, dial_token = {})
     {
     }
 
-    void cancel_dial(const endpoint &)
+    void cancel_dial(const endpoint &, dial_token = {})
     {
     }
 
@@ -86,11 +88,11 @@ public:
     {
     }
 
-    void on_dialed(move_only_function<void(std::unique_ptr<channel_type>, const endpoint &)>)
+    void on_dialed(move_only_function<void(std::unique_ptr<channel_type>, const endpoint &, dial_token)>)
     {
     }
 
-    void on_dial_failed(move_only_function<void(const endpoint &, plexus::io::io_error)>)
+    void on_dial_failed(move_only_function<void(const endpoint &, plexus::io::io_error, dial_token)>)
     {
     }
 

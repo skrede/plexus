@@ -2,6 +2,7 @@
 #define HPP_GUARD_TESTS_INTEGRATION_SESSION_TEST_PSK_ROLE_ATTACH_COMMON_H
 
 #include "plexus/io/endpoint.h"
+#include "plexus/io/dial_token.h"
 #include "plexus/io/peer_context.h"
 #include "plexus/io/peer_session.h"
 #include "plexus/io/handshake_fsm.h"
@@ -184,7 +185,8 @@ struct psk_role_pair
             , resp(ex, sink, keystore, std::move(responder_key), 0x0a)
     {
         transport.on_accepted([this](std::unique_ptr<inproc_channel<>> ch) { resp.start(std::move(ch), ex, sink, 0x01, 0x02, true); });
-        transport.on_dialed([this](std::unique_ptr<inproc_channel<>> ch, const plexus::io::endpoint &) { req.start(std::move(ch), ex, sink, 0x02, 0x01, false); });
+        transport.on_dialed([this](std::unique_ptr<inproc_channel<>> ch, const plexus::io::endpoint &, plexus::io::dial_token)
+                            { req.start(std::move(ch), ex, sink, 0x02, 0x01, false); });
         transport.listen({"inproc", "svc"});
         transport.dial({"inproc", "svc"});
     }

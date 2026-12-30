@@ -1,5 +1,6 @@
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
+#include "plexus/io/dial_token.h"
 #include "plexus/io/accept_config.h"
 #include "plexus/io/bound_endpoint.h"
 #include "plexus/io/polymorphic_byte_channel.h"
@@ -25,6 +26,7 @@ namespace {
 
 using plexus::io::endpoint;
 using plexus::io::io_error;
+using plexus::io::dial_token;
 using plexus::io::polymorphic_byte_channel;
 using plexus::detail::move_only_function;
 
@@ -41,11 +43,11 @@ struct plain_transport
     {
     }
 
-    void on_dialed(move_only_function<void(std::unique_ptr<polymorphic_byte_channel>, const endpoint &)>)
+    void on_dialed(move_only_function<void(std::unique_ptr<polymorphic_byte_channel>, const endpoint &, dial_token)>)
     {
     }
 
-    void on_dial_failed(move_only_function<void(const endpoint &, io_error)>)
+    void on_dial_failed(move_only_function<void(const endpoint &, io_error, dial_token)>)
     {
     }
 
@@ -58,11 +60,11 @@ struct plain_transport
         return plexus::io::bound_endpoint{ep, 0, false};
     }
 
-    void dial(const endpoint &)
+    void dial(const endpoint &, dial_token = {})
     {
     }
 
-    void cancel_dial(const endpoint &)
+    void cancel_dial(const endpoint &, dial_token = {})
     {
     }
 
@@ -89,7 +91,7 @@ struct timed_transport : plain_transport
     std::optional<endpoint> canceled;
     std::optional<std::chrono::nanoseconds> handshake_timeout;
 
-    void cancel_dial(const endpoint &ep)
+    void cancel_dial(const endpoint &ep, dial_token = {})
     {
         canceled = ep;
     }

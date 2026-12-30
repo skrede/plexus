@@ -4,6 +4,9 @@
 #include "inproc_adapter.h"
 
 #include "plexus/io/endpoint.h"
+#include "plexus/io/dial_token.h"
+
+#include "plexus/io/detail/transport_sinks.h"
 
 #include "plexus/detail/compat.h"
 
@@ -24,6 +27,7 @@ class prepared_transport : public Decorated
 {
 public:
     using channel_type = typename Decorated::channel_type;
+    using dialed_cb    = typename plexus::io::detail::transport_sinks<channel_type>::dialed_cb;
 
     prepared_transport(inproc_adapter::transport_type &inner, plexus::detail::move_only_function<void(channel_type &)> prepare)
             : Decorated(inner)
@@ -41,13 +45,13 @@ public:
                 });
     }
 
-    void on_dialed(plexus::detail::move_only_function<void(std::unique_ptr<channel_type>, const plexus::io::endpoint &)> cb)
+    void on_dialed(dialed_cb cb)
     {
         Decorated::on_dialed(
-                [this, cb = std::move(cb)](std::unique_ptr<channel_type> channel, const plexus::io::endpoint &ep) mutable
+                [this, cb = std::move(cb)](std::unique_ptr<channel_type> channel, const plexus::io::endpoint &ep, plexus::io::dial_token token) mutable
                 {
                     m_prepare_cb(*channel);
-                    cb(std::move(channel), ep);
+                    cb(std::move(channel), ep, token);
                 });
     }
 

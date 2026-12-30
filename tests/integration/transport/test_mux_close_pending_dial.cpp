@@ -5,6 +5,7 @@
 
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
+#include "plexus/io/dial_token.h"
 #include "plexus/io/transport_selector.h"
 #include "plexus/io/multiplexing_transport.h"
 
@@ -46,7 +47,8 @@ struct mux_over_inproc
 
     mux_over_inproc()
     {
-        mux->on_dial_failed([this](const pio::endpoint &ep, pio::io_error e) { events.push_back(ep.address + (e == pio::io_error::operation_aborted ? " aborted" : " failed")); });
+        mux->on_dial_failed([this](const pio::endpoint &ep, pio::io_error e, pio::dial_token)
+                            { events.push_back(ep.address + (e == pio::io_error::operation_aborted ? " aborted" : " failed")); });
         mux->on_closed([this] { events.push_back("closed"); });
     }
 
@@ -89,7 +91,7 @@ TEST_CASE("mux close pending dial: a later owner of a closed member keeps its si
     t.run();
     REQUIRE(t.events == std::vector<std::string>{"closed"});
 
-    t.member.on_dial_failed([&t](const pio::endpoint &ep, pio::io_error) { t.events.push_back(ep.address + " later"); });
+    t.member.on_dial_failed([&t](const pio::endpoint &ep, pio::io_error, pio::dial_token) { t.events.push_back(ep.address + " later"); });
     t.mux.reset();
     t.member.dial(k_nobody);
     t.run();

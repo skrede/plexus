@@ -5,6 +5,7 @@
 
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
+#include "plexus/io/dial_token.h"
 #include "plexus/io/accept_config.h"
 #include "plexus/io/bound_endpoint.h"
 #include "plexus/io/object_carrier.h"
@@ -111,7 +112,7 @@ class tapping_transport
 {
 public:
     using channel_cb = plexus::detail::move_only_function<void(std::unique_ptr<channel_t>)>;
-    using dialed_cb  = plexus::detail::move_only_function<void(std::unique_ptr<channel_t>, const endpoint &)>;
+    using dialed_cb  = plexus::detail::move_only_function<void(std::unique_ptr<channel_t>, const endpoint &, plexus::io::dial_token)>;
 
     tapping_transport(inproc_executor<manual_clock> &ex, inproc_bus<manual_clock> &bus)
             : m_ex(ex)
@@ -129,10 +130,10 @@ public:
 
     void on_dialed(dialed_cb cb)
     {
-        m_inner.on_dialed([this, cb = std::move(cb)](std::unique_ptr<channel_t> ch, const endpoint &ep) mutable { cb(splice(std::move(ch)), ep); });
+        m_inner.on_dialed([this, cb = std::move(cb)](std::unique_ptr<channel_t> ch, const endpoint &ep, plexus::io::dial_token token) mutable { cb(splice(std::move(ch)), ep, token); });
     }
 
-    void on_dial_failed(plexus::detail::move_only_function<void(const endpoint &, plexus::io::io_error)> cb)
+    void on_dial_failed(plexus::detail::move_only_function<void(const endpoint &, plexus::io::io_error, plexus::io::dial_token)> cb)
     {
         m_inner.on_dial_failed(std::move(cb));
     }
@@ -147,14 +148,14 @@ public:
         return m_inner.listen(ep);
     }
 
-    void dial(const endpoint &ep)
+    void dial(const endpoint &ep, plexus::io::dial_token token = {})
     {
-        m_inner.dial(ep);
+        m_inner.dial(ep, token);
     }
 
-    void cancel_dial(const endpoint &ep)
+    void cancel_dial(const endpoint &ep, plexus::io::dial_token token = {})
     {
-        m_inner.cancel_dial(ep);
+        m_inner.cancel_dial(ep, token);
     }
 
     void close()

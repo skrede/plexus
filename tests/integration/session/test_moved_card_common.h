@@ -6,6 +6,7 @@
 
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
+#include "plexus/io/dial_token.h"
 #include "plexus/io/handshake_fsm.h"
 #include "plexus/io/routing_engine.h"
 #include "plexus/io/reconnect_options.h"
@@ -48,32 +49,44 @@ struct dialing_transport : transport_t
             , held()
             , dialed()
             , canceled()
+            , tokens()
     {
     }
 
-    void dial(const endpoint &ep)
+    void dial(const endpoint &ep, plexus::io::dial_token token = {})
     {
         dialed.push_back(ep);
+        tokens.push_back(token);
         if(!is_held(ep))
-            transport_t::dial(ep);
+            transport_t::dial(ep, token);
     }
 
-    void cancel_dial(const endpoint &ep)
+    void cancel_dial(const endpoint &ep, plexus::io::dial_token token = {})
     {
         canceled.push_back(ep);
-        if(is_held(ep))
-            return executor.post([this, ep] { fail(ep, plexus::io::io_error::operation_aborted); });
-        transport_t::cancel_dial(ep);
+        if(!is_held(ep))
+            return transport_t::cancel_dial(ep, token);
+        if(token == newest_token(ep))
+            executor.post([this, ep, token] { report_dial_failed(ep, plexus::io::io_error::operation_aborted, token); });
     }
 
     void fail(const endpoint &ep, plexus::io::io_error e)
     {
-        report_dial_failed(ep, e);
+        report_dial_failed(ep, e, newest_token(ep));
     }
 
     void answer(const endpoint &ep)
     {
-        dialed_sink()(std::make_unique<inproc_channel<manual_clock>>(executor), ep);
+        dialed_sink()(std::make_unique<inproc_channel<manual_clock>>(executor), ep, newest_token(ep));
+    }
+
+    // Also names a dial that has ended, so a test can report one late.
+    plexus::io::dial_token newest_token(const endpoint &ep) const
+    {
+        for(std::size_t i = dialed.size(); i > 0; --i)
+            if(dialed[i - 1] == ep)
+                return tokens[i - 1];
+        return {};
     }
 
     bool is_held(const endpoint &ep) const
@@ -85,6 +98,7 @@ struct dialing_transport : transport_t
     std::vector<endpoint> held;
     std::vector<endpoint> dialed;
     std::vector<endpoint> canceled;
+    std::vector<plexus::io::dial_token> tokens;
 };
 
 using dialing_engine = plexus::io::routing_engine<manual_policy, dialing_transport, manual_clock>;

@@ -1,6 +1,7 @@
 #include "slot_rebuild_fixture.h"
 
 #include "plexus/io/endpoint.h"
+#include "plexus/io/dial_token.h"
 #include "plexus/io/routing_engine.h"
 #include "plexus/io/lifecycle_event.h"
 
@@ -102,7 +103,19 @@ struct forget_rig : slot_rebuild_fixture
 
 struct answering_transport : plexus::testing::dial_transport
 {
-    using dialed_fn = plexus::detail::move_only_function<void(std::unique_ptr<slot_channel>, const plexus::io::endpoint &)>;
+    using dialed_fn = plexus::detail::move_only_function<void(std::unique_ptr<slot_channel>, const plexus::io::endpoint &, plexus::io::dial_token)>;
+
+    answering_transport()
+            : on_dialed_cb()
+            , newest()
+    {
+    }
+
+    void dial(const plexus::io::endpoint &ep, plexus::io::dial_token token = {})
+    {
+        newest = token;
+        dial_transport::dial(ep, token);
+    }
 
     void on_dialed(dialed_fn cb)
     {
@@ -110,6 +123,7 @@ struct answering_transport : plexus::testing::dial_transport
     }
 
     dialed_fn on_dialed_cb;
+    plexus::io::dial_token newest;
 };
 
 struct engine_rig
@@ -134,7 +148,7 @@ struct engine_rig
 
     void answer()
     {
-        transport.on_dialed_cb(std::make_unique<slot_channel>(executor, probes.emplace_back()), dialed);
+        transport.on_dialed_cb(std::make_unique<slot_channel>(executor, probes.emplace_back()), dialed, transport.newest);
     }
 
     race_executor executor;

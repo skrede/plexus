@@ -2,6 +2,7 @@
 
 #include "plexus/io/endpoint.h"
 #include "plexus/io/reconnect.h"
+#include "plexus/io/dial_token.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -24,12 +25,12 @@ namespace {
 
 struct counting_transport
 {
-    void dial(const plexus::io::endpoint &)
+    void dial(const plexus::io::endpoint &, plexus::io::dial_token = {})
     {
         ++dials;
     }
 
-    void cancel_dial(const plexus::io::endpoint &)
+    void cancel_dial(const plexus::io::endpoint &, plexus::io::dial_token = {})
     {
         ++cancels;
     }

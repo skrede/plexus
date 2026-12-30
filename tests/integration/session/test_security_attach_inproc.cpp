@@ -1,6 +1,7 @@
 // No OpenSSL: the transcript seam is a deterministic fake and the attach policy a test double, so the attach bridge
 // is proven in the core alone, which shows the AEAD instantiation stays behind the type-erased seam.
 
+#include "plexus/io/dial_token.h"
 #include "plexus/io/peer_context.h"
 #include "plexus/io/peer_session.h"
 #include "plexus/io/handshake_fsm.h"
@@ -259,7 +260,7 @@ struct session_link : attach_bridge
             resp_seam = fake_seam();
         }
         transport.on_accepted([this, resp_policy, timeout, wire_install](std::unique_ptr<inproc_channel<>> ch) { build_responder(std::move(ch), resp_policy, timeout, wire_install); });
-        transport.on_dialed([this, req_policy, timeout, wire_install](std::unique_ptr<inproc_channel<>> ch, const plexus::io::endpoint &)
+        transport.on_dialed([this, req_policy, timeout, wire_install](std::unique_ptr<inproc_channel<>> ch, const plexus::io::endpoint &, plexus::io::dial_token)
                             { build_requester(std::move(ch), req_policy, timeout, wire_install); });
         transport.listen({"inproc", "svc"});
         transport.dial({"inproc", "svc"});
@@ -307,8 +308,9 @@ struct psk_link : attach_bridge
 
         transport.on_accepted([this, responder_key, responder_rand = std::move(responder_rand), responder_hmac = std::move(responder_hmac)](std::unique_ptr<inproc_channel<>> ch) mutable
                               { build_responder(std::move(ch), responder_key, std::move(responder_rand), std::move(responder_hmac)); });
-        transport.on_dialed([this, dialer_keystore, dialer_rand = std::move(dialer_rand)](std::unique_ptr<inproc_channel<>> ch, const plexus::io::endpoint &) mutable
-                            { build_requester(std::move(ch), std::move(dialer_keystore), std::move(dialer_rand)); });
+        transport.on_dialed(
+                [this, dialer_keystore, dialer_rand = std::move(dialer_rand)](std::unique_ptr<inproc_channel<>> ch, const plexus::io::endpoint &, plexus::io::dial_token) mutable
+                { build_requester(std::move(ch), std::move(dialer_keystore), std::move(dialer_rand)); });
         transport.listen({"inproc", "svc"});
         transport.dial({"inproc", "svc"});
     }

@@ -16,6 +16,7 @@
 
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
+#include "plexus/io/dial_token.h"
 #include "plexus/io/byte_channel.h"
 #include "plexus/io/accept_config.h"
 #include "plexus/io/bound_endpoint.h"
@@ -163,11 +164,11 @@ public:
         return pio::bound_endpoint{ep, 0, false};
     }
 
-    void dial(const pio::endpoint &)
+    void dial(const pio::endpoint &, pio::dial_token = {})
     {
     }
 
-    void cancel_dial(const pio::endpoint &)
+    void cancel_dial(const pio::endpoint &, pio::dial_token = {})
     {
     }
 
@@ -190,12 +191,12 @@ public:
         m_on_accepted_cb = std::move(cb);
     }
 
-    void on_dialed(plexus::detail::move_only_function<void(std::unique_ptr<uart_channel>, const pio::endpoint &)> cb)
+    void on_dialed(plexus::detail::move_only_function<void(std::unique_ptr<uart_channel>, const pio::endpoint &, pio::dial_token)> cb)
     {
         m_on_dialed_cb = std::move(cb);
     }
 
-    void on_dial_failed(plexus::detail::move_only_function<void(const pio::endpoint &, pio::io_error)> cb)
+    void on_dial_failed(plexus::detail::move_only_function<void(const pio::endpoint &, pio::io_error, pio::dial_token)> cb)
     {
         m_on_dial_failed_cb = std::move(cb);
     }
@@ -208,8 +209,8 @@ public:
 private:
     plexus::testing::closed_once m_closed;
     plexus::detail::move_only_function<void(std::unique_ptr<uart_channel>)> m_on_accepted_cb;
-    plexus::detail::move_only_function<void(std::unique_ptr<uart_channel>, const pio::endpoint &)> m_on_dialed_cb;
-    plexus::detail::move_only_function<void(const pio::endpoint &, pio::io_error)> m_on_dial_failed_cb;
+    plexus::detail::move_only_function<void(std::unique_ptr<uart_channel>, const pio::endpoint &, pio::dial_token)> m_on_dialed_cb;
+    plexus::detail::move_only_function<void(const pio::endpoint &, pio::io_error, pio::dial_token)> m_on_dial_failed_cb;
     plexus::detail::move_only_function<void(pio::io_error)> m_on_error_cb;
 };
 

@@ -66,8 +66,8 @@ bool run_within(::asio::io_context &io, std::chrono::steady_clock::duration boun
 struct watched_transport : pasio::asio_transport
 {
     using channel_ref  = std::reference_wrapper<pasio::asio_channel>;
-    using dialed_sink  = plexus::detail::move_only_function<void(std::unique_ptr<pasio::asio_channel>, const pio::endpoint &)>;
-    using failure_sink = plexus::detail::move_only_function<void(const pio::endpoint &, pio::io_error)>;
+    using dialed_sink  = plexus::detail::move_only_function<void(std::unique_ptr<pasio::asio_channel>, const pio::endpoint &, pio::dial_token)>;
+    using failure_sink = plexus::detail::move_only_function<void(const pio::endpoint &, pio::io_error, pio::dial_token)>;
 
     explicit watched_transport(::asio::io_context &io)
             : pasio::asio_transport(io)
@@ -81,21 +81,21 @@ struct watched_transport : pasio::asio_transport
         if(!cb)
             return pasio::asio_transport::on_dialed(nullptr);
         pasio::asio_transport::on_dialed(
-                [this, cb = std::move(cb)](std::unique_ptr<pasio::asio_channel> ch, const pio::endpoint &ep) mutable
+                [this, cb = std::move(cb)](std::unique_ptr<pasio::asio_channel> ch, const pio::endpoint &ep, pio::dial_token token) mutable
                 {
                     seen.dialed.push_back(std::make_unique<channel_ref>(*ch));
-                    cb(std::move(ch), ep);
+                    cb(std::move(ch), ep, token);
                 });
     }
 
     void on_dial_failed(failure_sink cb)
     {
         pasio::asio_transport::on_dial_failed(
-                [this, cb = std::move(cb)](const pio::endpoint &ep, pio::io_error e) mutable
+                [this, cb = std::move(cb)](const pio::endpoint &ep, pio::io_error e, pio::dial_token token) mutable
                 {
                     seen.failures.push_back(e);
                     if(cb)
-                        cb(ep, e);
+                        cb(ep, e, token);
                 });
     }
 

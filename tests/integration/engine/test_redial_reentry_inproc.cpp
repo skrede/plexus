@@ -1,6 +1,7 @@
 #include "test_routing_engine_inproc_common.h"
 
 #include "plexus/io/endpoint.h"
+#include "plexus/io/dial_token.h"
 #include "plexus/io/endpoint_id.h"
 
 #include "plexus/node_id.h"
@@ -12,6 +13,7 @@
 #include <span>
 #include <chrono>
 #include <memory>
+#include <vector>
 #include <cstddef>
 #include <cstdint>
 #include <utility>
@@ -22,29 +24,29 @@ namespace {
 
 using channel_ptr = std::unique_ptr<inproc_channel<manual_clock>>;
 
-// Counts the dials it has neither answered nor been told to cancel. The rig dials one endpoint only.
+// Keeps the token of every dial it has neither answered nor been told to cancel.
 struct pending_transport : transport_t
 {
-    using dialed_fn = plexus::detail::move_only_function<void(channel_ptr, const endpoint &)>;
+    using dialed_fn = plexus::detail::move_only_function<void(channel_ptr, const endpoint &, plexus::io::dial_token)>;
 
     pending_transport(inproc_executor<manual_clock> &ex, inproc_bus<manual_clock> &bus)
             : transport_t(ex, bus)
             , dials(0)
-            , pending(0)
+            , pending()
     {
     }
 
-    void dial(const endpoint &ep)
+    void dial(const endpoint &ep, plexus::io::dial_token token = {})
     {
         ++dials;
-        ++pending;
-        transport_t::dial(ep);
+        pending.push_back(token);
+        transport_t::dial(ep, token);
     }
 
-    void cancel_dial(const endpoint &ep)
+    void cancel_dial(const endpoint &ep, plexus::io::dial_token token = {})
     {
-        pending = 0;
-        transport_t::cancel_dial(ep);
+        std::erase(pending, token);
+        transport_t::cancel_dial(ep, token);
     }
 
     void on_dialed(dialed_fn cb)
@@ -52,15 +54,15 @@ struct pending_transport : transport_t
         if(!cb)
             return transport_t::on_dialed(nullptr);
         transport_t::on_dialed(
-                [this, cb = std::move(cb)](channel_ptr ch, const endpoint &ep) mutable
+                [this, cb = std::move(cb)](channel_ptr ch, const endpoint &ep, plexus::io::dial_token token) mutable
                 {
-                    --pending;
-                    cb(std::move(ch), ep);
+                    std::erase(pending, token);
+                    cb(std::move(ch), ep, token);
                 });
     }
 
     std::int32_t dials;
-    std::int32_t pending;
+    std::vector<plexus::io::dial_token> pending;
 };
 
 using pending_engine = plexus::io::routing_engine<manual_policy, pending_transport, manual_clock>;
@@ -108,7 +110,7 @@ struct dropped_call
         {
         }
         REQUIRE(responses == 1);
-        pending_after = transport_a.pending;
+        pending_after = static_cast<std::int32_t>(transport_a.pending.size());
         ex.drain();
     }
 

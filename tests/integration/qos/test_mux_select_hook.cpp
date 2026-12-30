@@ -1,5 +1,6 @@
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
+#include "plexus/io/dial_token.h"
 #include "plexus/io/accept_config.h"
 #include "plexus/io/bound_endpoint.h"
 #include "plexus/io/transport_selector.h"
@@ -95,12 +96,12 @@ struct dummy_member
         return pio::bound_endpoint{ep, 0, false};
     }
 
-    void dial(const pio::endpoint &)
+    void dial(const pio::endpoint &, pio::dial_token = {})
     {
         dialed = true;
     }
 
-    void cancel_dial(const pio::endpoint &)
+    void cancel_dial(const pio::endpoint &, pio::dial_token = {})
     {
     }
 
@@ -122,11 +123,11 @@ struct dummy_member
     {
     }
 
-    void on_dialed(plexus::detail::move_only_function<void(std::unique_ptr<dummy_channel>, const pio::endpoint &)>)
+    void on_dialed(plexus::detail::move_only_function<void(std::unique_ptr<dummy_channel>, const pio::endpoint &, pio::dial_token)>)
     {
     }
 
-    void on_dial_failed(plexus::detail::move_only_function<void(const pio::endpoint &, plexus::io::io_error)>)
+    void on_dial_failed(plexus::detail::move_only_function<void(const pio::endpoint &, plexus::io::io_error, pio::dial_token)>)
     {
     }
 

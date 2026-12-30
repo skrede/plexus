@@ -5,12 +5,14 @@
 
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
+#include "plexus/io/dial_token.h"
 
 #include "plexus/inproc/inproc_transport.h"
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <chrono>
+#include <vector>
 #include <cstdint>
 #include <optional>
 
@@ -25,22 +27,26 @@ struct unanswering_transport : inproc_transport<>
             : inproc_transport<>(ex, bus)
             , dials(0)
             , cancels(0)
+            , unanswered()
     {
     }
 
-    void dial(const endpoint &)
+    void dial(const endpoint &, plexus::io::dial_token token = {})
     {
         ++dials;
+        unanswered.push_back(token);
     }
 
-    void cancel_dial(const endpoint &ep)
+    void cancel_dial(const endpoint &ep, plexus::io::dial_token token = {})
     {
         ++cancels;
-        this->post([this, ep] { this->report_dial_failed(ep, plexus::io::io_error::operation_aborted); });
+        if(std::erase(unanswered, token) > 0)
+            this->post([this, ep, token] { this->report_dial_failed(ep, plexus::io::io_error::operation_aborted, token); });
     }
 
     std::int32_t dials;
     std::int32_t cancels;
+    std::vector<plexus::io::dial_token> unanswered;
 };
 
 constexpr std::chrono::milliseconds k_timeout{20};

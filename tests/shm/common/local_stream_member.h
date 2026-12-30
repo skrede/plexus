@@ -3,6 +3,7 @@
 
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
+#include "plexus/io/dial_token.h"
 #include "plexus/io/byte_channel.h"
 #include "plexus/io/accept_config.h"
 #include "plexus/io/bound_endpoint.h"
@@ -89,12 +90,12 @@ struct local_stream_member
         return plexus::io::bound_endpoint{ep, 0, false};
     }
 
-    void dial(const plexus::io::endpoint &)
+    void dial(const plexus::io::endpoint &, plexus::io::dial_token = {})
     {
         dialed = true;
     }
 
-    void cancel_dial(const plexus::io::endpoint &)
+    void cancel_dial(const plexus::io::endpoint &, plexus::io::dial_token = {})
     {
     }
 
@@ -116,11 +117,11 @@ struct local_stream_member
     {
     }
 
-    void on_dialed(plexus::detail::move_only_function<void(std::unique_ptr<local_stream_channel>, const plexus::io::endpoint &)>)
+    void on_dialed(plexus::detail::move_only_function<void(std::unique_ptr<local_stream_channel>, const plexus::io::endpoint &, plexus::io::dial_token)>)
     {
     }
 
-    void on_dial_failed(plexus::detail::move_only_function<void(const plexus::io::endpoint &, plexus::io::io_error)>)
+    void on_dial_failed(plexus::detail::move_only_function<void(const plexus::io::endpoint &, plexus::io::io_error, plexus::io::dial_token)>)
     {
     }
 

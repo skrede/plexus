@@ -8,6 +8,7 @@
 #include "plexus/detail/node_options_resolve.h"
 
 #include "plexus/io/endpoint.h"
+#include "plexus/io/dial_token.h"
 #include "plexus/io/endpoint_id.h"
 
 #include "plexus/inproc/inproc_bus.h"
@@ -50,10 +51,10 @@ struct timed_transport : plexus::inproc::inproc_transport<test_clock>
 {
     using inproc_transport::inproc_transport;
 
-    void dial(const plexus::io::endpoint &ep)
+    void dial(const plexus::io::endpoint &ep, plexus::io::dial_token token = {})
     {
         dialed_at.push_back(test_clock::now());
-        inproc_transport::dial(ep);
+        inproc_transport::dial(ep, token);
     }
 
     std::vector<test_clock::time_point> dialed_at;

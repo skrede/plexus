@@ -3,6 +3,7 @@
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
 #include "plexus/io/reconnect.h"
+#include "plexus/io/dial_token.h"
 
 #include "support/race_timer.h"
 
@@ -20,12 +21,12 @@ namespace {
 
 struct dial_counting_transport
 {
-    void dial(const plexus::io::endpoint &)
+    void dial(const plexus::io::endpoint &, plexus::io::dial_token = {})
     {
         ++dials;
     }
 
-    void cancel_dial(const plexus::io::endpoint &)
+    void cancel_dial(const plexus::io::endpoint &, plexus::io::dial_token = {})
     {
     }
 

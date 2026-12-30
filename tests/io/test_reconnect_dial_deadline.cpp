@@ -3,6 +3,7 @@
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
 #include "plexus/io/reconnect.h"
+#include "plexus/io/dial_token.h"
 
 #include "plexus/detail/compat.h"
 
@@ -31,22 +32,26 @@ struct unanswered_transport
             : dials(0)
             , pending(0)
             , executor(ex)
+            , newest()
             , canceled()
             , on_failed_cb()
     {
     }
 
-    void dial(const plexus::io::endpoint &)
+    void dial(const plexus::io::endpoint &, plexus::io::dial_token token = {})
     {
         ++dials;
         ++pending;
+        newest = token;
     }
 
-    void cancel_dial(const plexus::io::endpoint &ep)
+    void cancel_dial(const plexus::io::endpoint &ep, plexus::io::dial_token token = {})
     {
         canceled.push_back(ep);
-        for(; pending > 0; --pending)
-            executor.post([this] { on_failed_cb(io_error::operation_aborted); });
+        if(pending == 0 || token != newest)
+            return;
+        --pending;
+        executor.post([this] { on_failed_cb(io_error::operation_aborted); });
     }
 
     void fail(io_error e)
@@ -58,6 +63,7 @@ struct unanswered_transport
     std::int32_t dials;
     std::int32_t pending;
     race_executor &executor;
+    plexus::io::dial_token newest;
     std::vector<plexus::io::endpoint> canceled;
     plexus::detail::move_only_function<void(io_error)> on_failed_cb;
 };

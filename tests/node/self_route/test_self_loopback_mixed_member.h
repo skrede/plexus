@@ -3,6 +3,7 @@
 
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
+#include "plexus/io/dial_token.h"
 #include "plexus/io/accept_config.h"
 #include "plexus/io/bound_endpoint.h"
 #include "plexus/io/transport_selector.h"
@@ -53,14 +54,14 @@ public:
         return m_inner.listen(ep);
     }
 
-    void dial(const plexus::io::endpoint &ep)
+    void dial(const plexus::io::endpoint &ep, plexus::io::dial_token token = {})
     {
-        m_inner.dial(ep);
+        m_inner.dial(ep, token);
     }
 
-    void cancel_dial(const plexus::io::endpoint &ep)
+    void cancel_dial(const plexus::io::endpoint &ep, plexus::io::dial_token token = {})
     {
-        m_inner.cancel_dial(ep);
+        m_inner.cancel_dial(ep, token);
     }
 
     void close()
@@ -84,12 +85,12 @@ public:
         m_inner.on_accepted(std::move(cb));
     }
 
-    void on_dialed(plexus::detail::move_only_function<void(std::unique_ptr<channel_type>, const plexus::io::endpoint &)> cb)
+    void on_dialed(plexus::detail::move_only_function<void(std::unique_ptr<channel_type>, const plexus::io::endpoint &, plexus::io::dial_token)> cb)
     {
         m_inner.on_dialed(std::move(cb));
     }
 
-    void on_dial_failed(plexus::detail::move_only_function<void(const plexus::io::endpoint &, plexus::io::io_error)> cb)
+    void on_dial_failed(plexus::detail::move_only_function<void(const plexus::io::endpoint &, plexus::io::io_error, plexus::io::dial_token)> cb)
     {
         m_inner.on_dial_failed(std::move(cb));
     }

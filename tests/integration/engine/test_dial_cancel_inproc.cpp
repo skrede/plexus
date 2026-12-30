@@ -2,6 +2,7 @@
 
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
+#include "plexus/io/dial_token.h"
 #include "plexus/io/reconnect_options.h"
 
 #include "plexus/node_id.h"
@@ -30,16 +31,16 @@ struct counting_transport : transport_t
     {
     }
 
-    void dial(const endpoint &ep)
+    void dial(const endpoint &ep, plexus::io::dial_token token = {})
     {
         ++dials;
-        transport_t::dial(ep);
+        transport_t::dial(ep, token);
     }
 
-    void cancel_dial(const endpoint &ep)
+    void cancel_dial(const endpoint &ep, plexus::io::dial_token token = {})
     {
         ++cancels;
-        transport_t::cancel_dial(ep);
+        transport_t::cancel_dial(ep, token);
     }
 
     std::int32_t dials;
@@ -106,8 +107,8 @@ TEST_CASE("dial cancel an inproc transport reports a canceled dial once as abort
     transport_t transport(net.ex, net.bus);
     std::vector<plexus::io::io_error> failures;
     bool dialed = false;
-    transport.on_dial_failed([&failures](const endpoint &, plexus::io::io_error e) { failures.push_back(e); });
-    transport.on_dialed([&dialed](std::unique_ptr<inproc_channel<manual_clock>>, const endpoint &) { dialed = true; });
+    transport.on_dial_failed([&failures](const endpoint &, plexus::io::io_error e, plexus::io::dial_token) { failures.push_back(e); });
+    transport.on_dialed([&dialed](std::unique_ptr<inproc_channel<manual_clock>>, const endpoint &, plexus::io::dial_token) { dialed = true; });
     transport.dial(net.ep_b);
     transport.cancel_dial(net.ep_b);
     CHECK(failures.empty());

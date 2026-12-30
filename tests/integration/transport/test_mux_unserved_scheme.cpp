@@ -14,6 +14,7 @@
 
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
+#include "plexus/io/dial_token.h"
 #include "plexus/io/accept_config.h"
 #include "plexus/io/mux_selection.h"
 #include "plexus/io/bound_endpoint.h"
@@ -66,10 +67,10 @@ struct counting_mux : stream_mux
     {
     }
 
-    void dial(const pio::endpoint &ep)
+    void dial(const pio::endpoint &ep, pio::dial_token token = {})
     {
         ++dials;
-        stream_mux::dial(ep);
+        stream_mux::dial(ep, token);
     }
 };
 
@@ -92,12 +93,12 @@ struct held_member
         return pio::bound_endpoint{ep, 0, false};
     }
 
-    void dial(const pio::endpoint &)
+    void dial(const pio::endpoint &, pio::dial_token = {})
     {
         ++dials;
     }
 
-    void cancel_dial(const pio::endpoint &)
+    void cancel_dial(const pio::endpoint &, pio::dial_token = {})
     {
         ++cancels;
     }
@@ -123,11 +124,11 @@ struct held_member
     {
     }
 
-    void on_dialed(plexus::detail::move_only_function<void(std::unique_ptr<channel_type>, const pio::endpoint &)>)
+    void on_dialed(plexus::detail::move_only_function<void(std::unique_ptr<channel_type>, const pio::endpoint &, pio::dial_token)>)
     {
     }
 
-    void on_dial_failed(plexus::detail::move_only_function<void(const pio::endpoint &, pio::io_error)>)
+    void on_dial_failed(plexus::detail::move_only_function<void(const pio::endpoint &, pio::io_error, pio::dial_token)>)
     {
     }
 
@@ -196,7 +197,7 @@ TEST_CASE("mux unserved scheme: a listen is refused by its result and a dial by 
     stream_mux mux{post_to(io), local, remote};
     std::vector<dial_failure> failures;
     std::int32_t errors = 0;
-    mux.on_dial_failed([&](const pio::endpoint &ep, pio::io_error e) { failures.emplace_back(ep, e); });
+    mux.on_dial_failed([&](const pio::endpoint &ep, pio::io_error e, pio::dial_token) { failures.emplace_back(ep, e); });
     mux.on_error([&](pio::io_error) { ++errors; });
 
     const pio::listen_result bound = mux.listen(k_unserved);
@@ -235,7 +236,7 @@ TEST_CASE("mux unserved scheme: a scheme only an undialable member serves is ref
     held_member remote;
     pio::multiplexing_transport<undialable_member, held_member> mux{queue.post(), self, remote};
     std::vector<dial_failure> failures;
-    mux.on_dial_failed([&](const pio::endpoint &ep, pio::io_error e) { failures.emplace_back(ep, e); });
+    mux.on_dial_failed([&](const pio::endpoint &ep, pio::io_error e, pio::dial_token) { failures.emplace_back(ep, e); });
 
     const pio::listen_result bound = mux.listen({"self", "node"});
     REQUIRE_FALSE(bound);
@@ -338,7 +339,7 @@ TEST_CASE("mux close: a refused dial still queued is reported before on_closed",
     held_member second;
     pair_mux mux{queue.post(), first, second};
     std::vector<std::string_view> events;
-    mux.on_dial_failed([&events](const pio::endpoint &, pio::io_error) { events.push_back("dial failed"); });
+    mux.on_dial_failed([&events](const pio::endpoint &, pio::io_error, pio::dial_token) { events.push_back("dial failed"); });
     mux.on_closed([&events] { events.push_back("closed"); });
 
     mux.dial(k_unserved);

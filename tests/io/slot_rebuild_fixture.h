@@ -6,6 +6,7 @@
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
 #include "plexus/io/observer.h"
+#include "plexus/io/dial_token.h"
 #include "plexus/io/accept_config.h"
 #include "plexus/io/handshake_fsm.h"
 #include "plexus/io/bound_endpoint.h"
@@ -55,12 +56,12 @@ struct dial_transport
         return io::bound_endpoint{ep, 0, false};
     }
 
-    void dial(const io::endpoint &)
+    void dial(const io::endpoint &, io::dial_token = {})
     {
         ++dials;
     }
 
-    void cancel_dial(const io::endpoint &)
+    void cancel_dial(const io::endpoint &, io::dial_token = {})
     {
         ++cancels;
     }
@@ -87,11 +88,11 @@ struct dial_transport
     {
     }
 
-    void on_dial_failed(plexus::detail::move_only_function<void(const io::endpoint &, io::io_error)>)
+    void on_dial_failed(plexus::detail::move_only_function<void(const io::endpoint &, io::io_error, io::dial_token)>)
     {
     }
 
-    void on_dialed(plexus::detail::move_only_function<void(std::unique_ptr<slot_channel>, const io::endpoint &)>)
+    void on_dialed(plexus::detail::move_only_function<void(std::unique_ptr<slot_channel>, const io::endpoint &, io::dial_token)>)
     {
     }
 

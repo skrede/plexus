@@ -2,6 +2,7 @@
 
 #include "plexus/io/endpoint.h"
 #include "plexus/io/io_error.h"
+#include "plexus/io/dial_token.h"
 #include "plexus/io/transport_backend.h"
 
 #include "plexus/inproc/inproc_bus.h"
@@ -115,7 +116,7 @@ TEST_CASE("transport_sinks drops a dial failure and an error with no sink instal
 {
     rig r;
 
-    r.owner.report_dial_failed(endpoint{"tcp", "127.0.0.1:1"}, io_error::connection_refused);
+    r.owner.report_dial_failed(endpoint{"tcp", "127.0.0.1:1"}, io_error::connection_refused, plexus::io::dial_token{1, 1});
     r.owner.report_error(io_error::broken_pipe);
     REQUIRE_FALSE(r.owner.accepted_sink());
     REQUIRE_FALSE(r.owner.dialed_sink());
@@ -133,7 +134,7 @@ TEST_CASE("transport_sinks hands each report to the sink installed for it", "[io
     r.owner.on_error([&errors](io_error e) { errors.push_back(e); });
     r.owner.on_accepted([&accepted](std::unique_ptr<fake_channel> ch) { accepted += ch ? 1 : 0; });
 
-    r.owner.report_dial_failed(peer, io_error::unsupported);
+    r.owner.report_dial_failed(peer, io_error::unsupported, plexus::io::dial_token{1, 1});
     r.owner.report_error(io_error::connection_reset);
     r.owner.accepted_sink()(std::make_unique<fake_channel>());
     REQUIRE(failed.size() == 1);
