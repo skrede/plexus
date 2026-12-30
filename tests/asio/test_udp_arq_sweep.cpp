@@ -6,9 +6,6 @@
 // printed (CAPTURE) so the recorded evidence is visible in the run log; every cell must
 // complete (the reliability invariant holds at every swept point) and the run is
 // repeated over multiple seeds so a single lucky draw is never the basis of a claim.
-//
-// Hidden by the [.sweep] tag so it runs only when explicitly selected (it is slower than
-// the behavioral legs): `ctest -R udp.sweep` / `test_udp_arq_sweep "[.sweep]"`.
 
 #include "plexus/asio/udp_channel.h"
 #include "plexus/asio/udp_transport.h"
@@ -160,7 +157,7 @@ cell_result run_cell(double loss, std::size_t window, ms initial_rto, int n_msgs
 
     prob_relay relay{io, server.port(), loss, seed};
     client.on_dialed([&](std::unique_ptr<pasio::udp_channel> ch, const plexus::io::endpoint &, plexus::io::dial_token) { dialed = std::move(ch); });
-    client.dial({"udp", "127.0.0.1:" + std::to_string(relay.port())});
+    client.dial({"udpr", "127.0.0.1:" + std::to_string(relay.port())});
     plexus::testing::pump_until(io, [&] { return dialed && accepted; }, ms{2000});
     if(!dialed || !accepted)
         return {};
@@ -181,7 +178,7 @@ cell_result run_cell(double loss, std::size_t window, ms initial_rto, int n_msgs
 
 }
 
-TEST_CASE("udp sweep: reliable delivery completes across a loss x window x RTO grid", "[.sweep][udp]")
+TEST_CASE("udp sweep: reliable delivery completes across a loss x window x RTO grid", "[sweep][udp]")
 {
     constexpr int n_msgs = 40;
     const std::array<double, 4> loss_rates{0.0, 0.1, 0.25, 0.4};
