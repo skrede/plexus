@@ -181,7 +181,7 @@ private:
                     plexus::testing::inspect(*requester)
                             .hooks()
                             .on_transport_drop(
-                                    [this]
+                                    [this](pio::io_error)
                                     {
                                         ++drops_seen;
                                         driver->on_channel_dropped();

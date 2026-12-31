@@ -129,7 +129,7 @@ private:
     void wire_dialed_drop(session_hooks &hooks)
     {
         hooks.on_transport_drop(
-                [this]
+                [this](io_error)
                 {
                     if(m_identity.close_if_superseded(peer_kind::dialed))
                         return;
@@ -143,7 +143,7 @@ private:
     void wire_inbound_drop(session_hooks &hooks)
     {
         hooks.on_transport_drop(
-                [this]
+                [this](io_error)
                 {
                     if(m_state.session && !m_identity.close_if_superseded(peer_kind::accepted))
                         m_state.session->tear_down();

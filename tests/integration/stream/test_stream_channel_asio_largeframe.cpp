@@ -89,7 +89,7 @@ struct session_under_peer
                     ctx.node_name = "raw-peer";
                     peer.emplace(ctx, io, make_cfg(0x02), k_long_timeout, messages, procedures, false, sink);
                     peer->start();
-                    plexus::testing::inspect(*peer).hooks().on_transport_drop([this] { ++drops; });
+                    plexus::testing::inspect(*peer).hooks().on_transport_drop([this](pio::io_error) { ++drops; });
                 });
         listener.start({"tcp", "127.0.0.1:0"});
 

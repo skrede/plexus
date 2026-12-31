@@ -3,6 +3,7 @@
 
 #include "plexus/io/detail/drop_event.h"
 
+#include "plexus/io/io_error.h"
 #include "plexus/io/peer_kind.h"
 #include "plexus/io/message_info.h"
 #include "plexus/io/object_carrier.h"
@@ -54,7 +55,7 @@ public:
         m_on_object_route_cb = std::move(cb);
     }
 
-    void on_transport_drop(plexus::detail::move_only_function<void()> cb)
+    void on_transport_drop(plexus::detail::move_only_function<void(io_error)> cb)
     {
         m_on_drop_cb = std::move(cb);
     }
@@ -151,10 +152,10 @@ public:
         return m_admit_complete_cb && !m_admit_complete_cb(peer, kind);
     }
 
-    void fire_transport_drop()
+    void fire_transport_drop(io_error e)
     {
         if(m_on_drop_cb)
-            m_on_drop_cb();
+            m_on_drop_cb(e);
     }
 
     void fire_security(const security_event &ev)
@@ -179,7 +180,7 @@ public:
     }
 
 private:
-    plexus::detail::move_only_function<void()> m_on_drop_cb;
+    plexus::detail::move_only_function<void(io_error)> m_on_drop_cb;
     plexus::detail::move_only_function<void(const node_id &)> m_on_stamp_seen_cb;
     plexus::detail::move_only_function<void(const security_event &)> m_on_security_cb;
     plexus::detail::move_only_function<void(const drop_event &)> m_on_frame_dropped_cb;

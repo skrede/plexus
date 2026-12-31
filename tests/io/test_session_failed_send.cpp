@@ -91,7 +91,7 @@ struct dropping_session : accepted_session
             : accepted_session(secured, true, inbound)
     {
         probe.fail_send = fail_send;
-        plexus::testing::inspect(*session).hooks().on_transport_drop([this] { session->tear_down(); });
+        plexus::testing::inspect(*session).hooks().on_transport_drop([this](plexus::io::io_error) { session->tear_down(); });
     }
 
     void demand(std::string_view fqn)
@@ -250,7 +250,7 @@ TEST_CASE("session_failed_send a topic subscribed while a repeated subscribe fai
 {
     accepted_session a{false, true};
     std::vector<std::uint64_t> settled;
-    plexus::testing::inspect(*a.session).hooks().on_transport_drop([&a] { a.session->subscribe("failed/third"); });
+    plexus::testing::inspect(*a.session).hooks().on_transport_drop([&a](plexus::io::io_error) { a.session->subscribe("failed/third"); });
     plexus::testing::inspect(*a.session).hooks().on_frame_dropped([&settled](const plexus::io::detail::drop_event &e) { settled.push_back(e.topic_hash); });
     a.messages.demand().record(a.ctx.node_name, "failed/first");
     a.messages.demand().record(a.ctx.node_name, "failed/second");
