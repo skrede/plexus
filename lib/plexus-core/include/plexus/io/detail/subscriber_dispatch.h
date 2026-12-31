@@ -12,6 +12,7 @@
 #include <array>
 #include <string>
 #include <vector>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <algorithm>
@@ -24,12 +25,55 @@ template<typename Channel>
 struct registry_subscriber
 {
     locality tier;
+    // Counts the topic's subscribers from 1 as they join, so the list is in ascending order of it.
+    std::uint64_t joined;
     std::string node_name;
     subscriber_qos sub_qos{};
     std::optional<std::uint64_t> type_id;
     std::reference_wrapper<Channel> channel;
     // Route state the publish fan owns while it reads the registry as const: set once a companion took over the route.
     mutable bool on_companion{false};
+};
+
+// Walks a topic's subscribers while they are sent to. A send that breaks its channel may end sessions and take any of
+// their subscribers out of the list, so sub must not be read after its send, tier may be, and each step finds its place
+// again by joined.
+template<typename Channel>
+class subscriber_walk
+{
+    using subscriber = registry_subscriber<Channel>;
+
+    struct step
+    {
+        const subscriber &sub;
+        locality tier;
+    };
+
+public:
+    explicit subscriber_walk(const std::vector<subscriber> &subscribers)
+            : m_next(0)
+            , m_joined(0)
+            , m_subscribers(subscribers)
+    {
+    }
+
+    std::optional<step> next()
+    {
+        const bool in_place = m_next > 0 && m_next <= m_subscribers.size() && m_subscribers[m_next - 1].joined == m_joined;
+        if(!in_place)
+            m_next = static_cast<std::size_t>(std::ranges::upper_bound(m_subscribers, m_joined, {}, &subscriber::joined) - m_subscribers.begin());
+        if(m_next == m_subscribers.size())
+            return std::nullopt;
+
+        const subscriber &sub = m_subscribers[m_next++];
+        m_joined              = sub.joined;
+        return step{sub, sub.tier};
+    }
+
+private:
+    std::size_t m_next;
+    std::uint64_t m_joined;
+    const std::vector<subscriber> &m_subscribers;
 };
 
 struct band_drop_counters
@@ -44,6 +88,7 @@ struct registry_topic_entry
 {
     topic_qos qos{};
     std::string fqn;
+    std::uint64_t joins{0};
     bool emit_source_identity{false};
     bool any_subscriber_wants_info{true};
     std::optional<std::uint64_t> producer_type_id;
@@ -112,7 +157,7 @@ void add_topic_subscriber(Map &topics, std::uint64_t topic_hash, std::string_vie
             return;
 
     const locality tier = tier_of(channel.remote_endpoint().scheme);
-    entry.subscribers.push_back(registry_subscriber<Channel>{tier, std::string{node_name}, qos, type_id, channel});
+    entry.subscribers.push_back(registry_subscriber<Channel>{tier, ++entry.joins, std::string{node_name}, qos, type_id, channel});
     recompute_wants_info(entry);
 }
 

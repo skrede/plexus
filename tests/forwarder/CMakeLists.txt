@@ -62,6 +62,10 @@ plexus_add_catch_test(test_egress_priority
     SOURCES test_egress_priority.cpp
     LINKS plexus::core plexus::wire plexus::inproc)
 
+plexus_add_catch_test(test_publish_lost_subscriber
+    SOURCES test_publish_lost_subscriber.cpp
+    LINKS plexus::core plexus::wire)
+
 plexus_add_catch_test(test_fetch_latched
     SOURCES test_fetch_latched.cpp
     LINKS plexus::core plexus::wire plexus::inproc)

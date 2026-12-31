@@ -4,6 +4,7 @@
 #include "plexus/io/detail/drop_event.h"
 #include "plexus/io/detail/topic_egress.h"
 #include "plexus/io/detail/priority_band_queue.h"
+#include "plexus/io/detail/subscriber_dispatch.h"
 #include "plexus/io/detail/egress_channel_traits.h"
 
 #include "plexus/io/locality.h"
@@ -49,13 +50,13 @@ public:
     {
         const std::size_t band = detail::band_of(qos.priority);
         lane_write<channel_type> once{m_egress.lane(fqn), pub_info.publication_sequence, false, drop_cause::none};
-        for(const auto &sub : subs)
+        for(subscriber_walk walk(subs); const auto at = walk.next();)
         {
-            if(!any_set(qos.reach, sub.tier))
+            if(!any_set(qos.reach, at->tier))
                 continue;
-            const drop_cause cause = m_egress.enqueue_routed(once, sub, fqn, band, qos.congestion, framed);
+            const drop_cause cause = m_egress.enqueue_routed(once, at->sub, fqn, band, qos.congestion, framed);
             if(cause != drop_cause::none)
-                m_egress.shed(hash, band, cause, sub.tier);
+                m_egress.shed(hash, band, cause, at->tier);
             emit_delivered(hash, fqn, pub_info, bare);
         }
     }
@@ -67,16 +68,16 @@ public:
     {
         const std::size_t band = detail::band_of(qos.priority);
         lane_write<channel_type> once{m_egress.lane(fqn), carrier.sequence, false, drop_cause::none};
-        for(const auto &sub : subs)
+        for(subscriber_walk walk(subs); const auto at = walk.next();)
         {
-            if(!any_set(qos.reach, sub.tier))
+            if(!any_set(qos.reach, at->tier))
                 continue;
-            if(!sent_as_object(sub, carrier))
+            if(!sent_as_object(at->sub, carrier))
             {
                 encode_once();
-                const drop_cause cause = m_egress.enqueue_routed(once, sub, fqn, band, qos.congestion, framed);
+                const drop_cause cause = m_egress.enqueue_routed(once, at->sub, fqn, band, qos.congestion, framed);
                 if(cause != drop_cause::none)
-                    m_egress.shed(hash, band, cause, sub.tier);
+                    m_egress.shed(hash, band, cause, at->tier);
             }
             emit_delivered(hash, fqn, obj_info, bare);
         }
@@ -97,29 +98,29 @@ public:
             return;
         const topic_qos qos    = topic->qos;
         const std::size_t band = detail::band_of(qos.priority);
-        for(const auto &sub : topic->subscribers)
+        for(subscriber_walk walk(topic->subscribers); const auto at = walk.next();)
         {
-            const void *ch = static_cast<const void *>(&sub.channel.get());
-            if(ch == arrival || m_self_route_channels.contains(ch) || !any_set(qos.reach, sub.tier))
+            const void *ch = static_cast<const void *>(&at->sub.channel.get());
+            if(ch == arrival || m_self_route_channels.contains(ch) || !any_set(qos.reach, at->tier))
                 continue;
             const auto &built = build_once();
             // Oversize or pool exhaustion: count the affected destination and enqueue nothing.
             if(built.bytes.empty())
             {
                 if(built.cause != detail::drop_cause::none)
-                    m_egress.shed(hash, band, built.cause, sub.tier);
+                    m_egress.shed(hash, band, built.cause, at->tier);
                 continue;
             }
             // Splice-time envelope gate: a frame past the outbound leg's ceiling drops-with-count here
             // rather than being sent and tearing the narrow session down (unprobed channel = unlimited).
-            if(built.bytes.size() > detail::channel_frame_ceiling(sub.channel.get()))
+            if(built.bytes.size() > detail::channel_frame_ceiling(at->sub.channel.get()))
             {
-                m_egress.shed(hash, band, detail::drop_cause::splice_oversize, sub.tier);
+                m_egress.shed(hash, band, detail::drop_cause::splice_oversize, at->tier);
                 continue;
             }
-            const detail::drop_cause cause = m_egress.enqueue(sub.channel.get(), band, qos.congestion, built.bytes);
+            const detail::drop_cause cause = m_egress.enqueue(at->sub.channel.get(), band, qos.congestion, built.bytes);
             if(cause != detail::drop_cause::none)
-                m_egress.shed(hash, band, cause, sub.tier);
+                m_egress.shed(hash, band, cause, at->tier);
         }
     }
 

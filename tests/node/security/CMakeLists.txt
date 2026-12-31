@@ -1,5 +1,6 @@
 plexus_add_catch_test(test_node_security_plumbing
     SOURCES test_node_security_plumbing.cpp test_node_security_events.cpp test_node_dropped_session.cpp
+        test_node_lost_subscriber.cpp
     LINKS plexus::plexus plexus::inproc plexus::discovery)
 
 plexus_add_catch_test(test_node_security_refusals

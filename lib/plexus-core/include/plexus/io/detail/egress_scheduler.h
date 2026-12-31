@@ -77,8 +77,9 @@ public:
         }
         else
         {
-            const drop_cause cause = m_queues[key_of(ch)].enqueue_with_verdict(band, congestion, std::move(frame));
-            drain(ch);
+            const auto at          = m_queues.try_emplace(key_of(ch)).first;
+            const drop_cause cause = at->second.enqueue_with_verdict(band, congestion, std::move(frame));
+            drain(ch, at);
             return cause;
         }
     }
@@ -122,7 +123,9 @@ public:
     }
 
 private:
-    std::unordered_map<std::uint64_t, priority_band_queue> m_queues;
+    using queue_map = std::unordered_map<std::uint64_t, priority_band_queue>;
+
+    queue_map m_queues;
 
     // Pop the highest non-empty band and send it while the channel has headroom for THAT
     // frame's bytes; leave any remaining backlog priority-ordered in the bands for the next
@@ -133,20 +136,26 @@ private:
     // Checking backpressured()+size() against the gate keeps the band and channel bounds in
     // agreement — the band never hands over a frame the channel cannot admit (channel
     // SIGNALS occupancy, the band DECIDES the hand-off).
-    void drain(Channel &ch)
+    // A send that breaks the channel may end its session, which removes the queue, so the
+    // drain holds the frame itself, finds the queue again after each send and leaves the
+    // channel alone once the queue is gone.
+    void drain(Channel &ch, typename queue_map::iterator at)
     {
-        auto &q = m_queues[key_of(ch)];
-        while(q.has_work())
+        const std::uint64_t key = at->first;
+        while(at != m_queues.end() && at->second.has_work())
         {
-            const auto *node = q.front_highest();
+            const auto *node = at->second.front_highest();
             if(!admits(ch, node->size()))
                 break;
             // Hand the owner to the channel BEFORE the band advances: a channel with a
             // wire_bytes send overload shares the owner into its send queue (no copy);
             // one with only the span overload copies (the TLS/inproc fallback). Either
             // way the bytes are pinned by the channel before pop_highest releases the slot.
-            ch.send(*node);
-            q.pop_highest();
+            const wire_bytes<> frame = *node;
+            ch.send(frame);
+            at = m_queues.find(key);
+            if(at != m_queues.end())
+                at->second.pop_highest();
         }
     }
 };
