@@ -57,6 +57,11 @@ wire::peer_report decoded(const std::optional<std::vector<std::byte>> &encoded)
     return *report;
 }
 
+void record_withdrawal(peer_report_emitter &emitter, const node_id &origin, std::optional<std::vector<std::byte>> &withdrawn)
+{
+    emitter.withdraw(origin, [&](const wire::peer_report &pr) { withdrawn = wire::encode_peer_report(pr); });
+}
+
 // The relay's topic table, folded from the topic edges its receive consumers attribute to the handshake-proven origin.
 struct topic_fold
 {
@@ -110,7 +115,7 @@ TEST_CASE("a relay lifts a serial-attached origin's real-wire declaration into a
 
         // Killing the origin drops the live serial path: the relay withdraws the origin downstream.
         std::optional<std::vector<std::byte>> withdrawn;
-        plexus::testing::inspect(relay).hooks().on_transport_drop([&] { emitter.withdraw(origin_id, [&](const wire::peer_report &pr) { withdrawn = wire::encode_peer_report(pr); }); });
+        plexus::testing::inspect(relay).hooks().on_transport_drop([&] { record_withdrawal(emitter, origin_id, withdrawn); });
         sessions.dialer_ctx.channel->close();
         plexus::testing::pump_until(sessions.io, [&] { return withdrawn.has_value(); }, k_pump_bound);
         const auto retired = decoded(withdrawn);
