@@ -620,7 +620,7 @@ TEST_CASE("inproc drop seam: a SEMANTIC protocol-error close (an FSM abort from 
 }
 
 TEST_CASE("inproc drop seam: a header-undecodable complete frame closes via the protocol-error "
-          "funnel and does NOT re-dial",
+          "funnel and re-dials after its backoff",
           "[integration][drop_seam][inproc]")
 {
     constexpr int k_iterations = 100;
@@ -635,13 +635,13 @@ TEST_CASE("inproc drop seam: a header-undecodable complete frame closes via the 
         const int warns_before = net.a_logger.warns;
 
         // A complete frame whose header does NOT decode is a frame-level protocol violation:
-        // on_receive warns it as malformed, then close_for_protocol_error warns and tears down.
-        // It is NOT routed and NOT re-dialed (the short-circuit).
+        // it is reported as malformed, then the close warns and tears down. It is NOT routed.
+        // The close counts one attempt, and the session that completes after the backoff clears it.
         net.receive_on_a(make_undecodable_frame());
 
         REQUIRE(net.a_logger.warns == warns_before + 2);
         REQUIRE(!net.a.sessions().directory().is_connected(net.id_b));
-        REQUIRE(net.a.sessions().directory().attempt_count(net.id_b) == before);
+        REQUIRE(net.a.sessions().directory().attempt_count(net.id_b) == before + 1);
         net.advance(k_ceiling);
         REQUIRE(net.a.sessions().directory().attempt_count(net.id_b) == before);
         ++proven;

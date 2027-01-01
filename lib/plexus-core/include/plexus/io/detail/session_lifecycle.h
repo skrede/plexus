@@ -59,7 +59,7 @@ struct session_lifecycle
         return state == session_state::demoted;
     }
 
-    void record_end(io::disconnect_cause cause, io_error error)
+    void record_end(io::disconnect_cause cause, std::optional<io_error> error = std::nullopt)
     {
         disconnect_cause = cause;
         transport_error  = error;

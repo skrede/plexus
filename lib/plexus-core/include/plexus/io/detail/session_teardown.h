@@ -20,7 +20,10 @@
 
 #include "plexus/policy.h"
 
+#include "plexus/detail/compat.h"
+
 #include <chrono>
+#include <utility>
 
 namespace plexus::io {
 
@@ -53,6 +56,7 @@ public:
             , m_negotiator(negotiator)
             , m_timeout(timeout)
             , m_procedures(procedures)
+            , m_on_protocol_close_cb()
     {
     }
 
@@ -86,6 +90,12 @@ public:
         m_lifecycle.timer.arm(m_timeout, [this] { tear_down(); });
     }
 
+    void on_protocol_close(plexus::detail::move_only_function<void(disconnect_cause)> cb)
+    {
+        m_on_protocol_close_cb = std::move(cb);
+    }
+
+    // A refusal by the handshake. The driver does not hear of it, so nothing redials.
     void close_for_protocol_error(wire::close_cause)
     {
         if(has_ended(m_lifecycle.state))
@@ -94,13 +104,26 @@ public:
         tear_down();
     }
 
-    void protocol_close(wire::close_cause cause)
+    // The hook ends the session, and a call that ends with it may release the session, so nothing follows the hook.
+    void close_malformed()
+    {
+        if(has_ended(m_lifecycle.state))
+            return;
+        m_events.report_malformed();
+        m_logger.warn("plexus: peer_session protocol_close");
+        m_lifecycle.record_end(disconnect_cause::protocol_error);
+        if(is_established(m_lifecycle.state) && m_on_protocol_close_cb)
+            return m_on_protocol_close_cb(disconnect_cause::protocol_error);
+        tear_down();
+    }
+
+    void protocol_close(wire::close_cause)
     {
         if(has_ended(m_lifecycle.state))
             return;
         if(m_negotiator.engaged() && is_established(m_lifecycle.state))
             m_events.fire_security(security_kind::stream_tamper_teardown, security_cause::tag_verify_failed);
-        close_for_protocol_error(cause);
+        close_malformed();
     }
 
 private:
@@ -115,6 +138,7 @@ private:
     attach_negotiator<Policy> &m_negotiator;
     const std::chrono::nanoseconds &m_timeout;
     procedure_forwarder<Policy> &m_procedures;
+    plexus::detail::move_only_function<void(disconnect_cause)> m_on_protocol_close_cb;
 
     // Closed first: the detach completes the outstanding calls, whose callbacks must find no session left to use. One that
     // reaches for the peer again relabels this session's slot, so the edge is taken before it.

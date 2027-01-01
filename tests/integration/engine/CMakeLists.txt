@@ -61,6 +61,10 @@ plexus_add_catch_test(test_drop_seam_inproc
     SOURCES test_drop_seam_inproc.cpp
     LINKS plexus::core plexus::shm plexus::wire plexus::inproc)
 
+plexus_add_catch_test(test_protocol_close_redial_inproc
+    SOURCES test_protocol_close_redial_inproc.cpp test_protocol_close_reentry_inproc.cpp
+    LINKS plexus::core plexus::wire plexus::inproc)
+
 plexus_add_catch_test(test_multipeer_reconnect_inproc
     SOURCES test_multipeer_reconnect_inproc.cpp
     LINKS plexus::core plexus::wire plexus::inproc)

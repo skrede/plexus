@@ -25,8 +25,11 @@
 
 #include "plexus/policy.h"
 
+#include "plexus/detail/compat.h"
+
 #include <span>
 #include <cstddef>
+#include <utility>
 
 namespace plexus::io {
 
@@ -75,6 +78,12 @@ public:
         m_handshake.start();
     }
 
+    // Runs while the session still stands, so the slot that dialed it can ask what supersedes it, and must end it.
+    void on_protocol_close(plexus::detail::move_only_function<void(disconnect_cause)> cb)
+    {
+        m_teardown.on_protocol_close(std::move(cb));
+    }
+
     // The establishment gate runs first, so a refused frame can never latch an epoch. Confirming the key may tear the session down.
     void receive(std::span<const std::byte> frame)
     {
@@ -82,10 +91,7 @@ public:
             return m_events.report_drop(drop_cause::unestablished);
         auto hdr = wire::decode_header(frame);
         if(!hdr)
-        {
-            m_events.report_malformed();
-            return m_teardown.close_for_protocol_error(wire::close_cause::invalid_magic);
-        }
+            return m_teardown.close_malformed();
         m_handshake.confirm_key();
         switch(has_ended(m_lifecycle.state) ? gate_verdict::unestablished : detail::classify(m_session.status().is_complete(), hdr->type))
         {

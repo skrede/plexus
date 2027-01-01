@@ -152,6 +152,7 @@ private:
     void wire_dialed_drop(session_hooks &hooks)
     {
         hooks.on_transport_drop([this](io_error) { end_dialed(); });
+        m_state.session->intake().on_protocol_close([this](disconnect_cause) { end_dialed(); });
     }
 
     // An accepted slot's drop tears down with no redial — the dialer owns reconnection.

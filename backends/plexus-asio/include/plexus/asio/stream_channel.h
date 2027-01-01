@@ -30,8 +30,8 @@
 namespace plexus::asio {
 
 // A byte_channel over an asio stream (a bare socket or an ssl::stream) whose Bootstrap supplies the open path. A framing
-// violation or a no-progress stall raises on_protocol_close, never on_error, so the session tells a misbehaving peer (no
-// re-dial) from a dropped network (re-dial).
+// violation or a no-progress stall raises on_protocol_close, never on_error, so the session tells a misbehaving peer
+// from a dropped network.
 template<typename Stream, typename Traits, typename Bootstrap>
 class stream_channel : protected detail::stream_consumer_hooks
 {

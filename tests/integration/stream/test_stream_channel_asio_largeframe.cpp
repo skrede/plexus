@@ -51,10 +51,10 @@ pio::handshake_fsm_config make_cfg(std::uint8_t id_seed)
 }
 
 // A peer_session over a real accepted TCP channel, built dialer-style so its
-// on_transport_drop is wired (the re-dial seam). A raw client socket is the
-// misbehaving peer. The harness counts on_transport_drop firings: a FRAMING
-// protocol-close must NOT fire it (the dial-rearm short-circuit), while a real
-// socket drop MUST. The handshake timeout is an hour so it never resolves the leg.
+// on_transport_drop is wired. A raw client socket is the misbehaving peer. The
+// harness counts on_transport_drop firings: a FRAMING protocol-close must NOT
+// fire it, as it has a hook of its own, while a real socket drop MUST. The
+// handshake timeout is an hour so it never resolves the leg.
 // Member order: io BEFORE the session so destruction unwinds the session first.
 struct session_under_peer
 {
@@ -119,8 +119,8 @@ struct session_under_peer
 
 }
 
-TEST_CASE("asio stream channel: a FRAMING protocol-close does NOT re-dial while a real socket drop "
-          "does",
+TEST_CASE("asio stream channel: a FRAMING protocol-close does NOT fire the transport-drop hook while a "
+          "real socket drop does",
           "[integration][asio][hardening]")
 {
     constexpr int k_iterations = 20;
@@ -128,9 +128,8 @@ TEST_CASE("asio stream channel: a FRAMING protocol-close does NOT re-dial while 
     for(int iter = 0; iter < k_iterations; ++iter)
     {
         // Framing close: a header-size+ bad-magic run trips invalid_magic in the
-        // accepted channel's stream_inbound -> on_protocol_close ->
-        // close_for_protocol_error. The latch short-circuits the re-dial seam, so
-        // on_transport_drop never fires: drops stays 0.
+        // accepted channel's stream_inbound -> on_protocol_close -> close_malformed,
+        // which never fires on_transport_drop: drops stays 0.
         {
             session_under_peer h;
             REQUIRE(h.peer.has_value());
@@ -143,8 +142,8 @@ TEST_CASE("asio stream channel: a FRAMING protocol-close does NOT re-dial while 
         }
 
         // Real transport drop: the raw client closes its socket. The accepted
-        // channel's read loop surfaces a network error -> on_error -> the (not
-        // latched) re-dial seam fires: drops advances to 1.
+        // channel's read loop surfaces a network error -> on_error ->
+        // on_transport_drop fires: drops advances to 1.
         {
             session_under_peer h;
             REQUIRE(h.peer.has_value());
