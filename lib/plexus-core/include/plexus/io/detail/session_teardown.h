@@ -1,6 +1,7 @@
 #ifndef HPP_GUARD_PLEXUS_IO_DETAIL_SESSION_TEARDOWN_H
 #define HPP_GUARD_PLEXUS_IO_DETAIL_SESSION_TEARDOWN_H
 
+#include "plexus/io/detail/pending_ops.h"
 #include "plexus/io/detail/session_events.h"
 #include "plexus/io/detail/handshake_driver.h"
 #include "plexus/io/detail/session_lifecycle.h"
@@ -140,10 +141,11 @@ private:
     procedure_forwarder<Policy> &m_procedures;
     plexus::detail::move_only_function<void(disconnect_cause)> m_on_protocol_close_cb;
 
-    // Closed first: the detach completes the outstanding calls, whose callbacks must find no session left to use. One that
-    // reaches for the peer again relabels this session's slot, so the edge is taken before it.
+    // Closed first: the detach completes the outstanding calls, whose callbacks must find no session to use. One may reach
+    // for the peer, which relabels the slot, so the edge is taken first, or hang it up: the ticket keeps this session.
     void end(bool announced)
     {
+        const op_ticket ending(m_lifecycle.waits);
         const lifecycle_event edge = m_events.disconnected_edge();
         m_lifecycle.state          = session_state::closed;
         m_lifecycle.timer.cancel();
