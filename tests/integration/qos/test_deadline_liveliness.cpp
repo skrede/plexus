@@ -65,14 +65,15 @@ TEST_CASE("deadline liveliness: a heartbeat lapse beyond the lease fires exactly
             n.advance(k_tick_granularity);
         REQUIRE(n.count(liveness_kind::lease_expired) == 0);
 
-        // Now silence the peer: tear B's accepted slot down so no heartbeat AND no data
-        // reaches A. (A's own tick keeps firing but stamps nothing for B once silent.)
-        n.b_to_a().tear_down();
+        // Now silence the peer: stop B's tick so no heartbeat AND no data reaches A over the
+        // live session. (A's own tick keeps firing but stamps nothing for B once silent.)
+        n.b.sweep().monitor().shutdown();
         n.drive();
 
-        // A presence gap beyond the lease: exactly one lease-expiry. A's registration of
-        // the B endpoint survives until A sees the disconnect; the silence is what fires.
-        n.advance(k_lease + k_tick_granularity);
+        // A presence gap beyond the lease: exactly one lease-expiry. Step a tick at a time, as
+        // above: A judges the gap on its own ticks, so one jump would expire a peer that is not silent.
+        for(auto t = std::chrono::nanoseconds(0); t < k_lease + k_tick_granularity; t += k_tick_granularity)
+            n.advance(k_tick_granularity);
         const int expired = n.count(liveness_kind::lease_expired);
         REQUIRE(expired == 1);
 

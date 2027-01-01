@@ -5,6 +5,7 @@
 #include "plexus/io/detail/pending_ops.h"
 #include "plexus/io/detail/engine_internal.h"
 
+#include "plexus/io/io_error.h"
 #include "plexus/io/session_state.h"
 #include "plexus/io/lifecycle_event.h"
 #include "plexus/io/disconnect_cause.h"
@@ -13,6 +14,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <optional>
 
 namespace plexus::io::detail {
 
@@ -33,6 +35,7 @@ struct session_lifecycle
             , session_id(0)
             , timer(executor, waits)
             , peer_session_id(0)
+            , transport_error()
             , disconnect_cause(io::disconnect_cause::unspecified)
             , last_admitted()
     {
@@ -56,6 +59,12 @@ struct session_lifecycle
         return state == session_state::demoted;
     }
 
+    void record_end(io::disconnect_cause cause, io_error error)
+    {
+        disconnect_cause = cause;
+        transport_error  = error;
+    }
+
     void maybe_fire_ready(bool subscribes_idle, session_events<Policy> &events)
     {
         if(!subscribes_idle || state != session_state::established)
@@ -64,13 +73,14 @@ struct session_lifecycle
         events.fire_lifecycle(lifecycle_edge::ready);
     }
 
-    // The channel broke. A dialed session outlives that until its redial tears it down.
+    // The channel broke. A dialed handshake outlives that until its window expires or its redial replaces it.
     bool dropped;
     pending_ops waits;
     session_state state;
     std::uint64_t session_id;
     timed_wait<typename Policy::timer_type> timer;
     std::uint64_t peer_session_id;
+    std::optional<io_error> transport_error;
     io::disconnect_cause disconnect_cause;
     typename clock_type::time_point last_admitted;
 };

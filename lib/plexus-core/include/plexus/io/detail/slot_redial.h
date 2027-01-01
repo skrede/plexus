@@ -9,6 +9,7 @@
 #include "plexus/io/io_error.h"
 #include "plexus/io/peer_kind.h"
 #include "plexus/io/dial_token.h"
+#include "plexus/io/redial_state.h"
 #include "plexus/io/lifecycle_event.h"
 #include "plexus/io/disconnect_cause.h"
 #include "plexus/io/handshake_protocol.h"
@@ -22,8 +23,7 @@ class slot_redial
 public:
     slot_redial(slot_state<Policy, Transport, Clock> &state, slot_identity<Policy, Transport, Clock> &identity, slot_relocation<Policy, Transport, Clock> &relocation,
                 session_build_context<Policy> &build)
-            : m_dropped(false)
-            , m_build(build)
+            : m_build(build)
             , m_state(state)
             , m_identity(identity)
             , m_relocation(relocation)
@@ -38,7 +38,7 @@ public:
         m_state.driver.on_redial(
                 [this]
                 {
-                    if(m_state.session)
+                    if(m_state.session && !m_state.session->pending().closing())
                         m_state.session->tear_down();
                 });
     }
@@ -62,16 +62,19 @@ public:
 
     void deny_redial()
     {
+        const bool waited = waits_for_redial();
         m_state.driver.deny_redial();
-        end_dropped();
+        if(waited)
+            end_dropped_handshake();
     }
 
-    // Only a redial tears a dropped session down, so one whose redial is denied, or gives way to a new address, ends here.
-    void end_dropped()
+    // A slot that only waits for its redial makes way for a new address at once.
+    void make_way()
     {
-        const bool abandoned = m_state.driver.redial_denied() || m_relocation.pending();
-        if(m_dropped && abandoned && m_state.session && !m_state.session->pending().closing())
-            m_state.session->tear_down();
+        if(!waits_for_redial() || !m_relocation.pending())
+            return;
+        end_dropped_handshake();
+        m_relocation.post_follow([] {});
     }
 
     // The driver times a dial out by canceling it, which the transport reports here, so a moved peer is followed then too.
@@ -84,7 +87,6 @@ public:
 
     void wire_drop(session_hooks &hooks, bool inbound)
     {
-        m_dropped = false;
         if(inbound)
             wire_inbound_drop(hooks);
         else
@@ -102,18 +104,39 @@ public:
     // runs after the rejected edge reaches the engine, so a surrender's dead edge follows it.
     void note_dial_expired(const lifecycle_event &ev)
     {
-        if(!detail::is_expired_dial(ev) || m_dropped)
-            return;
-        m_dropped = true;
-        m_state.driver.notify_dial_failed(io_error::timed_out);
+        if(detail::is_expired_dial(ev) && m_state.driver.state() == redial_state::handed_over)
+            m_state.driver.notify_dial_failed(io_error::timed_out);
     }
 
 private:
-    bool m_dropped;
     session_build_context<Policy> &m_build;
     slot_state<Policy, Transport, Clock> &m_state;
     slot_identity<Policy, Transport, Clock> &m_identity;
     slot_relocation<Policy, Transport, Clock> &m_relocation;
+
+    bool waits_for_redial() const noexcept
+    {
+        return m_state.driver.state() == redial_state::backing_off;
+    }
+
+    // A handshake whose channel dropped keeps its window until the redial replaces it; it ends here when none will.
+    void end_dropped_handshake()
+    {
+        if((!waits_for_redial() || m_relocation.pending()) && m_state.session && !m_state.session->pending().closing())
+            m_state.session->tear_down();
+    }
+
+    // The teardown completes the outstanding calls, and one that dials the peer again from its callback must find the
+    // drop already counted, or its dial would be taken for the dropped one.
+    void end_dialed()
+    {
+        if(m_identity.close_if_superseded(peer_kind::dialed))
+            return;
+        m_state.driver.on_channel_dropped();
+        if(m_state.session && m_state.session->status().is_complete())
+            m_state.session->tear_down();
+        end_dropped_handshake();
+    }
 
     // The driver reports dead from its own stack frame while it lives in the slot, so the slot is never erased here. A
     // session the surrender leaves live is torn down first, so its disconnected edge precedes the dead edge.
@@ -128,15 +151,7 @@ private:
     // this closure, and keeps its address when it is re-filed under another key.
     void wire_dialed_drop(session_hooks &hooks)
     {
-        hooks.on_transport_drop(
-                [this](io_error)
-                {
-                    if(m_identity.close_if_superseded(peer_kind::dialed))
-                        return;
-                    m_dropped = true;
-                    m_state.driver.on_channel_dropped();
-                    end_dropped();
-                });
+        hooks.on_transport_drop([this](io_error) { end_dialed(); });
     }
 
     // An accepted slot's drop tears down with no redial — the dialer owns reconnection.

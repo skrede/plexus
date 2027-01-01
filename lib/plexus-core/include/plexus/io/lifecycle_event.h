@@ -1,6 +1,7 @@
 #ifndef HPP_GUARD_PLEXUS_IO_LIFECYCLE_EVENT_H
 #define HPP_GUARD_PLEXUS_IO_LIFECYCLE_EVENT_H
 
+#include "plexus/io/io_error.h"
 #include "plexus/io/peer_kind.h"
 #include "plexus/io/handshake_fsm.h"
 #include "plexus/io/disconnect_cause.h"
@@ -8,6 +9,8 @@
 #include "plexus/node_id.h"
 
 #include <string>
+#include <cstdint>
+#include <optional>
 
 namespace plexus::io {
 
@@ -31,6 +34,8 @@ struct lifecycle_event
     peer_kind kind;
     handshake_outcome reason; // meaningful only on the rejected edge
     disconnect_cause cause;   // meaningful only on the disconnected edge
+    // Set only with the cause transport_error.
+    std::optional<io_error> error = std::nullopt;
 };
 
 }

@@ -118,3 +118,7 @@ plexus_add_catch_test(test_moved_card_inproc
 plexus_add_catch_test(test_surrender_restart_inproc
     SOURCES test_surrender_restart_inproc.cpp
     LINKS plexus::core plexus::wire plexus::inproc)
+
+plexus_add_catch_test(test_drop_cause_inproc
+    SOURCES test_drop_cause_inproc.cpp
+    LINKS plexus::core plexus::wire plexus::inproc)

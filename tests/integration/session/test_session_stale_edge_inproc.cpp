@@ -82,7 +82,7 @@ TEST_CASE("session stale: the disconnect names the heartbeat timeout and is repo
     CHECK(rec.for_peer(net.id_b).disconnected == 1);
     REQUIRE_FALSE(causes_b.seen.empty());
     CHECK(causes_b.seen.front().id == net.id_a);
-    CHECK(causes_b.seen.front().cause == disconnect_cause::unspecified);
+    CHECK(causes_b.seen.front().cause == disconnect_cause::transport_error);
 }
 
 TEST_CASE("session stale: nothing is sent to the silent peer at the teardown", "[integration][session_stale]")

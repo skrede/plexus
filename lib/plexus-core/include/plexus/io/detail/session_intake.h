@@ -16,6 +16,7 @@
 #include "plexus/io/io_error.h"
 #include "plexus/io/session_state.h"
 #include "plexus/io/object_carrier.h"
+#include "plexus/io/disconnect_cause.h"
 #include "plexus/io/attach_negotiator.h"
 
 #include "plexus/wire/frame.h"
@@ -124,6 +125,8 @@ private:
                     if(has_ended(m_lifecycle.state))
                         return;
                     m_lifecycle.dropped = true;
+                    // The slot's teardown, which the hook leads to, reports both.
+                    m_lifecycle.record_end(disconnect_cause::transport_error, e);
                     m_hooks.fire_transport_drop(e);
                 });
         m_channel.on_protocol_close([this](wire::close_cause cause) { m_teardown.protocol_close(cause); });

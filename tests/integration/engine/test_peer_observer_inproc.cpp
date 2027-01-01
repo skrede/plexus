@@ -324,13 +324,11 @@ TEST_CASE("inproc observer: a drop+redial fires reconnected (NOT a second connec
         REQUIRE(rec.for_peer(net.id_b).connected == 1);
         REQUIRE(rec.for_peer(net.id_b).disconnected == 0);
 
-        // The dialer's disconnected fires when the redial tears down the dead session, so
-        // it lands after the backoff fires (below), not on the bare drop.
+        // The dialer's session is torn down on the drop itself, so its disconnected fires here.
         net.drop_from_b();
 
-        // Drive the backoff: A tears down the dead session (disconnected) then re-dials
-        // and re-handshakes; reconnected fires, NOT a second connected (the
-        // discriminator lives on the record, not the session).
+        // Drive the backoff: A re-dials and re-handshakes; reconnected fires, NOT a second
+        // connected (the discriminator lives on the record, not the session).
         net.advance(k_ceiling);
         REQUIRE(net.a.sessions().directory().is_connected(net.id_b));
         const auto &c = rec.for_peer(net.id_b);

@@ -9,7 +9,10 @@ namespace plexus::io {
 enum class disconnect_cause : std::uint8_t
 {
     unspecified,
-    heartbeat_timeout
+    heartbeat_timeout,
+    transport_error,
+    remote_close,
+    protocol_error
 };
 
 }

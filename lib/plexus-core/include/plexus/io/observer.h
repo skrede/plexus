@@ -5,6 +5,7 @@
 #include "plexus/io/message_info.h"
 #include "plexus/io/handshake_fsm.h"
 #include "plexus/io/security_event.h"
+#include "plexus/io/lifecycle_event.h"
 #include "plexus/io/disconnect_cause.h"
 #include "plexus/io/observation_events.h"
 #include "plexus/io/peer_liveliness_event.h"
@@ -29,6 +30,27 @@ class observer
 public:
     virtual ~observer() = default;
 
+    // The engine reports every lifecycle edge only through this entry, so an observer that overrides it gets the calls
+    // below only by forwarding here.
+    virtual void on_peer_lifecycle(const lifecycle_event &ev)
+    {
+        switch(ev.edge)
+        {
+            case lifecycle_edge::connected:
+                return on_peer_connected(ev.id, ev.node_name, ev.kind);
+            case lifecycle_edge::disconnected:
+                return on_peer_disconnected_with_cause(ev.id, ev.node_name, ev.kind, ev.cause);
+            case lifecycle_edge::reconnected:
+                return on_peer_reconnected(ev.id, ev.node_name, ev.kind);
+            case lifecycle_edge::dead:
+                return on_peer_dead(ev.id, ev.node_name, ev.kind);
+            case lifecycle_edge::ready:
+                return on_peer_ready(ev.id, ev.node_name, ev.kind);
+            case lifecycle_edge::rejected:
+                return on_peer_rejected(ev.id, ev.node_name, ev.reason);
+        }
+    }
+
     virtual void on_peer_connected(const node_id &, std::string_view, peer_kind)
     {
     }
@@ -37,7 +59,7 @@ public:
     {
     }
 
-    // The engine reports a disconnect only through this entry, so an observer overriding either form sees it once.
+    // Forwards to the form without a cause, so an observer overriding either one sees a disconnect once.
     virtual void on_peer_disconnected_with_cause(const node_id &id, std::string_view node_name, peer_kind kind, disconnect_cause)
     {
         on_peer_disconnected(id, node_name, kind);

@@ -67,8 +67,8 @@ struct pending_transport : transport_t
 
 using pending_engine = plexus::io::routing_engine<manual_policy, pending_transport, manual_clock>;
 
-// A dials B by its endpoint and has a call outstanding when the channel drops, so the redial's tear-down of the old
-// session ends that call inside the redial itself.
+// A dials B by its endpoint and makes a call while its handshake is unfinished. The channel then drops, and such a session
+// keeps its window, so the redial's tear-down of it ends the call inside the redial itself.
 struct dropped_call
 {
     dropped_call()
@@ -87,9 +87,17 @@ struct dropped_call
         manual_clock::reset();
         b.links().listen(ep_b);
         a.links().dial_endpoint(ep_b);
-        ex.drain();
-        REQUIRE(a.sessions().directory().is_connected(id_b));
+        while((a.sessions().directory().session_for(id_b) == nullptr || accepted() == nullptr) && ex.step())
+        {
+        }
+        REQUIRE(a.sessions().directory().session_for(id_b) != nullptr);
+        REQUIRE(accepted() != nullptr);
         REQUIRE(transport_a.dials == 1);
+    }
+
+    pending_engine::session_type *accepted()
+    {
+        return b.sessions().directory().session_for(plexus::io::detail::inbound_slot_id(1));
     }
 
     template<typename OnLost>
@@ -101,7 +109,7 @@ struct dropped_call
             on_lost();
         };
         a.call(id_b, "never.answered", {}, on_response, std::chrono::hours(10));
-        b.sessions().registry().hang_up(make_id(0xA1));
+        accepted()->tear_down();
         ex.drain();
         REQUIRE(responses == 0);
 

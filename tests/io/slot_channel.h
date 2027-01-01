@@ -64,6 +64,13 @@ public:
         m_executor.post([this] { m_ops.end(); });
     }
 
+    // Reports an error and stays open, which no transport does.
+    void raise(io::io_error e)
+    {
+        if(m_on_error_cb)
+            m_on_error_cb(e);
+    }
+
     void send(std::span<const std::byte>)
     {
         if(++m_probe.sends == m_probe.fail_send)

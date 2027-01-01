@@ -147,9 +147,9 @@ TEST_CASE("relay emitter: a TTL age-out of the origin's awareness withdraws it d
     net.establish();
     REQUIRE(net.downstream_sees_origin() == 1);
 
-    // Drop the origin's accepted end so the relay's dialer session sees a bare drop; with a slow redial
-    // the disconnect teardown is deferred, so the awareness sweep at the next tick is the live-path loss.
-    net.o.sessions().directory().session_for(make_id(0xA1))->tear_down();
+    // Stop the origin's tick, so no heartbeat refreshes its awareness; its session stays in service, so the
+    // awareness sweep at the next tick is the live-path loss.
+    net.o.sweep().monitor().shutdown();
     net.advance(std::chrono::milliseconds(100));
 
     REQUIRE_FALSE(net.r.awareness().relay().reports(net.id_o));

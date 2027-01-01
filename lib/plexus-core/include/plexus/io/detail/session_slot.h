@@ -100,7 +100,7 @@ public:
     {
         m_relocation.note(ep);
         m_state.driver.lift_surrender();
-        m_redial.end_dropped();
+        m_redial.make_way();
     }
 
     void note_dial_failed(io_error e, dial_token token)

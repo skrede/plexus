@@ -98,9 +98,9 @@ TEST_CASE("liveliness.arbitration: a transport drop while heartbeating reads los
     REQUIRE(net.obs.count(alive) == 1);
     REQUIRE(net.obs.count(lost) == 0);
 
-    // A REAL partner-end close: the dialer's dead session is torn down on the next backoff — well
-    // inside one tick — and the fused verdict reads lost then, NOT after a heartbeat lease that never
-    // fires. The just-fresh heartbeat is stale-guarded by the drop stamp and cannot keep it alive.
+    // A REAL partner-end close: the dialer's session is torn down on the drop itself, and the fused
+    // verdict reads lost then, NOT after a heartbeat lease that never fires. The just-fresh heartbeat
+    // is stale-guarded by the drop stamp and cannot keep it alive.
     net.drop_b();
     net.advance(k_tick_granularity);
     REQUIRE(net.obs.count(lost) == 1);
