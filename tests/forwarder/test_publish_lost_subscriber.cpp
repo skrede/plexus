@@ -1,13 +1,17 @@
 #include "support/stall_policy.h"
 
+#include "shm/common/coordinator_lanes.h"
+
 #include "plexus/io/endpoint.h"
 #include "plexus/io/locality.h"
 #include "plexus/io/priority.h"
 #include "plexus/io/congestion.h"
+#include "plexus/io/dispatch_hint.h"
 #include "plexus/io/object_carrier.h"
 #include "plexus/io/companion_event.h"
 #include "plexus/io/upgrade_channel.h"
 #include "plexus/io/message_forwarder.h"
+#include "plexus/io/upgrade_coordinator.h"
 
 #include "plexus/io/detail/drop_event.h"
 #include "plexus/io/detail/forward_splice.h"
@@ -31,6 +35,7 @@
 
 #include <catch2/generators/catch_generators.hpp>
 #include <catch2/generators/catch_generators_range.hpp>
+#include <catch2/generators/catch_generators_adapters.hpp>
 
 #include <span>
 #include <memory>
@@ -69,6 +74,12 @@ std::string body_of(std::span<const std::byte> frame)
     return data ? std::string{reinterpret_cast<const char *>(data->data.data()), data->data.size()} : std::string{};
 }
 
+bool is_switch(std::span<const std::byte> frame)
+{
+    const auto header = wire::decode_header(frame);
+    return header && header->type == wire::msg_type::companion_switch;
+}
+
 // Runs the test's hook in place of one send, as a transport does whose channel breaks before send() returns.
 class direct_channel : public stall_hooks
 {
@@ -82,7 +93,7 @@ public:
 
     void send(std::span<const std::byte> frame)
     {
-        if(std::string body = body_of(frame); !body.empty())
+        if(std::string body = body_of(frame); !body.empty() || is_switch(frame))
             take(std::move(body));
     }
 
@@ -115,7 +126,8 @@ private:
     {
         if(auto hook = std::exchange(m_on_send_cb, nullptr))
             return hook();
-        m_got.push_back(std::move(body));
+        if(!body.empty())
+            m_got.push_back(std::move(body));
     }
 };
 
@@ -218,6 +230,41 @@ struct fan_rig
     log::null_logger sink;
     forwarder fwd;
     std::vector<std::unique_ptr<Channel>> channels;
+};
+
+// A rig whose first readers have answered the lane of its topic ready, bound to a coordinator as the engine binds it.
+struct lane_rig : fan_rig<banded_channel>
+{
+    explicit lane_rig(std::size_t subscribers, std::size_t readers)
+            : fan_rig(subscribers)
+            , lane_bodies()
+            , registry()
+            , lanes(registry)
+    {
+        lanes.on_gate([](std::string_view) { return io::upgrade_mint<banded_channel>{std::make_unique<banded_channel>(io::endpoint{"shm", "t"}), [](std::size_t) { return true; }}; });
+        lanes.on_lane_released(
+                [this](banded_channel &lane)
+                {
+                    lane_bodies = lane.got();
+                    fwd.forget_channel(lane);
+                });
+        lanes.set_topic_hint("t", io::dispatch_hint::frequent);
+        lanes.on_local_publisher("t", true);
+        fwd.egress().on_companion_route([this](std::string_view node, std::string_view fqn, std::size_t bytes) { return lanes.companion_for(node, fqn, bytes); });
+        fwd.egress().on_companion({.event_cb = {}, .switch_cb = {}, .place_cb = {}, .offer_cb = {}, .lane_cb = [this](std::string_view fqn) { return lanes.lane_for(fqn); }});
+        for(std::size_t n = 0; n < readers; ++n)
+            plexus::testing::engage_demand(lanes, peer(n).node_name, "t", io::demand_role::publisher);
+    }
+
+    void lose_reader(std::size_t n)
+    {
+        lose(n);
+        lanes.on_peer_dead(peer(n).node_name);
+    }
+
+    bodies lane_bodies;
+    plexus::testing::co_host_registry registry;
+    io::upgrade_coordinator<plexus::testing::co_host_registry, banded_channel> lanes;
 };
 
 bool holds(std::uint32_t set, std::size_t n)
@@ -326,4 +373,22 @@ TEST_CASE("lost subscriber: a lane is written once when a subscriber between its
     CHECK(lane.got() == bodies{"only"});
     for(const auto &channel : rig.channels)
         CHECK(channel->got().empty());
+}
+
+TEST_CASE("lost subscriber: a switch marker that ends its session is followed by no message to that subscriber", "[forwarder][lost_subscriber]")
+{
+    const std::size_t subscribers = GENERATE(1, 3);
+    const std::size_t readers     = GENERATE_COPY(filter([subscribers](std::size_t n) { return n <= subscribers; }, values<std::size_t>({1, 2})));
+    CAPTURE(subscribers, readers);
+    lane_rig rig{subscribers, readers};
+    rig.channels[0]->break_next([&] { rig.lose_reader(0); });
+
+    rig.publish("only");
+    CHECK(rig.channels[0]->got().empty());
+    for(std::size_t n = 1; n < subscribers; ++n)
+        CHECK(rig.channels[n]->got() == (n < readers ? bodies{} : bodies{"only"}));
+    CHECK((rig.lanes.lane_for("t") != nullptr) == (readers == 2));
+    if(readers == 2)
+        rig.lose_reader(1);
+    CHECK(rig.lane_bodies == (readers == 2 ? bodies{"only"} : bodies{}));
 }

@@ -17,6 +17,8 @@
 
 #include "plexus/detail/compat.h"
 
+#include "plexus/wire/topic_hash.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <utility>
@@ -76,6 +78,8 @@ public:
                               const wire_bytes<> &framed)
     {
         channel_type *route = m_companion_route_cb ? subscriber_route(sub, fqn, framed.size(), once.sequence) : &sub.channel.get();
+        if(route == nullptr)
+            return drop_cause::none;
         if(route != once.lane)
             return m_scheduler.enqueue(*route, band, congestion, framed);
         if(!once.written)
@@ -149,6 +153,14 @@ private:
     plexus::detail::move_only_function<void(const drop_event &)> m_on_drop_cb;
     plexus::detail::move_only_function<lane_route<channel_type>(std::string_view, std::string_view, std::size_t)> m_companion_route_cb;
 
+    // The marker's send may end the session, which takes the subscriber out of the registry and destroys a lane that no other
+    // subscriber holds, so its message has nowhere left to go.
+    bool switched(channel_type &channel, std::string_view fqn, std::uint64_t sequence)
+    {
+        send_switch(m_endpoint, channel, fqn, sequence);
+        return m_endpoint.registry().has_subscriber(wire::fqn_topic_hash(fqn), channel);
+    }
+
     // A subscriber switches to its lane on the first message that fits once nothing is queued toward its wire channel, so no
     // ring frame overtakes a wire frame still in the bands, and the marker it is sent on the wire first names that message.
     // The switch is one-way: moving the subscriber back for an over-cap message would put its next messages on the wire while
@@ -161,7 +173,7 @@ private:
         else if(!sub.on_companion && route.fits && m_scheduler.idle(sub.channel.get()) && place_reader(m_companion_hooks, fqn, route.reader))
         {
             sub.on_companion = true;
-            send_switch(m_endpoint, sub.channel.get(), fqn, sequence);
+            return switched(sub.channel.get(), fqn, sequence) ? route.lane : nullptr;
         }
         return sub.on_companion && route.fits ? route.lane : &sub.channel.get();
     }
