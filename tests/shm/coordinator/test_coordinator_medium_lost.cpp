@@ -8,11 +8,15 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <catch2/generators/catch_generators.hpp>
+#include <catch2/generators/catch_generators_range.hpp>
+
 #include <memory>
 #include <string>
 #include <vector>
 #include <cstddef>
 #include <cstdint>
+#include <algorithm>
 #include <string_view>
 
 namespace {
@@ -92,4 +96,35 @@ TEST_CASE("coordinator_loss the next up-edge after a lost medium mints afresh", 
     CHECK(live.mints == 2);
     CHECK(live.sends == 1);
     CHECK(c.companion_for("node-a", "alpha", 1).fits);
+}
+
+TEST_CASE("coordinator_loss a withdrawal that ends its peer's session still withdraws every other peer's receive lane once", "[shm][coordinator_loss]")
+{
+    const std::uint32_t lost = GENERATE(range(0u, 8u));
+    CAPTURE(lost);
+    co_host_registry reg;
+    coordinator c{reg};
+    lanes live;
+    install_gates(c, live);
+    const std::vector<std::string> peers{"node-a", "node-b", "node-c"};
+    std::vector<std::string> withdrawn;
+    c.on_companion_send(
+            [&](std::string_view node_name, std::string_view, companion_event event, plexus::io::reader_claim)
+            {
+                if(event != companion_event::withdrawn)
+                    return;
+                withdrawn.emplace_back(node_name);
+                if(((lost >> std::ranges::distance(peers.begin(), std::ranges::find(peers, node_name))) & 1u) != 0)
+                    c.on_peer_dead(withdrawn.back());
+            });
+    for(const std::string &peer : peers)
+        engage_demand(c, peer, "alpha", demand_role::subscriber);
+    engage_demand(c, "node-b", "beta", demand_role::subscriber);
+    REQUIRE(live.receives == 4);
+
+    c.on_medium_lost("alpha");
+
+    std::ranges::sort(withdrawn);
+    CHECK(withdrawn == peers);
+    CHECK(live.receives == ((lost & 2u) != 0 ? 0 : 1));
 }

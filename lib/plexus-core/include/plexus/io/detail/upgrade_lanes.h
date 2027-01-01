@@ -169,16 +169,16 @@ struct upgrade_lanes
     }
 
     // Frames the publisher writes between the subscriber's last drain and its receipt of the withdrawal are not
-    // delivered; the withdrawal counts that gap on each end. The subscriber keeps its demand for a later offer.
+    // delivered; the withdrawal counts that gap on each end. The subscriber keeps its demand for a later offer. A
+    // withdrawal whose send ends the session erases that publisher's lanes, so each is looked up in its own turn.
     template<typename Coordinator>
     static void lost(Coordinator &c, std::string_view fqn)
     {
         c.m_retry.erase_fqn(fqn);
         upgrade_send_lanes::release(c, fqn);
-        for(auto &[node_name, lanes] : c.m_receive)
-            for(auto &lane : lanes)
-                if(lane.fqn == fqn && lane.receive.engaged())
-                    withdraw(c, node_name, lane);
+        for(const std::string &node_name : engaged_publishers(c.m_receive, fqn))
+            if(receive_lane *lane = find_receive_lane(c.m_receive, node_name, fqn); lane != nullptr && lane->receive.engaged())
+                withdraw(c, node_name, *lane);
     }
 };
 

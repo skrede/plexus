@@ -45,6 +45,15 @@ inline bool any_receive_lane(const receive_lanes &held, std::string_view fqn)
     return false;
 }
 
+inline std::vector<std::string> engaged_publishers(const receive_lanes &held, std::string_view fqn)
+{
+    std::vector<std::string> names;
+    for(const auto &[name, lanes] : held)
+        if(const receive_lane *lane = find_receive_lane(held, name, fqn); lane != nullptr && lane->receive.engaged())
+            names.push_back(name);
+    return names;
+}
+
 // A marker for a lane that is not engaged is ignored.
 inline void resume_receive_lane(receive_lanes &held, std::string_view node_name, std::string_view fqn, std::uint64_t first_sequence)
 {
