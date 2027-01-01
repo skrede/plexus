@@ -68,19 +68,7 @@ public:
     void call(const peer &p, std::string_view fqn, std::span<const std::byte> param, on_response_fn on_response, std::optional<std::chrono::nanoseconds> deadline,
               std::uint64_t session_id)
     {
-        if(m_ops.closing())
-            return on_response(wire::rpc_status::canceled, {});
-        if(at_capacity(p.node_name))
-            return on_response(wire::rpc_status::error, {});
-        auto &per_peer = m_outstanding.of(p.node_name);
-
-        std::uint64_t corr_id = m_next_correlation_id++;
-        wire::encode_rpc_request_into(m_req_scratch, m_reply.header(wire::endpoint_source_type::caller, wire::fqn_topic_hash(fqn), corr_id), param);
-        m_reply.send_data(p.channel, wire::msg_type::rpc_request, m_req_scratch, session_id);
-        m_observation.emit_rpc_call(fqn, corr_id);
-
-        auto [it, _] = per_peer.emplace(corr_id, pending_rpc{std::string{fqn}, std::move(on_response), std::make_unique<timer_type>(m_executor)});
-        m_outstanding.arm(m_ops, p.node_name, corr_id, *it->second.timer, deadline.value_or(m_default_deadline));
+        issue(m_outstanding, p.node_name, fqn, param, std::move(on_response), deadline, [&] { m_reply.send_data(p.channel, wire::msg_type::rpc_request, m_req_scratch, session_id); });
     }
 
     // With no direct session to the responder the request leaves through the engine's route seam. The entry keys on the
@@ -88,20 +76,8 @@ public:
     // request still arms the deadline, so the caller fails with rpc_status::timeout, never a manufactured route.
     void forward_call(const node_id &destination, std::string_view fqn, std::span<const std::byte> param, on_response_fn on_response, std::optional<std::chrono::nanoseconds> deadline)
     {
-        if(m_ops.closing())
-            return on_response(wire::rpc_status::canceled, {});
-        const std::string key = node_name_of(destination);
-        if(at_capacity(key))
-            return on_response(wire::rpc_status::error, {});
-        auto &per_peer = m_forwarded_outstanding.of(key);
-
-        std::uint64_t corr_id = m_next_correlation_id++;
-        wire::encode_rpc_request_into(m_req_scratch, m_reply.header(wire::endpoint_source_type::caller, wire::fqn_topic_hash(fqn), corr_id), param);
-        m_reply.forward(destination, wire::msg_type::rpc_request, m_req_scratch);
-        m_observation.emit_rpc_call(fqn, corr_id);
-
-        auto [it, _] = per_peer.emplace(corr_id, pending_rpc{std::string{fqn}, std::move(on_response), std::make_unique<timer_type>(m_executor)});
-        m_forwarded_outstanding.arm(m_ops, key, corr_id, *it->second.timer, deadline.value_or(m_default_deadline));
+        issue(m_forwarded_outstanding, node_name_of(destination), fqn, param, std::move(on_response), deadline,
+              [&] { m_reply.forward(destination, wire::msg_type::rpc_request, m_req_scratch); });
     }
 
     bool deliver_response(const std::string &node_name, std::span<const std::byte> inner)
@@ -165,6 +141,24 @@ private:
     bool at_capacity(const std::string &node_name) const noexcept
     {
         return m_outstanding.count(node_name) + m_forwarded_outstanding.count(node_name) >= m_max_outstanding;
+    }
+
+    // The entry is filed before its request leaves, because a send that ends the session completes the peer's calls before
+    // it returns; such a call waits for no deadline.
+    template<typename Send>
+    void issue(table_type &table, const std::string &node_name, std::string_view fqn, std::span<const std::byte> param, on_response_fn on_response,
+               std::optional<std::chrono::nanoseconds> deadline, Send &&send)
+    {
+        if(m_ops.closing())
+            return on_response(wire::rpc_status::canceled, {});
+        if(at_capacity(node_name))
+            return on_response(wire::rpc_status::error, {});
+        const std::uint64_t corr_id = m_next_correlation_id++;
+        table.of(node_name).emplace(corr_id, pending_rpc{std::string{fqn}, std::move(on_response), std::make_unique<timer_type>(m_executor)});
+        wire::encode_rpc_request_into(m_req_scratch, m_reply.header(wire::endpoint_source_type::caller, wire::fqn_topic_hash(fqn), corr_id), param);
+        send();
+        m_observation.emit_rpc_call(fqn, corr_id);
+        table.arm(m_ops, node_name, corr_id, deadline.value_or(m_default_deadline));
     }
 
     bool deliver(table_type &table, const std::string &node_name, std::span<const std::byte> inner)

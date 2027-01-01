@@ -47,9 +47,14 @@ public:
         return m_peers[node_name];
     }
 
-    // Each wait is one operation counted on ops, whose owner outlives the entry's timer and holds this table.
-    void arm(pending_ops &ops, const std::string &node_name, std::uint64_t corr_id, Timer &timer, std::chrono::nanoseconds deadline)
+    // Each wait is one operation counted on ops, whose owner outlives the entry's timer and holds this table. An entry
+    // that already resolved arms none.
+    void arm(pending_ops &ops, const std::string &node_name, std::uint64_t corr_id, std::chrono::nanoseconds deadline)
     {
+        entry *pending = find(node_name, corr_id);
+        if(pending == nullptr)
+            return;
+        Timer &timer = *pending->timer;
         timer.expires_after(std::chrono::duration_cast<std::chrono::milliseconds>(deadline));
         ops.begin();
         timer.async_wait(
@@ -120,6 +125,15 @@ public:
 
 private:
     std::unordered_map<std::string, peer_calls> m_peers;
+
+    entry *find(const std::string &node_name, std::uint64_t corr_id)
+    {
+        auto peer_it = m_peers.find(node_name);
+        if(peer_it == m_peers.end())
+            return nullptr;
+        auto entry_it = peer_it->second.find(corr_id);
+        return entry_it == peer_it->second.end() ? nullptr : &entry_it->second;
+    }
 
     // A no-op if the entry already resolved, so the expiry is idempotent against a cancel race.
     void fire_timeout(const std::string &node_name, std::uint64_t corr_id)

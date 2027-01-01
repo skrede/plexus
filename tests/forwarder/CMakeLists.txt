@@ -30,6 +30,10 @@ plexus_add_catch_test(test_procedure_forwarder_detach_reentry
     SOURCES test_procedure_forwarder_detach_reentry.cpp
     LINKS plexus::core plexus::wire plexus::inproc)
 
+plexus_add_catch_test(test_procedure_forwarder_lost_peer
+    SOURCES test_procedure_forwarder_lost_peer.cpp
+    LINKS plexus::core plexus::wire)
+
 plexus_add_catch_test(test_procedure_forwarder_deferred_reply
     SOURCES test_procedure_forwarder_deferred_reply.cpp
     LINKS plexus::core plexus::wire plexus::inproc)
