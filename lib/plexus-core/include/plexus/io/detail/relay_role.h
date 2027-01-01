@@ -134,16 +134,21 @@ private:
     // Send one report to every connected session but the origin's own — an origin is never announced
     // back to itself. The encode is per-broadcast, off the emitted report only. A closing relay sends
     // none: its sessions end together, and a withdrawal would tell a peer the origin left when only
-    // this path did.
+    // this path did. A send may end the origin's own session: its row is withdrawn then, and the rest of the walk must
+    // neither read the report nor revive the origin at the peers that were told.
     void broadcast(const wire::peer_report &pr)
     {
         if(m_ops.closing())
             return;
-        auto bytes = wire::encode_peer_report(pr);
+        auto bytes           = wire::encode_peer_report(pr);
+        const node_id origin = pr.origin;
+        const bool retires   = (pr.flags & wire::k_peer_report_withdrawal_flag) != 0;
         m_registry.for_each_connected(
                 [&](const node_id &, session_type &s)
                 {
-                    if(s.status().peer_identity() != pr.origin && !m_emitter.declines(s.status().peer_identity()))
+                    if(!retires && !m_emitter.reports(origin))
+                        return;
+                    if(s.status().peer_identity() != origin && !m_emitter.declines(s.status().peer_identity()))
                         m_messages.send_peer_report(s.status().msg_peer().channel, bytes);
                 });
     }

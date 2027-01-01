@@ -53,6 +53,7 @@ namespace {
 
 const node_id k_first{std::byte{0x0b}};
 const node_id k_second{std::byte{0x0c}};
+const node_id k_third{std::byte{0x0d}};
 
 std::vector<std::byte> frame_of(wire::msg_type type, const std::vector<std::byte> &payload)
 {
@@ -143,6 +144,11 @@ struct relay_rig
         return session;
     }
 
+    void break_send_after_heartbeat(std::size_t peer)
+    {
+        probes.at(peer).fail_send = probes.at(peer).sends + 2;
+    }
+
     std::vector<std::string> topics_of(const node_id &id) const
     {
         std::vector<std::string> topics;
@@ -193,4 +199,44 @@ TEST_CASE("engine_lost_session a subscribe whose response ends the session leave
 
     REQUIRE(rig.probes.at(0).closed);
     CHECK(rig.topics_of(k_first).empty());
+}
+
+TEST_CASE("engine_lost_session two peers lost to one refresh of the reports leave no report behind", "[io][engine_lost_session]")
+{
+    relay_rig rig;
+    for(const node_id &id : {k_first, k_second, k_third})
+        rig.accept(id, 0);
+    REQUIRE(rig.engine.awareness().relay().reported_count() == 3);
+    // After its heartbeat each of the two gets a report: the second peer the refresh of the first's row, which ends its
+    // session, and the first peer the withdrawal that follows, which ends its own.
+    rig.break_send_after_heartbeat(0);
+    rig.break_send_after_heartbeat(1);
+    const std::int32_t sent = rig.probes.at(2).sends;
+    rig.engine.sweep().tick();
+
+    REQUIRE(rig.probes.at(0).closed);
+    REQUIRE(rig.probes.at(1).closed);
+    CHECK_FALSE(rig.engine.awareness().relay().reports(k_first));
+    CHECK_FALSE(rig.engine.awareness().relay().reports(k_second));
+    CHECK(rig.engine.awareness().relay().reports(k_third));
+    // Its heartbeat and the two withdrawals: a refresh that came after the first peer's withdrawal would revive it.
+    CHECK(rig.probes.at(2).sends == sent + 3);
+}
+
+TEST_CASE("engine_lost_session two peers lost to one replay of the reports end the replay", "[io][engine_lost_session]")
+{
+    relay_rig rig;
+    for(const node_id &id : {k_first, k_second, k_third})
+        rig.accept(id, 0);
+    // The first peer's next session breaks at the second report replayed to it, the third peer's, and the withdrawal that
+    // follows breaks the third peer's own session.
+    rig.probes.at(2).fail_send = rig.probes.at(2).sends + 1;
+    rig.accept(k_first, 3);
+
+    REQUIRE(rig.probes.at(2).closed);
+    REQUIRE(rig.probes.at(3).closed);
+    CHECK(rig.probes.at(3).sends == 3);
+    CHECK_FALSE(rig.engine.awareness().relay().reports(k_first));
+    CHECK(rig.engine.awareness().relay().reports(k_second));
+    CHECK_FALSE(rig.engine.awareness().relay().reports(k_third));
 }

@@ -54,22 +54,26 @@ public:
     template<typename Sink>
     void replay(const node_id &skip, Sink &&send) const
     {
-        for(const auto &[origin, report] : m_reported)
-            if(origin != skip && !declines(origin))
-                send(report);
+        for_each_row(m_reported,
+                     [&](const node_id &origin, const wire::peer_report &report)
+                     {
+                         if(origin != skip && !declines(origin))
+                             send(report);
+                     });
     }
 
     // Refreshes an idle origin's downstream row before awareness_ttl; driven on the heartbeat cadence.
     template<typename Sink>
     void reassert(Sink &&send)
     {
-        for(auto &[origin, report] : m_reported)
-        {
-            if(declines(origin))
-                continue;
-            report.seq = next_seq(origin);
-            send(report);
-        }
+        for_each_row(m_reported,
+                     [&](const node_id &origin, wire::peer_report &report)
+                     {
+                         if(declines(origin))
+                             return;
+                         report.seq = next_seq(origin);
+                         send(report);
+                     });
     }
 
     // True only on a transition, so the caller withdraws or re-lifts once per edge: the heartbeat
@@ -108,6 +112,18 @@ private:
     // Kept across a withdraw, so a later report about the same origin still carries a rising seq.
     std::map<node_id, std::uint16_t> m_seq;
     std::set<node_id> m_declined;
+
+    // A send may end sessions, whose withdrawals erase their rows, also the visited one, so the walk goes on by key.
+    template<typename Rows, typename Visit>
+    static void for_each_row(Rows &rows, Visit visit)
+    {
+        for(auto it = rows.begin(); it != rows.end();)
+        {
+            const node_id origin = it->first;
+            visit(origin, it->second);
+            it = rows.upper_bound(origin);
+        }
+    }
 
     template<typename Table>
     std::optional<wire::peer_report> build_assert(const report_universe_ctx &local, const node_id &origin, std::uint32_t origin_universe, const Table &table)
