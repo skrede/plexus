@@ -65,6 +65,9 @@ public:
         {
             m_report_intake.reset_windows_for_reporter(ev.id);
             m_relay.on_ready(ev.id);
+            // A send of the relay's replay ended the session, whose own down edge has already run, so the peer never came up.
+            if(m_directory.live_session_for(ev.id) == nullptr)
+                return;
         }
         if(is_session_live_edge(ev.edge))
             arm_relayed_suppression(ev.id);

@@ -30,6 +30,7 @@ set(PLEXUS_IO_TESTS
     test_registry_retire
     test_session_wait
     test_session_failed_send
+    test_engine_lost_session
     test_reconnect_wait
     test_reconnect_restart
     test_reconnect_permanent

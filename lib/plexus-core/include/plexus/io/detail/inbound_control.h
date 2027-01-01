@@ -106,7 +106,9 @@ private:
             subscriber_type_id = req->type_hash;
         const subscriber_qos sub_qos = req->has_qos ? from_wire_region(req->qos) : subscriber_qos{};
         m_messages.admission().attach_for_fanout(m_session.status().msg_peer(), req->fqn, subscriber_type_id, sub_qos);
-        fold_topic_edge(req->fqn, req->type_name, declared_id(*req), graph::topic_role::subscriber);
+        // The response's send may have ended the session, whose topics left the graph with it.
+        if(m_session.status().is_complete())
+            fold_topic_edge(req->fqn, req->type_name, declared_id(*req), graph::topic_role::subscriber);
     }
 
     void on_declare_received(std::span<const std::byte> inner)

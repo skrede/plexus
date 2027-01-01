@@ -60,7 +60,7 @@ public:
     // The emit seam a newly-completed session runs: hand it every origin already reported (skipping a
     // report about its own peer) the way redeclare_all replays declarations, then lift the just-
     // attached peer as an origin and assert it to the rest. A non-relay node threads the null twin, so
-    // both calls are no-ops and no peer_report leaves the wire.
+    // both calls are no-ops and no peer_report leaves the wire. A replay whose send ended the session leaves no origin.
     void on_ready(const node_id &id)
     {
         session_type *fresh = m_registry.directory().live_session_for(id);
@@ -68,7 +68,8 @@ public:
             return;
         const node_id peer = fresh->status().peer_identity();
         m_emitter.replay(peer, [this, fresh](const wire::peer_report &pr) { send(*fresh, pr); });
-        note_origin(peer);
+        if(fresh->status().is_complete())
+            note_origin(peer);
     }
 
     // Re-lift an already-attached origin whose topic table changed, so a late or updated declaration
