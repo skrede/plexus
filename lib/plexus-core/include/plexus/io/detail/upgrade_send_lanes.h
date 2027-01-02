@@ -81,8 +81,7 @@ lane_route<Channel> route_send_lane(send_lanes<Channel> &lanes, std::string_view
 // The coordinator's send-lane bodies, befriended as one. Every path that destroys a lane goes through release.
 struct upgrade_send_lanes
 {
-    // A declined gate retains nothing and returns its reason. A minted lane serves every peer still waiting on a
-    // re-attempt for it; each was answered before the lane existed, so each is offered it now.
+    // A declined gate retains nothing and returns its reason.
     template<typename Coordinator>
     static fallback_reason ensure(Coordinator &c, std::string_view fqn)
     {
@@ -93,13 +92,27 @@ struct upgrade_send_lanes
             return minted.reason;
         c.m_send.push_back(
                 {.fqn = std::string{fqn}, .self_holds = 0, .holders = {}, .channel = std::move(minted.channel), .fits = std::move(minted.fits), .place = std::move(minted.place)});
-        for(const std::string &node_name : c.m_retry.take_waiting(fqn, demand_role::publisher))
-        {
-            join(c, node_name, fqn);
-            if(c.m_companion_send_cb)
-                c.m_companion_send_cb(node_name, fqn, companion_event::offered, k_no_reader);
-        }
         return fallback_reason::none;
+    }
+
+    template<typename Channel>
+    static void hold(send_lane<Channel> &lane, std::string_view node_name)
+    {
+        if(find_holder(lane.holders, node_name) == nullptr)
+            lane.holders.push_back({.node_name = std::string{node_name}, .reader = k_no_reader, .ready = false, .placed = false});
+    }
+
+    // A minted lane serves every peer still waiting for it; each was answered before the lane existed, so it is offered
+    // now. An offer may end sessions: all of them hold the lane before the first, and one that has left is skipped.
+    template<typename Coordinator>
+    static void offer_waiting(Coordinator &c, std::string_view fqn)
+    {
+        const std::vector<std::string> waiting = c.m_retry.take_waiting(fqn, demand_role::publisher);
+        for(const std::string &node_name : waiting)
+            hold(*find_send_lane(c.m_send, fqn), node_name);
+        for(const std::string &node_name : waiting)
+            if(c.m_companion_send_cb && offered(c.m_send, node_name, fqn))
+                c.m_companion_send_cb(node_name, fqn, companion_event::offered, k_no_reader);
     }
 
     // The peer becomes an offered holder before its subscribe response can offer the lane.
@@ -110,8 +123,8 @@ struct upgrade_send_lanes
         auto *lane                   = find_send_lane(c.m_send, fqn);
         if(lane == nullptr)
             return reason;
-        if(find_holder(lane->holders, node_name) == nullptr)
-            lane->holders.push_back({.node_name = std::string{node_name}, .reader = k_no_reader, .ready = false, .placed = false});
+        hold(*lane, node_name);
+        offer_waiting(c, fqn);
         return fallback_reason::none;
     }
 
@@ -167,7 +180,8 @@ struct upgrade_send_lanes
         if(lane == nullptr)
             return nullptr;
         ++lane->self_holds;
-        return lane->channel.get();
+        offer_waiting(c, fqn);
+        return send_lane_channel(c.m_send, fqn, true);
     }
 
     template<typename Coordinator>

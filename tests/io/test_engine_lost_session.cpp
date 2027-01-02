@@ -4,7 +4,10 @@
 
 #include "plexus/io/observer.h"
 #include "plexus/io/peer_kind.h"
+#include "plexus/io/dispatch_hint.h"
 #include "plexus/io/routing_engine.h"
+#include "plexus/io/companion_event.h"
+#include "plexus/io/upgrade_channel.h"
 #include "plexus/io/liveliness_options.h"
 #include "plexus/io/peer_report_emitter.h"
 
@@ -287,4 +290,36 @@ TEST_CASE("engine_lost_session topics declared as the replay of the declarations
     rig.accept(k_first, 0);
     // The response and the ten declarations.
     CHECK(rig.probes.at(1).sends == 11);
+}
+
+TEST_CASE("engine_lost_session a lane minted for two waiting peers outlives the one its offer loses and no more", "[io][engine_lost_session]")
+{
+    relay_rig rig;
+    channel_probe lane;
+    std::int32_t mints = 0;
+    auto &lanes        = rig.engine.upgrade().coordinator();
+    lanes.on_policy([](bool, io::dispatch_hint) { return true; });
+    lanes.on_gate(
+            [&](std::string_view) -> io::upgrade_mint<slot_channel>
+            {
+                if(++mints <= 2)
+                    return io::upgrade_mint<slot_channel>{io::fallback_reason::transient};
+                return io::upgrade_mint<slot_channel>{std::make_unique<slot_channel>(rig.executor, lane), [](std::size_t) { return true; }};
+            });
+    lanes.on_local_publisher("t", true);
+    rig.accept(k_first, 0).intake().receive(subscribe_to("t"));
+    auto &second = rig.accept(k_second, 0);
+    second.intake().receive(subscribe_to("t"));
+    REQUIRE(mints == 2);
+
+    rig.probes.at(0).fail_send = rig.probes.at(0).sends + 1;
+    lanes.on_retry_due();
+    REQUIRE(rig.probes.at(0).closed);
+    CHECK(mints == 3);
+    CHECK(lanes.offer_for(io::node_name_of(k_second), "t") == io::companion_event::offered);
+    CHECK(lane.events.empty());
+
+    second.tear_down();
+    CHECK(lanes.lane_for("t") == nullptr);
+    CHECK(lane.events == std::vector<std::string>{"destroyed"});
 }

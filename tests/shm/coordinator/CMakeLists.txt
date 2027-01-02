@@ -50,6 +50,10 @@ plexus_add_catch_test(test_medium_coordinator_offers
     SOURCES test_medium_coordinator_offers.cpp
     LINKS plexus::core)
 
+plexus_add_catch_test(test_medium_coordinator_lost_holder
+    SOURCES test_medium_coordinator_lost_holder.cpp
+    LINKS plexus::core)
+
 plexus_add_catch_test(test_medium_coordinator_member_reasons
     SOURCES test_medium_coordinator_member_reasons.cpp
     LINKS plexus::plexus plexus::shm plexus::core plexus::testing)
