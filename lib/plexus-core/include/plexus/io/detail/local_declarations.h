@@ -5,8 +5,8 @@
 
 #include "plexus/wire/topic_declaration.h"
 
+#include <list>
 #include <string>
-#include <vector>
 #include <cstdint>
 #include <utility>
 #include <optional>
@@ -45,7 +45,8 @@ public:
     }
 
 private:
-    std::vector<wire::topic_declaration> m_declarations;
+    // A list, because a send of one declaration may end a session, and a call that ends with it may declare a topic.
+    std::list<wire::topic_declaration> m_declarations;
 };
 
 }

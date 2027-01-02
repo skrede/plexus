@@ -17,6 +17,7 @@
 #include "plexus/wire/frame.h"
 #include "plexus/wire/handshake.h"
 #include "plexus/wire/subscribe.h"
+#include "plexus/wire/rpc_status.h"
 #include "plexus/wire/topic_hash.h"
 #include "plexus/wire/frame_codec.h"
 
@@ -30,6 +31,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <span>
 #include <deque>
 #include <chrono>
 #include <memory>
@@ -144,6 +146,22 @@ struct relay_rig
         return session;
     }
 
+    void declare(const std::string &topic)
+    {
+        engine.messages().declare(topic, {});
+    }
+
+    void call_then_declare(const node_id &peer, std::int32_t topics)
+    {
+        engine.call(peer, "rpc", {},
+                    [this, topics](wire::rpc_status status, std::span<const std::byte>)
+                    {
+                        CHECK(status == wire::rpc_status::peer_disconnected);
+                        for(std::int32_t i = 0; i < topics; ++i)
+                            declare("declared/after/the/loss/" + std::to_string(i));
+                    });
+    }
+
     void break_send_after_heartbeat(std::size_t peer)
     {
         probes.at(peer).fail_send = probes.at(peer).sends + 2;
@@ -239,4 +257,34 @@ TEST_CASE("engine_lost_session two peers lost to one replay of the reports end t
     CHECK_FALSE(rig.engine.awareness().relay().reports(k_first));
     CHECK(rig.engine.awareness().relay().reports(k_second));
     CHECK_FALSE(rig.engine.awareness().relay().reports(k_third));
+}
+
+TEST_CASE("engine_lost_session topics declared as a declaration ends a session reach the other peers with it", "[io][engine_lost_session]")
+{
+    relay_rig rig;
+    rig.accept(k_first, 0);
+    rig.accept(k_second, 0);
+    rig.call_then_declare(k_first, 8);
+    rig.probes.at(0).fail_send = rig.probes.at(0).sends + 1;
+    const std::int32_t sent    = rig.probes.at(1).sends;
+    rig.declare("declared/first");
+
+    REQUIRE(rig.probes.at(0).closed);
+    // The withdrawal of the lost peer and the nine declarations.
+    CHECK(rig.probes.at(1).sends == sent + 10);
+}
+
+TEST_CASE("engine_lost_session topics declared as the replay of the declarations ends a session are kept for the next one", "[io][engine_lost_session]")
+{
+    relay_rig rig;
+    rig.declare("declared/first");
+    rig.declare("declared/second");
+    rig.call_then_declare(k_second, 8);
+    rig.accept(k_second, 2);
+    REQUIRE(rig.probes.at(0).closed);
+    REQUIRE(rig.probes.at(0).sends == 2);
+
+    rig.accept(k_first, 0);
+    // The response and the ten declarations.
+    CHECK(rig.probes.at(1).sends == 11);
 }
