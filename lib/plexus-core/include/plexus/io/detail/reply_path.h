@@ -74,7 +74,7 @@ public:
     void send_data(Channel &channel, wire::msg_type type, std::span<const std::byte> inner, std::uint64_t session_id)
     {
         stage(type, inner, session_id);
-        channel.send(m_frame_scratch);
+        lend_frame([&](std::span<const std::byte> frame) { channel.send(frame); });
     }
 
     // Framed with session_id 0, which the destination's staleness gate admits regardless of its latched epoch, as on the
@@ -83,7 +83,7 @@ public:
     {
         stage(type, inner, 0);
         if(m_forward_rpc_cb)
-            m_forward_rpc_cb(destination, m_frame_scratch);
+            lend_frame([&](std::span<const std::byte> frame) { m_forward_rpc_cb(destination, frame); });
     }
 
     // The number of the peer behind this channel, new for each one: a later channel may have the address of an earlier.
@@ -142,6 +142,16 @@ private:
     {
         wire::frame_header fhdr{.type = type, .flags = 0, .session_id = session_id, .timestamp_ns = wire::now_timestamp_ns(), .payload_len = inner.size()};
         wire::encode_frame_into(m_frame_scratch, fhdr, inner);
+    }
+
+    // A channel splits a large frame, and a datagram refused on the way may make the application call again, which stages
+    // its own frame. So the lent frame is no member until the send is through.
+    template<typename Send>
+    void lend_frame(Send send)
+    {
+        std::vector<std::byte> frame = std::exchange(m_frame_scratch, {});
+        send(frame);
+        m_frame_scratch = std::move(frame);
     }
 };
 

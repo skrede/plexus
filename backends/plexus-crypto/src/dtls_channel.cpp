@@ -195,6 +195,8 @@ void dtls_channel::send_large(std::span<const std::byte> bytes)
     const std::uint16_t msg_id = m_out_msg_id++;
     io::fragment_sink sink     = [this, msg_id](std::uint32_t idx, std::uint32_t cnt, std::span<const std::byte> slice)
     {
+        if(!m_open)
+            return;
         // DTLS owns its anti-replay, so the envelope's seq field is unused.
         wire::wrap_udp_fragment_into(m_frag_scratch, wire::udp_envelope_kind::best_effort, 0, msg_id, idx, cnt, slice);
         m_gate.submit(std::span<const std::byte>{m_frag_scratch});
@@ -329,14 +331,12 @@ void dtls_channel::try_complete()
         ::SSL_set_mtu(m_ssl, dtls_mtu());
         m_complete_fired = true;
         m_gate.mark_ready(); // the ready edge: send() now passes through
-        if(peer)
-            ::X509_free(peer);
+        ::X509_free(peer);
         if(m_on_external_complete_cb)
             m_on_external_complete_cb();
         return;
     }
-    if(peer)
-        ::X509_free(peer);
+    ::X509_free(peer);
     fail(io::io_error::connection_refused); // fail-closed: no completion
 }
 

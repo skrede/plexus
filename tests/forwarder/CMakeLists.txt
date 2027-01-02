@@ -38,6 +38,10 @@ plexus_add_catch_test(test_procedure_forwarder_deferred_reply
     SOURCES test_procedure_forwarder_deferred_reply.cpp
     LINKS plexus::core plexus::wire plexus::inproc)
 
+plexus_add_catch_test(test_procedure_forwarder_nested_send
+    SOURCES test_procedure_forwarder_nested_send.cpp
+    LINKS plexus::core plexus::wire plexus::testing)
+
 plexus_add_catch_test(test_latch_forwarder
     SOURCES test_latch_forwarder.cpp test_latch_forwarder_churn.cpp test_latch_forwarder_alloc.cpp
     LINKS plexus::core plexus::wire plexus::inproc)

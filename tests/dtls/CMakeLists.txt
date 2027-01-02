@@ -27,6 +27,7 @@ plexus_add_catch_test(test_dtls_teardown
 
 plexus_add_catch_test(test_dtls_fragmentation
     SOURCES test_dtls_fragmentation.cpp test_dtls_fragmentation_burst.cpp test_dtls_fragmentation_envelope.cpp
+        test_dtls_fragmentation_close.cpp
         $<TARGET_OBJECTS:plexus-crypto>
     LINKS plexus::crypto)
 
