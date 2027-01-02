@@ -17,6 +17,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <utility>
+#include <unordered_map>
 
 namespace plexus::io::detail {
 
@@ -28,10 +29,11 @@ public:
     using forward_rpc_fn = plexus::detail::move_only_function<bool(const node_id &destination, std::span<const std::byte> inner_frame)>;
 
     // Bound per request and captured by value into the reply closure, so a handler that defers its reply still routes
-    // it to its own requester.
+    // it to its own requester. The channel is used only while the requester is known: it may be gone by then.
     struct reply_context
     {
         Channel *channel;
+        std::uint64_t requester;
         wire::bidirectional_header req_hdr;
         std::uint64_t session_id;
         bool forwarded;
@@ -43,7 +45,9 @@ public:
             , m_forward_rpc_cb()
             , m_resp_scratch()
             , m_frame_scratch()
+            , m_next_requester(0)
             , m_endpoint(endpoint)
+            , m_requesters()
     {
     }
 
@@ -82,6 +86,21 @@ public:
             m_forward_rpc_cb(destination, m_frame_scratch);
     }
 
+    // The number of the peer behind this channel, new for each one: a later channel may have the address of an earlier.
+    std::uint64_t requester_of(Channel &channel)
+    {
+        const auto [it, added] = m_requesters.try_emplace(&channel, m_next_requester);
+        if(added)
+            ++m_next_requester;
+        return it->second;
+    }
+
+    // No reply still to come from a handler goes out on this channel.
+    void forget(Channel &channel)
+    {
+        m_requesters.erase(&channel);
+    }
+
     // The closure fits the function's inline buffer, so a synchronous reply allocates nothing, and a handler that moves
     // the reply out carries its own requester with it.
     reply_fn &bind_reply(const reply_context &ctx)
@@ -91,11 +110,15 @@ public:
     }
 
     // A relay holds no correlation, so a reply to a forwarded request is addressed to the requester origin and
-    // re-resolved at each hop; a reply to a direct request rides back on the arrival channel.
+    // re-resolved at each hop; a reply to a direct request rides back on the arrival channel, and is dropped once the
+    // requester is gone.
     void emit_reply(const reply_context &ctx, wire::rpc_status status, std::span<const std::byte> return_data)
     {
+        const bool forwards = ctx.forwarded && m_forward_rpc_cb;
+        if(!forwards && !is_known(ctx))
+            return;
         wire::encode_rpc_response_into(m_resp_scratch, header(wire::endpoint_source_type::procedure, ctx.req_hdr.topic_hash, ctx.req_hdr.correlation_id), status, return_data);
-        if(ctx.forwarded && m_forward_rpc_cb)
+        if(forwards)
             return forward(ctx.origin, wire::msg_type::rpc_response, m_resp_scratch);
         send_data(*ctx.channel, wire::msg_type::rpc_response, m_resp_scratch, ctx.session_id);
     }
@@ -105,7 +128,15 @@ private:
     forward_rpc_fn m_forward_rpc_cb;
     std::vector<std::byte> m_resp_scratch;
     std::vector<std::byte> m_frame_scratch;
+    std::uint64_t m_next_requester;
     subscription_endpoint<Channel> &m_endpoint;
+    std::unordered_map<const Channel *, std::uint64_t> m_requesters;
+
+    bool is_known(const reply_context &ctx) const
+    {
+        const auto it = m_requesters.find(ctx.channel);
+        return it != m_requesters.end() && it->second == ctx.requester;
+    }
 
     void stage(wire::msg_type type, std::span<const std::byte> inner, std::uint64_t session_id)
     {

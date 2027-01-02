@@ -86,3 +86,113 @@ TEST_CASE_METHOD(relay_rig,
     REQUIRE(forwarded[1].first == origin_b); // B's reply addressed to B's origin
     REQUIRE(reply_correlation(forwarded[1].second) == 200u);
 }
+
+TEST_CASE_METHOD(relay_rig, "procedure_forwarder deferred reply: a forwarded answer leaves although the peer its request came through is gone", "[procedure][forward][deferred]")
+{
+    std::vector<node_id> answered;
+    relay.on_forward_rpc(
+            [&](const node_id &dest, std::span<const std::byte>)
+            {
+                answered.push_back(dest);
+                return true;
+            });
+    procedure_forwarder::reply_fn kept;
+    relay.serve("svc", [&](std::span<const std::byte>, procedure_forwarder::reply_fn &reply) { kept = std::move(reply); });
+    const node_id origin = id_of(0xA0);
+    relay.deliver_request(arrival, make_request_inner("svc", 100, "a"), /*session_id=*/0, &origin);
+
+    relay.detach_all(arrival);
+    kept(rpc_status::success, {});
+    CHECK(answered == std::vector<node_id>{origin});
+}
+
+namespace {
+
+// A provider whose handler keeps every reply. Each requester's channel lives in a cell of its own, so the next requester
+// of that cell has the channel address of the one before.
+struct kept_replies
+{
+    kept_replies()
+            : bus{}
+            , ex{bus}
+            , sink{}
+            , provider{ex, k_long_deadline, sink}
+            , cells{}
+            , kept{}
+    {
+        provider.serve("svc", [this](std::span<const std::byte>, procedure_forwarder::reply_fn &reply) { kept.push_back(std::move(reply)); });
+    }
+
+    void request(std::size_t cell, capture &requester, std::uint64_t correlation)
+    {
+        if(!cells[cell])
+            cells[cell].emplace(ex);
+        provider.deliver_request(make_peer(*cells[cell], requester, "requester-" + std::to_string(cell)), make_request_inner("svc", correlation, "x"));
+    }
+
+    void lose(std::size_t cell)
+    {
+        provider.detach_all({*cells[cell], "requester-" + std::to_string(cell)});
+        cells[cell].reset();
+    }
+
+    void answer(std::size_t i)
+    {
+        kept.at(i)(rpc_status::success, {});
+        ex.drain();
+    }
+
+    inproc_bus<> bus;
+    inproc_executor<> ex;
+    plexus::log::null_logger sink;
+    procedure_forwarder provider;
+    std::array<std::optional<inproc_channel<>>, 2> cells;
+    std::vector<procedure_forwarder::reply_fn> kept;
+};
+
+}
+
+TEST_CASE_METHOD(kept_replies, "procedure_forwarder deferred reply: an answer to a requester that is gone is dropped", "[procedure][deferred]")
+{
+    capture gone{ex};
+    request(0, gone, 1);
+    lose(0);
+
+    answer(0);
+    CHECK(gone.frames.empty());
+}
+
+TEST_CASE_METHOD(kept_replies, "procedure_forwarder deferred reply: an answer never reaches the requester that took the place of a lost one", "[procedure][deferred]")
+{
+    capture gone{ex};
+    capture next{ex};
+    request(0, gone, 1);
+    lose(0);
+    request(0, next, 1);
+
+    answer(0);
+    CHECK(gone.frames.empty());
+    CHECK(next.frames.empty());
+
+    answer(1);
+    REQUIRE(next.frames.size() == 1u);
+    CHECK(reply_correlation(next.frames[0]) == 1u);
+}
+
+TEST_CASE_METHOD(kept_replies, "procedure_forwarder deferred reply: the loss of one requester keeps the answers to the others", "[procedure][deferred]")
+{
+    capture gone{ex};
+    capture other{ex};
+    request(0, gone, 1);
+    request(1, other, 2);
+    request(1, other, 3);
+    lose(0);
+
+    answer(0);
+    answer(2);
+    answer(1);
+    CHECK(gone.frames.empty());
+    REQUIRE(other.frames.size() == 2u);
+    CHECK(reply_correlation(other.frames[0]) == 3u);
+    CHECK(reply_correlation(other.frames[1]) == 2u);
+}

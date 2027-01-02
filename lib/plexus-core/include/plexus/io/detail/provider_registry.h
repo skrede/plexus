@@ -66,7 +66,7 @@ public:
         if(!decoded)
             return false;
 
-        const reply_context ctx{&p.channel, decoded->header, session_id, reply_origin != nullptr, reply_origin ? *reply_origin : node_id{}};
+        const reply_context ctx{&p.channel, m_reply.requester_of(p.channel), decoded->header, session_id, reply_origin != nullptr, reply_origin ? *reply_origin : node_id{}};
 
         auto hash_it = m_hash_to_fqn.find(ctx.req_hdr.topic_hash);
         if(hash_it == m_hash_to_fqn.end())

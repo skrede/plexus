@@ -143,6 +143,7 @@ public:
 
     void detach_all(const peer &p)
     {
+        m_reply.forget(p.channel);
         m_endpoint.remove_peer(p);
         m_pending.detach_all(p.node_name);
     }
